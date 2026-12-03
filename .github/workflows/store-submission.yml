@@ -25,8 +25,8 @@ on:
         default: inspect
       package_run_id:
         type: string
-        description: Verified Windows Release package build with store-package artifact
-        default: "37837377769"
+        description: Explicit Windows Release run ID for the current version (required for package actions)
+        default: ""
       settings_backup_run_id:
         type: string
         description: Store Submission run holding the original public draft settings
@@ -53,6 +53,11 @@ jobs:
       PACKAGE_RUN_ID: ${{ inputs.package_run_id }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Verify draft guards and public settings backup
         shell: pwsh
         run: |

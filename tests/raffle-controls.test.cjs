@@ -5,6 +5,39 @@ const { stripYoutubeRecords } = require("../electron/youtube-data.cjs");
 const config = { title: "추첨", platforms: ["chzzk", "youtube", "twitch"], entryMode: "any", keyword: "!참여", subscribersOnly: false, excludeWinners: true, timerSeconds: null };
 const chat = (userId, platform = "chzzk", text = "참여") => ({ platform, userId, id: userId + text, name: userId, text });
 const create = () => { const a = new AudienceTools(); a.startRaffle(config, 1000); a.ingest(chat("one"), 1100); a.ingest(chat("two", "youtube"), 1101); a.ingest(chat("three", "twitch"), 1102); return a; };
+
+test('turning off every visible platform also removes hidden disconnected targets without losing entrants',()=>{
+  const a=create(),id=a.raffle.id;
+  a.toggleRaffle({id,field:'platforms',platform:'chzzk',visiblePlatforms:['chzzk','twitch']},1200);
+  assert.deepEqual(a.raffle.config.platforms,['twitch']);
+  a.toggleRaffle({id,field:'platforms',platform:'twitch',visiblePlatforms:['chzzk','twitch']},1201);
+  assert.deepEqual(a.raffle.config.platforms,[]);assert.equal(a.snapshot().raffle.eligibleCount,0);assert.equal(a.candidates.size,3);
+  assert.throws(()=>a.drawRaffle(true,1202,()=>0),/참여자/);
+  a.toggleRaffle({id,field:'platforms',platform:'chzzk',visiblePlatforms:['chzzk','twitch']},1203);
+  assert.equal(a.snapshot().raffle.eligibleCount,1);
+  assert.throws(()=>a.toggleRaffle({id,field:'platforms',platform:'youtube',visiblePlatforms:['chzzk']},1204),/조건/);
+});
+
+test('a temporarily excluded participant retains their latest message for a later winner',()=>{
+  const a=create(),id=a.raffle.id;
+  a.configureRaffle({id,changes:{platforms:['youtube','twitch']}},1200);
+  a.ingest({...chat('one','chzzk','플랫폼을 꺼둔 사이의 마지막 채팅'),id:'while-off'},1300);
+  a.configureRaffle({id,changes:{platforms:['chzzk']}},1400);
+  a.drawRaffle(true,1500,()=>0);
+  assert.equal(a.snapshot().raffle.winnerChat.lastMessage.text,'플랫폼을 꺼둔 사이의 마지막 채팅');
+});
+
+test("keyword entry accepts canonical Korean and Unicode word boundaries", () => {
+  const a = new AudienceTools();
+  a.startRaffle({ ...config, entryMode: "keyword" }, 1000);
+  for (const [index, separator] of [" ", "\u3000", "\u00a0", "\n"].entries())
+    a.ingest(chat("viewer-" + index, "chzzk", "!참여".normalize("NFD") + separator + "안녕하세요"), 1100);
+  assert.equal(a.candidates.size, 4);
+  a.ingest(chat("wrong", "chzzk", "!참여자"), 1100);
+  assert.equal(a.candidates.size, 4);
+  for (const keyword of ["\u200b!참여", "!참\u2060여"])
+    assert.throws(() => a.configureRaffle({ id: a.raffle.id, changes: { keyword } }), /참여 방식/);
+});
 test("drawing closes recruitment atomically, freezes entrants, and keeps winner chat running", () => {
   const a = create(), draw = a.drawRaffle(false, 1200, () => 0);
   assert.equal(a.raffle.active, false); assert.equal(a.raffle.closedAt, 1200);
@@ -34,12 +67,26 @@ test("closed raffle allows all filters off and reversible partial changes withou
 });
 test("timer starts at confirmation time and restarts a closed roster without clearing data", () => {
   const a = create(), id = a.raffle.id; a.stopRaffle(1200);
-  a.configureRaffle({ id, changes: { timerSeconds: 30 } }, 10000);
+  a.configureRaffle({ id, changes: { timerSeconds: 30 }, resume: true }, 10000);
   assert.equal(a.raffle.active, true); assert.equal(a.raffle.endsAt, 40000); assert.equal(a.raffle.closedAt, undefined);
   a.configureRaffle({ id, changes: { subscribersOnly: true } }, 11000); assert.equal(a.raffle.endsAt, 40000);
   a.configureRaffle({ id, changes: { timerSeconds: null } }, 12000); assert.equal(a.raffle.endsAt, null);
   a.configureRaffle({ id, changes: { timerSeconds: 1 } }, 20000); a.expire(21000);
   assert.equal(a.raffle.active, false); assert.equal(a.raffle.closedAt, 21000); assert.equal(a.candidates.size, 3);
+});
+test("both reopening controls ignore late entries from the closed interval across a restart", () => {
+  for (const timer of [false, true]) {
+    let a = create();
+    const { id } = a.raffle;
+    a.stopRaffle(2000);
+    if (timer) a.configureRaffle({ id, changes: { timerSeconds: 10 }, resume: true }, 4000);
+    else a.resumeRaffle(id, 4000);
+    a = new AudienceTools(JSON.parse(JSON.stringify(a.persisted())));
+    a.configureRaffle({ id, changes: { timerSeconds: 15 } }, 4050);
+    a.ingest({ ...chat("late"), timestamp: 3000 }, 4100);
+    a.ingest({ ...chat("on-time"), timestamp: 4000 }, 4101);
+    assert.deepEqual([...a.candidates.values()].map(p => p.userId), ["one", "two", "three", "on-time"]);
+  }
 });
 test("invalid partial changes and edits during a draw do not mutate the raffle", () => {
   const a = create(), id = a.raffle.id;
@@ -69,4 +116,53 @@ test("rapid platform and rule toggles merge against the current backend state", 
   assert.deepEqual(a.raffle.config.platforms, ["youtube", "chzzk"]);
   for (const bad of [{ field: "active" }, { field: "platforms", platform: "bad" }, { field: "platforms", platform: "demo" }])
     assert.throws(() => a.toggleRaffle({ id, ...bad }, 1203));
+});
+
+test("confirming the unchanged timer keeps its original deadline, revision and roster", () => {
+  const a = new AudienceTools();
+  a.startRaffle({ ...config, timerSeconds: 5 }, 1000);
+  a.ingest(chat("before"), 2000);
+  const before = JSON.stringify(a.persisted());
+  a.configureRaffle({ id: a.raffle.id, changes: { timerSeconds: 5 }, expectedEndsAt: 6000, resume: false }, 3000);
+  assert.equal(JSON.stringify(a.persisted()), before);
+  a.ingest(chat("after"), 6160);
+  a.expire(6160);
+  assert.equal(a.raffle.active, false);
+  assert.equal(a.raffle.closedAt, 6000);
+  assert.deepEqual([...a.candidates.keys()], ["chzzk:before"]);
+});
+
+test("a stale active timer cannot reopen a completed roster; reopening requires an explicit action", () => {
+  const a = new AudienceTools();
+  a.startRaffle({ ...config, timerSeconds: 5 }, 1000);
+  const id = a.raffle.id;
+  assert.throws(() => a.configureRaffle({ id, changes: { timerSeconds: 12 }, expectedEndsAt: 6000, resume: false }, 6040), /종료/);
+  assert.equal(a.raffle.active, false);
+  assert.equal(a.raffle.closedAt, 6000);
+  a.ingest(chat("late"), 6100);
+  assert.equal(a.candidates.size, 0);
+  a.configureRaffle({ id, changes: { timerSeconds: 5 }, expectedEndsAt: 6000, resume: true }, 7000);
+  assert.equal(a.raffle.active, true);
+  assert.equal(a.raffle.endsAt, 12000);
+  const before = JSON.stringify(a.persisted());
+  assert.throws(() => a.configureRaffle({ id, changes: { timerSeconds: 12 }, expectedEndsAt: 6000, resume: false }, 7100), /변경/);
+  assert.throws(() => a.configureRaffle({ id, changes: { timerSeconds: 5 }, resume: true }, 7100), /진행 중/);
+  assert.equal(JSON.stringify(a.persisted()), before);
+});
+
+test("unchanged rule controls preserve the revision and keyword mode keeps the latest saved keyword", () => {
+  const a = create(), id = a.raffle.id;
+  const before = JSON.stringify(a.persisted());
+  a.configureRaffle({ id, changes: { entryMode: "any", keyword: "!참여" } }, 1200);
+  assert.equal(JSON.stringify(a.persisted()), before);
+  a.configureRaffle({ id, changes: { keyword: "!새참여" } }, 1300);
+  a.configureRaffle({ id, changes: { entryMode: "keyword" } }, 1400);
+  assert.equal(a.raffle.config.keyword, "!새참여");
+  a.ingest(chat("old", "chzzk", "!참여"), 1500);
+  a.ingest(chat("new", "chzzk", "!새참여"), 1501);
+  assert.equal(a.candidates.has("chzzk:old"), false);
+  assert.equal(a.candidates.has("chzzk:new"), true);
+  a.configureRaffle({ id, changes: { entryMode: "any", keyword: "" } }, 1600);
+  a.configureRaffle({ id, changes: { entryMode: "keyword" } }, 1700);
+  assert.equal(a.raffle.config.keyword, "!참여");
 });

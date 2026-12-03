@@ -38,6 +38,7 @@ async function main() {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(root, "package.json"), "utf8"),
   );
+  if(require('koffi').version!==pkg.dependencies.koffi)throw Error('Install the pinned native shortcut prebuild before packaging.');
   const store = storeConfig(process.env, localConfig(root));
   const output = path.join(root, "release", "package-work-" + Date.now() + "-" + process.pid);
   const generated = path.join(output, "config");
@@ -72,7 +73,7 @@ async function main() {
   } else console.log("Verified application assets reused.");
   timings.assets = Math.round(performance.now() - assetsStarted);
   const nativeRebuild = needsNativeRebuild(root);
-  if(!nativeRebuild)console.log("Pure JavaScript production dependencies: no native rebuild needed.");
+  if(!nativeRebuild)console.log("JavaScript and verified Node-API prebuilds: no Electron ABI rebuild needed.");
   const config = {
     ...pkg.build,
     directories: { ...pkg.build.directories, output },

@@ -25,7 +25,22 @@ function needsNativeRebuild(root){
     const lock=JSON.parse(fs.readFileSync(path.join(root,"package-lock.json"),"utf8"));
     const modules=Object.entries(lock.packages||{}).filter(([name,info])=>name.startsWith("node_modules/")&&!info.dev);
     if(Object.keys(pkg.dependencies||{}).length&&!modules.length)return true;
-    return modules.some(([name,info])=>info.hasInstallScript||info.gypfile||nativeFiles(path.join(root,name)));
+    const target='@koromix/koffi-'+process.platform+'-'+process.arch;
+    let stableKoffi=false;
+    try{
+      const parent=JSON.parse(fs.readFileSync(path.join(root,'node_modules/koffi/package.json'),'utf8'));
+      const binary=JSON.parse(fs.readFileSync(path.join(root,'node_modules',target,'package.json'),'utf8'));
+      stableKoffi=parent.cnoke?.napi===8&&parent.version===pkg.dependencies?.koffi&&parent.optionalDependencies?.[target]===binary.version&&
+        fs.existsSync(path.join(root,'node_modules',target,process.platform+'_'+process.arch,'koffi.node'));
+    }catch{}
+    const matches=(values,value)=>!Array.isArray(values)||!values.length||!values.includes('!'+value)&&(!values.some(v=>!v.startsWith('!'))||values.includes(value)||values.includes('any'));
+    return modules.some(([name,info])=>{
+      if(info.optional&&(!matches(info.os,process.platform)||!matches(info.cpu,process.arch)))return false;
+      // Koffi's pinned, installed prebuild uses stable Node-API 8, not the
+      // Electron-specific module ABI. Unknown native dependencies still rebuild.
+      if(stableKoffi&&['node_modules/koffi','node_modules/'+target].includes(name))return false;
+      return info.hasInstallScript||info.gypfile||nativeFiles(path.join(root,name));
+    });
   }catch{return true;}
 }
 module.exports={assetsFresh,recordAssets,needsNativeRebuild};

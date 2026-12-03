@@ -20,5 +20,6 @@ function installDemoClock() {
       return result;
     });
   };
+  return { pulse(){for(const pulse of callbacks.values())pulse();} };
 }
 module.exports={installDemoClock};

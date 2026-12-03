@@ -13,6 +13,11 @@ process.env.STREAMER_ASSIST_SHORTCUT = "CommandOrControl+Alt+Shift+F10";
 const monitorModule = require("../electron/broadcast-monitor.cjs"),
   platformsModule = require("../electron/platforms.cjs");
 const { AuthManager } = require("../electron/oauth.cjs");
+const aiModule = require("../electron/ai-service.cjs");
+let ai;
+aiModule.CommonAiService = class extends aiModule.CommonAiService {
+  constructor(...args) { super(...args); ai = this; }
+};
 let engine,
   monitor,
   mode = "live";
@@ -258,7 +263,33 @@ app.on("browser-window-created", (_event, window) => {
       await script(id=>{const select=document.querySelector('[aria-label="채팅 기록 방송 범위"]');select.value=id;select.dispatchEvent(new Event("change",{bubbles:true}));},currentId);
       await waitFor(()=>script(()=>document.querySelector('[aria-label="기록 시작 분"]')!==null),"broadcast elapsed filters");
       await assertLayout(window,"single broadcast history filters 900x650");
+      const selectBroadcast = (label,id) => script((label,id)=>{
+        const control=document.querySelector('select[aria-label="'+label+'"]');
+        control.value=id;control.dispatchEvent(new Event("change",{bubbles:true}));
+      },label,id);
+      const archiveA = engine.sessions.find(s=>s.title==="지난 방송 1");
+      const archiveB = engine.sessions.find(s=>s.title==="지난 방송 3");
+      await script(()=>[...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(b=>b.textContent==="채팅 통계").click());
+      await selectBroadcast("방송 기록 선택", archiveA.id);
+      await waitFor(()=>script(()=>document.querySelector(".participant-row span")?.textContent.includes("기록 시청자")), "archived participant");
+      await script(()=>document.querySelector(".participant-row").click());
+      await waitFor(()=>script(id=>document.querySelector('[aria-label="채팅 기록 방송 범위"]')?.value===id &&
+        document.querySelectorAll(".history-chat-row").length===1 &&
+        document.querySelector(".history-chat-row time").title.startsWith("지난 방송 1"), archiveA.id),"drilldown stays in the chosen broadcast");
+      await selectBroadcast("채팅 기록 방송 범위",archiveB.id);
+      await waitFor(()=>script(()=>document.querySelector(".history-chat-row time")?.title.startsWith("지난 방송 3")),"other broadcast now visible");
+      const exportFile = path.join(profile,"selected-broadcast.json");
+      dialog.showSaveDialog = async () => ({canceled:false,filePath:exportFile});
+      await script(()=>document.querySelector('[aria-label="JSON으로 내보내기"]').click());
+      await waitFor(()=>fs.existsSync(exportFile),"visible broadcast exported");
+      const exported=JSON.parse(fs.readFileSync(exportFile,"utf8"));
+      assert.equal(exported.id,archiveB.id);assert.equal(exported.title,archiveB.title);
+      await script(()=>document.querySelector('.history-participant-filter').click());
       await script(()=>{const select=document.querySelector('[aria-label="채팅 기록 방송 범위"]');select.value="";select.dispatchEvent(new Event("change",{bubbles:true}));});
+      assert.ok(await script(()=>document.querySelector('[aria-label="JSON으로 내보내기"]').disabled));
+      await script(()=>[...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(b=>b.textContent==="채팅 통계").click());
+      await selectBroadcast("방송 기록 선택","");
+      await script(()=>[...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(b=>b.textContent==="채팅·후원").click());
       await script(()=>[...document.querySelectorAll(".history-modes button")].find(b=>b.textContent==="날짜·용량 관리").click());
       await waitFor(()=>script(()=>document.querySelectorAll(".history-date").length>=2),"date groups");
       for (const size of [[1240,850],[900,650]]) {
@@ -271,6 +302,17 @@ app.on("browser-window-created", (_event, window) => {
       }
       await script(()=>[...document.querySelectorAll(".history-zoom button")].find(b=>b.textContent==="일별").click());
       await new Promise(r=>setTimeout(r,160));
+      await script(()=>[...document.querySelectorAll(".history-range button")].find(b=>b.textContent==="전체 선택").click());
+      await waitFor(()=>script(()=>document.querySelector(".history-selection strong").textContent==="5개 날짜 선택" && !document.querySelector(".history-delete").disabled),"all dates ready for deletion");
+      await script(()=>{
+        const days=[...document.querySelectorAll(".history-date")].map(b=>b.dataset.date);
+        const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;
+        const fields=document.querySelectorAll(".history-range input");
+        [days[2],days[1]].forEach((date,i)=>{setValue.call(fields[i],date);fields[i].dispatchEvent(new Event("input",{bubbles:true}));});
+      });
+      await script(()=>[...document.querySelectorAll(".history-range button")].find(b=>b.textContent==="범위 선택").click());
+      await waitFor(()=>script(()=>document.querySelector(".history-selection strong").textContent==="2개 날짜 선택" && !document.querySelector(".history-delete").disabled),"range ready for deletion");
+      await script(()=>[...document.querySelectorAll("button")].find(b=>b.textContent==="선택 해제").click());
       await script(()=>{document.querySelectorAll(".history-date")[1].click();document.querySelectorAll(".history-date")[2].click();});
       await waitFor(()=>script(()=>document.querySelector(".history-selection strong").textContent==="2개 날짜 선택"),"multiple dates");
       await script(()=>[...document.querySelectorAll(".history-zoom button")].find(b=>b.textContent==="월별").click());
@@ -280,10 +322,16 @@ app.on("browser-window-created", (_event, window) => {
       await waitFor(()=>confirmations.length===1,"delete cancellation");
       assert.equal((await call("timeline-calendar")).days.length,5);
       await waitFor(()=>script(()=>!document.querySelector(".history-delete").disabled),"canceled selection retained");
+      await call("ai-state");
+      const deletedId = engine.sessions.find(session => session.title === "지난 방송 1").id;
+      for (const [id, sessionId] of [["kept", currentId], ["removed", deletedId]])
+        ai.results.push({ id, mode: "api", status: "completed", text: id, preview: { scope: { sessionId } } });
+      ai.saveResults();
       confirmDelete=true;
       await script(()=>document.querySelector(".history-delete").click());
       await waitFor(()=>script(()=>document.querySelector(".history-selection strong").textContent==="전체 날짜"),"selected deletion");
       assert.equal((await call("timeline-calendar")).days.length,3);
+      assert.deepEqual(ai.loadResults().map(row => row.id), ["kept"]);
       const remaining=await call("timeline-history",{limit:100});
       assert.ok(remaining.events.some(e=>e.sessionId===currentId));
       assert.equal(engine.sessions.find(s=>s.id===currentId).telemetry.chats,450);
@@ -347,6 +395,9 @@ app.on("browser-window-created", (_event, window) => {
           let firstBounds;
           for (const name of ["타임라인", "채팅·후원", "채팅 통계", "AI 분석", "다시보기 수집"]) {
             await script(name => [...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(button => button.textContent === name).click(), name);
+            // History now retains its calendar/record mode across subviews.
+            // Select the record list explicitly for this list-layout check.
+            if (name === "채팅·후원") await script(() => [...document.querySelectorAll('.history-modes button')].find(button => button.textContent === '채팅 기록').click());
             await settleUI(window);
             if (name === "AI 분석") {
               await waitFor(() => script(() => !!document.querySelector(".ai-route-unavailable")), "AI analysis panel loaded");
@@ -385,6 +436,63 @@ app.on("browser-window-created", (_event, window) => {
           }
         }
       }
+      await call("capture-mode-set",{mode:"deferred",autoAnalyze:false});
+      await call("start",{title:"플랫폼별 실시간 집계",offset:0});
+      for (let i=0;i<4;i++)
+        engine.ingest({platform:i<3?"chzzk":"twitch",id:"filtered-"+i,userId:"person-"+i,name:"Person "+i,text:"hello"});
+      await call("state");
+      await script(()=>[...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(b=>b.textContent==="채팅 통계").click());
+      await selectBroadcast("방송 기록 선택","");
+      for (const [platform,count] of [["chzzk",3],["twitch",1]]) {
+        await selectBroadcast("기록 플랫폼",platform);
+        await waitFor(()=>script(expected=>
+          document.querySelector(".participant-panel .count")?.textContent===String(expected) &&
+          document.querySelectorAll(".participant-row").length===expected &&
+          document.querySelector(".chat-volume-chart small")?.textContent.includes(expected+"개 저장") &&
+          document.querySelector(".chat-insights .tag")?.textContent==="분석 대기" &&
+          [...document.querySelectorAll(".reaction-grid strong")].every(node=>node.textContent==="—"),count),
+        "filtered live totals and roster agree for "+platform);
+      }
+      await call("stop");
+      const archivedId = engine.sessions[0].id;
+      await call("auto-record-set", { enabled: false });
+      await call("start", { title: "현재 기록 보호" });
+      const liveId = engine.current.id;
+      await script(() => [...document.querySelectorAll('.telemetry-tabs [role="tab"]')].find(button => button.textContent === "타임라인").click());
+      await selectBroadcast("방송 기록 선택", liveId);
+      await waitFor(() => script(() => document.querySelector('.telemetry-session h2')?.textContent === "현재 기록 보호"), "current recording selected");
+      const editMarker = value => script(value => {
+        const input = document.querySelector('[aria-label="마커 메모"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }, value);
+      await editMarker("한");
+      await settleUI(window);
+      const beforeMark = engine.current.markers.length;
+      await script(() => document.querySelector('[aria-label="마커 메모"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, isComposing: true })));
+      await settleUI(window);
+      assert.equal(engine.current.markers.length, beforeMark, "composition confirmation cannot create an unfinished marker");
+      assert.equal(await script(() => document.querySelector('[aria-label="마커 메모"]').value), "한");
+      await script(() => document.querySelector('[aria-label="마커 메모"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true })));
+      await waitFor(() => engine.current.markers.length === beforeMark + 1, "one marker saved");
+      await waitFor(() => script(() => document.querySelector('[aria-label="마커 메모"]')?.value === "" && !document.querySelector('.marker-form button')?.disabled), "marker input ready after save");
+      for (let repeat = 0; repeat < 5; repeat++)
+        await script(() => document.querySelector('[aria-label="마커 메모"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, repeat: true })));
+      await settleUI(window);
+      assert.equal(engine.current.markers.length, beforeMark + 1, "holding Enter cannot create default markers");
+      await editMarker("이전 방송의 미저장 메모");
+      await selectBroadcast("방송 기록 선택", archivedId);
+      await waitFor(() => script(() => document.querySelector('[aria-label="마커 메모"]')?.value === ""), "draft cleared when the broadcast changes");
+      assert.equal(await script(() => !!document.querySelector('.telemetry-session .telemetry-live-row')), false);
+      const staleStop = await script(id => window.assist.call("stop", { sessionId: id }), archivedId);
+      const staleMark = await script(id => window.assist.call("mark", { sessionId: id, label: "wrong session" }), archivedId);
+      assert.equal(staleStop.ok, false);
+      assert.equal(staleMark.ok, false);
+      assert.equal(engine.current.id, liveId);
+      assert.equal(engine.current.markers.length, beforeMark + 1);
+      await script(() => [...document.querySelectorAll('.telemetry-session button')].find(button => button.textContent === "현재 기록으로 이동").click());
+      await waitFor(() => script(() => document.querySelector('.telemetry-session h2')?.textContent === "현재 기록 보호"), "return to current recording");
+      await call("stop", { sessionId: liveId });
       clearTimeout(timeout);
       console.log(
         "PASS: auto live start/stop, encrypted chat/donation history, 455-record scrolling and bounded DOM, end/back navigation, enlarged-text reading position, filters, viewer analysis, date selection/deletion and bounded outer layout",

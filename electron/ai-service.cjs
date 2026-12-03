@@ -3,6 +3,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
+const {clipUtf8}=require('./ai-text.mjs');
 const { CredentialVault } = require("./oauth.cjs");
 const catalog = require("./ai-catalog.cjs");
 const assignments = require("./ai-assignments.cjs");
@@ -48,12 +49,7 @@ function trimText(value, max = 2000) { return String(value ?? "").slice(0, max);
 function trimUtf8(value, maxBytes) {
   const text = String(value ?? "");
   if (Buffer.byteLength(text) <= maxBytes) return { text, truncated: false };
-  let result = "";
-  for (const point of text) {
-    if (Buffer.byteLength(result + point) > maxBytes) break;
-    result += point;
-  }
-  return { text: result, truncated: true };
+  return { text: clipUtf8(text,maxBytes), truncated: true };
 }
 function safeFile(file) { fs.mkdirSync(path.dirname(file), { recursive: true }); }
 function atomicWrite(file, value) {
@@ -141,6 +137,7 @@ class CommonAiService {
     this.cliProfiles = new CliProfileManager(this.directory);
     this.settings = this.loadSettings();
     this.jobs = new Map();
+    this.modelRequests = new Map();
     this.latestJobId = null;
     this.results = this.loadResults();
     this.quotas = new Map();
@@ -434,18 +431,19 @@ class CommonAiService {
     } catch { return []; }
   }
 
-  saveResults() {
+  saveResults(results = this.results) {
     if (!this.storage?.isEncryptionAvailable?.()) return false;
     const saved = [];
-    for (const item of this.results.slice(-RESULT_LIMIT).reverse()) {
+    for (const item of results.slice(-RESULT_LIMIT).reverse()) {
       const candidate = [...saved, item];
       const text = JSON.stringify(candidate);
       if (Buffer.byteLength(text) > RESULTS_BYTES_LIMIT) continue;
       saved.push(item);
     }
-    this.results = saved.reverse();
-    const text = JSON.stringify(this.results);
+    saved.reverse();
+    const text = JSON.stringify(saved);
     atomicWrite(this.resultsFile, this.storage.encryptString(text));
+    this.results = saved;
     return true;
   }
 
@@ -579,11 +577,14 @@ class CommonAiService {
 
   encrypted() { return !!this.storage?.isEncryptionAvailable?.(); }
 
+  resultProviderName(job){return trimText(this.redact(job.providerName||this.builtins.find(provider=>provider.id===job.providerId)?.name||job.providerId||''),160);}
+
   safeResult(item) {
     return {
       id: item.id,
       createdAt: item.createdAt,
       providerId: item.providerId,
+      providerName: this.resultProviderName(item),
       model: this.redact(item.model),
       mode: item.mode,
       effort: item.effort,
@@ -741,7 +742,7 @@ class CommonAiService {
   jobSnapshot(job, includeText = false) {
     if (!job) return null;
     const value = {
-      id: job.id, status: job.status, providerId: job.providerId,
+      id: job.id, status: job.status, providerId: job.providerId, providerName: this.resultProviderName(job),
       mode: job.mode, model: this.redact(job.model), effort: job.effort,
       ...(job.functionId ? { functionId: job.functionId, assignmentSource: job.assignmentSource } : {}),
       ...(job.progress != null ? { progress: job.progress } : {}),
@@ -753,6 +754,7 @@ class CommonAiService {
       ...(job.quotaAfter ? { quotaAfter: job.quotaAfter } : {}),
       ...(job.resultTruncated ? { resultTruncated: true } : {}),
       createdAt: job.createdAt,
+      ...(job.scope ? { scope: job.preview?.scope || job.scope } : {}),
     };
     if (includeText) value.text = trimUtf8(this.redact(job.text || ""), MAX_RESULT_TEXT).text;
     return value;
@@ -796,7 +798,7 @@ class CommonAiService {
     const previous = this.config(provider);
     const mode = provider.custom ? "api" : payload.mode === "api" ? "api" : payload.mode === "cli" ? "cli" : previous.mode;
     if (this.loginAttempts.has(provider.id)) throw new Error("로그인 또는 로그아웃이 끝난 뒤 AI 연결 설정을 바꾸세요.");
-    const model = payload.model == null || payload.model === "" ? "" : validateModel(payload.model);
+    const model = !Object.hasOwn(payload,"model") ? previous.model : payload.model == null || payload.model === "" ? "" : validateModel(payload.model);
     if (this.redact(model) !== model) throw new Error("저장된 API 키를 모델 이름으로 사용할 수 없습니다.");
     const effort = payload.effort == null ? previous.effort : String(payload.effort);
     const enabled = payload.enabled == null ? previous.enabled : payload.enabled === true;
@@ -810,9 +812,11 @@ class CommonAiService {
     const cliApiKeyEnv = this.adapterBinding(provider).adapter?.provider?.cliApiKeyEnv;
     if (mode === "cli" && enabled && cliApiKeyEnv && !this.getCredentials()[provider.id]) throw new Error("이 CLI 연결에는 저장한 API 키가 필요합니다.");
     if (provider.custom && mode !== "api") throw new Error("사용자 연결은 API 모드만 지원합니다.");
-    if (payload.key != null && payload.key !== "") this.setKey(provider.id, payload.key);
+    if (payload.key != null && payload.key !== "" && payload.key !== this.getCredentials()[provider.id])
+      throw new Error("API 키를 먼저 저장하고 모델 목록을 다시 조회하세요.");
+    const beforeSettings=structuredClone(this.settings);
     this.settings.providers[provider.id] = { ...previous, added: true, enabled, mode, model, effort };
-    this.saveSettings();
+    try{this.saveSettings();}catch(error){this.settings=beforeSettings;throw error;}
     this.emit();
     return this.snapshot();
   }
@@ -838,6 +842,7 @@ class CommonAiService {
     }
     try { this.saveSettings(); }
     catch (error) { this.settings = beforeSettings; throw error; }
+    this.invalidateModelQueries(provider.id,['cli']);
     this.quotas.delete(provider.id);
     this.loginErrors.delete(provider.id);
     this.loginModes.delete(provider.id);
@@ -860,23 +865,43 @@ class CommonAiService {
   saveKey(payload = {}) {
     const provider = this.requireAdded(payload.providerId);
     if (this.loginAttempts.has(provider.id)) throw new Error("로그인 또는 로그아웃이 끝난 뒤 API 키를 바꾸세요.");
-    this.setKey(provider.id, payload.key);
+    const key=String(payload.key),oldKey=this.getCredentials()[provider.id];
+    if(key===oldKey)return this.snapshot();
+    if(!key||key.length>8192||/[\r\n\0]/.test(key)||JSON.stringify(this.settings).includes(key))throw new Error("API 키 형식을 확인하세요.");
+    if(!this.vault.available())throw new Error("Windows 보안 저장소를 사용할 수 없어 API 키를 저장하지 못했습니다.");
+    const beforeSettings=structuredClone(this.settings),beforeAccounts={...this.vault.accounts},modes=this.keyModelModes(provider);
+    try{
+      // Publish invalidation first: a crash cannot pair a new key with old models.
+      this.clearModelModes(provider,modes);this.saveSettings();this.setKey(provider.id,key);
+    }catch(error){this.settings=beforeSettings;this.vault.accounts=beforeAccounts;try{this.saveSettings();}catch{}throw error;}
+    this.invalidateModelQueries(provider.id,modes);
+    if(modes.includes('cli'))this.quotas.delete(provider.id);
     this.loginErrors.delete(provider.id);
     this.emit();
     return this.snapshot();
   }
 
   removeKey(providerId) {
-    this.requireAdded(providerId);
+    const provider=this.requireAdded(providerId);
     if (this.loginAttempts.has(providerId)) throw new Error("로그인 또는 로그아웃이 끝난 뒤 API 키를 삭제하세요.");
     if (!this.getCredentials()[providerId]) return this.snapshot();
     if (!this.vault.available()) throw new Error("Windows 보안 저장소를 사용할 수 없습니다.");
-    const before = { ...this.vault.accounts };
-    delete this.vault.accounts[providerId];
-    try { this.vault.save(); }
-    catch (error) { this.vault.accounts = before; throw error; }
-    this.emit();
+    this.clearConnectionState(provider,{clearKey:true});
     return this.snapshot();
+  }
+
+  keyModelModes(provider){
+    const adapter=this.adapterBinding(provider).adapter;
+    return ['api',...(!provider.custom&&(adapter?.provider?.cliApiKeyEnv||adapter?.cli?.models?.requiresApiModelList)?['cli']:[])];
+  }
+  invalidateModelQueries(providerId,modes=['api','cli']){
+    for(const mode of modes)this.modelRequests.delete(providerId+':'+mode);
+  }
+  clearModelModes(provider,modes){
+    const config=this.config(provider),cache=this.settings.modelCache?.[provider.id];
+    if(cache){for(const mode of modes)delete cache[mode];if(!Object.keys(cache).length)delete this.settings.modelCache[provider.id];}
+    if(modes.includes(config.mode))this.settings.providers[provider.id]={...config,enabled:false,model:'',effort:'default'};
+    if(modes.includes('cli')){this.settings.cliSessions||={};this.settings.cliSessions[provider.id]=false;}
   }
 
   importProviderFile(file) {
@@ -937,25 +962,23 @@ class CommonAiService {
   clearConnectionState(provider, { clearKey = false, clearCliSession = false } = {}) {
     const beforeSettings = JSON.parse(JSON.stringify(this.settings));
     const key = this.getCredentials()[provider.id];
-    const config = this.config(provider);
     const beforeAccounts = { ...this.vault.accounts };
     try {
+      const modes=[...new Set([...(clearKey?this.keyModelModes(provider):[]),...(clearCliSession?['cli']:[])])];
+      this.clearModelModes(provider,modes);
+      this.saveSettings();
       if (clearKey && key) {
         if (!this.vault.available()) throw new Error("Windows 보안 저장소를 사용할 수 없어 저장된 API 키를 삭제하지 못했습니다.");
         delete this.vault.accounts[provider.id];
         this.vault.save();
       }
-      this.settings.cliSessions ||= {};
-      // API 키를 지워도 별도 CLI 계정은 로그아웃하지 않습니다.
-      this.settings.cliSessions[provider.id] = clearCliSession ? false : this.hasCliSession(provider);
-      this.settings.providers[provider.id] = { ...config, enabled: false, model: "", effort: "default" };
-      if (this.settings.modelCache) delete this.settings.modelCache[provider.id];
-      this.quotas.delete(provider.id);
-      this.saveSettings();
+      this.invalidateModelQueries(provider.id,modes);
+      if(modes.includes('cli'))this.quotas.delete(provider.id);
       this.emit();
       return { clearKey, keyRemoved: clearKey && !!key };
     } catch (error) {
       this.settings = beforeSettings;
+      try{this.saveSettings();}catch{}
       if (clearKey && key && this.vault.available()) {
         this.vault.accounts = beforeAccounts;
         try { this.vault.save(); } catch {}
@@ -998,6 +1021,8 @@ class CommonAiService {
 
   async removeProvider(providerId) {
     const provider = this.provider(providerId);
+    this.invalidateModelQueries(providerId);
+    this.invalidateModelQueries(providerId);
     if (this.loginAttempts.has(providerId)) await this.cancelLogin(providerId);
     await this.settleProviderOperations(providerId);
     this.loginErrors.delete(providerId);
@@ -1006,8 +1031,10 @@ class CommonAiService {
     if (!provider.custom) {
       this.settings.providers[providerId] = { ...this.config(provider), added: false, enabled: false };
     } else {
+      if(this.settings.modelCache)delete this.settings.modelCache[providerId];
       this.settings.customProviders = this.settings.customProviders.filter(row => row.id !== providerId);
       delete this.settings.providers[providerId];
+      if(this.settings.modelCache)delete this.settings.modelCache[providerId];
       delete this.vault.accounts[providerId];
       if (this.vault.available()) this.vault.save();
     }
@@ -1034,13 +1061,23 @@ class CommonAiService {
   async modelList(payload) {
     const provider = this.requireAdded(payload.providerId);
     const binding = this.adapterBinding(provider, { required: true });
+    const mode = provider.custom ? "api" : payload.mode === "api" ? "api" : "cli";
+    const requestId=provider.id+':'+mode,ticket=Symbol(),definition=JSON.stringify(provider);
+    const credential=this.getCredentials()[provider.id],keyBound=mode==='api'||!!binding.adapter?.provider?.cliApiKeyEnv||binding.adapter?.cli?.models?.requiresApiModelList===true;
+    this.modelRequests.set(requestId,ticket);
+    const checkCurrent=()=>{
+      let current;try{current=this.requireAdded(provider.id);}catch{}
+      if(this.modelRequests.get(requestId)!==ticket||!current||JSON.stringify(current)!==definition||(keyBound&&this.getCredentials()[provider.id]!==credential))
+        throw new Error("AI 연결이 변경되었습니다. 모델 목록을 다시 조회하세요.");
+    };
     if (this.loginAttempts.has(provider.id)) throw new Error("로그인 또는 로그아웃이 끝난 뒤 모델을 조회하세요.");
     if (this.componentOperations.has(`adapter:${binding.componentId}`)) throw new Error("연결 모듈 작업이 끝난 뒤 모델을 조회하세요.");
     const pin = await this.components?.pin?.(binding.componentId);
     if (!pin?.adapter || pin.adapter.abiVersion !== 1) throw new Error("먼저 이 공급자의 연결 모듈을 설치하세요.");
+    try{checkCurrent();}catch(error){this.components?.release?.(binding.componentId,pin.version);throw error;}
     const adapter = pin.adapter;
     this.adapterCache.set(binding.componentId, adapter);
-    const mode = provider.custom ? "api" : payload.mode === "api" ? "api" : "cli";
+    const checkCache=()=>{checkCurrent();if(this.components?.snapshot?.().byId?.[binding.componentId]?.version!==pin.version)throw new Error("연결 모듈이 변경되었습니다. 모델 목록을 다시 조회하세요.");};
     let runtimeId = adapter.provider.cliId;
     let runtimePinned = false;
     let executable;
@@ -1059,7 +1096,7 @@ class CommonAiService {
         if (!executable) throw new Error("CLI가 설치되지 않았습니다. 먼저 설정에서 설치를 완료하세요.");
         let liveModels;
         if (adapter.cli.models.requiresApiModelList === true) {
-          const key = this.getCredentials()[provider.id];
+          const key = credential;
           if (!key) throw new Error("API 키를 먼저 저장하세요.");
           liveModels = await this.api.listModels({ provider: binding.apiProvider || adapter.provider, adapter, key, signal: undefined });
         }
@@ -1069,13 +1106,14 @@ class CommonAiService {
         this.writeAdapterFiles(cwd, files);
         const result = await this.cliModelReader({
           cliId: runtimeId, providerId: provider.id, adapter: adapter.cli.models, executable, spawnImpl: this.spawnImpl,
-          timeoutMs: 15000, env: this.envFor(provider, this.getCredentials()[provider.id], adapter.provider, adapter),
+          timeoutMs: 15000, env: this.envFor(provider, credential, adapter.provider, adapter),
           cwd, configArgs: modelPlan?.args || [],
         });
         const models = this.normalizeModelRows(provider, mode, result?.models);
         if (!models.length) throw new Error("설치한 CLI가 모델 목록을 반환하지 않았습니다. CLI를 업데이트하거나 로그인 상태를 확인하세요.");
         const queriedAt = new Date().toISOString();
         const currentModelId = models.some(row => row.id === result?.currentModelId) ? result.currentModelId : undefined;
+        checkCache();
         this.settings.modelCache ||= {};
         this.settings.modelCache[provider.id] ||= {};
         this.settings.modelCache[provider.id][mode] = { models, source: "cli", queriedAt, componentVersion: pin.version, ...(currentModelId ? { currentModelId } : {}) };
@@ -1085,8 +1123,9 @@ class CommonAiService {
         this.emit();
         return { models: this.modelRows(provider, mode), source: "cli", queriedAt, ...(currentModelId ? { currentModelId } : {}) };
       } catch (error) {
-        throw new Error(safeError(error, this.secretValues()));
+        throw new Error(safeError(error, [...this.secretValues(),credential]));
       } finally {
+        if(this.modelRequests.get(requestId)===ticket)this.modelRequests.delete(requestId);
         if (runtimePinned) this.runtime?.release?.(runtimeId);
           this.components?.release?.(binding.componentId, pin.version);
         if (fs.existsSync(cwd)) try { this.removeJobDirectory(cwd, jobId); } catch {}
@@ -1094,20 +1133,22 @@ class CommonAiService {
     }
     try {
       fs.mkdirSync(cwd, { recursive: false });
-      const key = this.getCredentials()[provider.id];
+      const key = credential;
       if (!key) throw new Error("API 키를 먼저 저장하세요.");
       const responseRows = await this.api.listModels({ provider: binding.apiProvider || adapter.provider, adapter, key, signal: undefined });
       const rows = this.normalizeModelRows(provider, mode, responseRows);
       if (!rows.length) throw new Error("API가 모델 목록을 반환하지 않았습니다.");
       const queriedAt = new Date().toISOString();
+      checkCache();
       this.settings.modelCache ||= {};
       this.settings.modelCache[provider.id] ||= {};
       this.settings.modelCache[provider.id][mode] = { models: rows, source: "api", queriedAt, componentVersion: pin.version };
       this.saveSettings();
       this.emit();
       return { models: this.modelRows(provider, mode), source: "api", queriedAt };
-    } catch (error) { throw new Error(safeError(error, this.secretValues())); }
+    } catch (error) { throw new Error(safeError(error, [...this.secretValues(),credential])); }
     finally {
+      if(this.modelRequests.get(requestId)===ticket)this.modelRequests.delete(requestId);
       this.components?.release?.(binding.componentId, pin.version);
       if (fs.existsSync(cwd)) try { this.removeJobDirectory(cwd, jobId); } catch {}
     }
@@ -1173,6 +1214,7 @@ class CommonAiService {
       cliId: adapter?.provider?.cliId, providerId: provider.id, descriptor: adapter?.cli?.quota, executable, signal,
       spawnImpl: this.spawnImpl, platform: this.platform, env: this.envFor(provider, undefined, adapter?.provider, adapter),
     });
+    if(signal?.aborted)throw new Error("AI 분석을 취소했습니다.");
     this.quotas.set(provider.id, quota);
     this.emit();
     return quota;
@@ -1250,6 +1292,7 @@ class CommonAiService {
     job.controller = new AbortController();
     this.jobs.set(job.id, job);
     this.latestJobId = job.id;
+    this.trimJobs();
     this.emit();
     return job;
   }
@@ -1288,14 +1331,14 @@ class CommonAiService {
     if (!model || !this.modelRows(provider, mode).some(row => row.id === model)) throw new Error("설정에서 현재 CLI/API 모드의 모델 목록을 조회한 뒤 모델을 선택하세요.");
     const effort = config.effort;
     if (!catalog.EFFORTS.includes(effort) || !this.effortsFor(provider, model, mode).includes(effort)) throw new Error("모델의 추론 단계를 확인하세요.");
-    const request = normalizeRequest(this.redact(payload.prompt));
+    const request = normalizeRequest(this.redact(payload.prompt),mode);
     const scope = normalizeScope(payload.scope);
     const budget = undefined;
     const key = this.getCredentials()[provider.id];
     if (mode === "api" && !key) throw new Error("API 키를 먼저 저장하세요.");
     if (mode === "cli" && descriptor.provider.cliApiKeyEnv && !key) throw new Error("이 CLI 연결에는 저장한 API 키가 필요합니다.");
     const selectedSessions = typeof context.sessions === "function" ? context.sessions(scope.sessionId) : [];
-    const job = this.startJob({ providerId: provider.id, adapterComponentId: binding.componentId, customApiProvider: binding.apiProvider, mode, model, effort,
+    const job = this.startJob({ providerId: provider.id, providerName: trimText(this.redact(provider.name),160), adapterComponentId: binding.componentId, customApiProvider: binding.apiProvider, mode, model, effort,
       ...(selection.functionId ? { functionId: selection.functionId, assignmentSource: selection.assignmentSource } : {}),
       request, scope, scopeSessionIds: selectedSessions.map(session => session.id), budget, includeIdentity: payload.includeIdentity === true, usage: null, cost: null, quotaBefore: null, quotaAfter: null, preview: null, text: "", error: "", runtimeId: descriptor.provider.cliId || "" });
     job.completion = this.executeAnalysis(job, provider, config, key, context);
@@ -1304,6 +1347,14 @@ class CommonAiService {
 
   async executeAnalysis(job, provider, config, key, context) {
     const secrets = [key];
+    const controller=job.controller;
+    const sourceStore=context.timelineStore,sourceRevision=sourceStore?.contentRevision;
+    const active=()=>this.jobs.get(job.id)===job&&!controller.signal.aborted&&["preparing","running"].includes(job.status);
+    const checkActive=()=>{
+      if(!active())throw new Error("AI 분석을 취소했습니다.");
+      if(sourceStore?.contentRevision!==sourceRevision)throw new Error("선택한 기록이 변경되었습니다. 분석을 다시 시작해 주세요.");
+      context.assertHistoryUnchanged?.();
+    };
     let runtimePinned = false;
     let nativeRuntimeId = "";
     let adapterVersion = "";
@@ -1317,6 +1368,7 @@ class CommonAiService {
       adapterVersion = adapterPin.version;
       adapterPinned = true;
       this.adapterCache.set(adapterComponentId, adapter);
+      checkActive();
       const cachedModels = this.settings.modelCache?.[provider.id]?.[job.mode]?.models || [];
       const cacheVersion = this.settings.modelCache?.[provider.id]?.[job.mode]?.componentVersion;
       if (cacheVersion !== adapterVersion || !cachedModels.some(row => row.id === job.model)) throw new Error("연결 모듈이 변경되었습니다. 설정에서 모델 목록을 다시 조회하세요.");
@@ -1326,11 +1378,13 @@ class CommonAiService {
       const built = await this.contextBuilder({
         store: context.timelineStore, sessions, scope: job.scope, includeIdentity: job.includeIdentity,
         budget: job.budget, mode: job.mode, request: job.request, signal: job.controller.signal,
-        onProgress: value => { if (context.isHistoryBusy?.()) throw new Error("선택한 기록을 정리 중입니다."); job.progress = 0.05; job.scanned = value.scanned; this.emit(); },
+        onProgress: value => { checkActive(); job.progress = 0.05; job.scanned = value.scanned; this.emit(); },
       });
-      if (context.isHistoryBusy?.()) throw new Error("선택한 기록을 정리 중입니다.");
+      checkActive();
       context.assertAnalysisConsent?.(built.preview);
       job.preview = built.preview;
+      if(built.preview.totalEvents===0&&!built.stats?.markers?.length)
+        throw new Error("선택 범위에 분석할 기록이 없습니다.");
       if (built.preview.bytes > modeCap) throw new Error("선택한 AI 컨텍스트가 허용 크기를 초과합니다.");
       job.status = "running";
       job.progress = 0.08;
@@ -1342,8 +1396,9 @@ class CommonAiService {
           key, model: job.model || undefined, effort: job.effort, prompt: built.prompt,
           signal: job.controller.signal, maxOutputTokens: 8192,
           pricing: this.pricingFor(provider.id, job.model),
-          onText: value => { this.setJobText(job, (job.text || "") + String(value ?? "")); this.emit(); },
+          onText: value => { if(active()){this.setJobText(job, (job.text || "") + String(value ?? "")); this.emit();} },
         });
+        checkActive();
         if (typeof response?.text === "string" && response.text) this.setJobText(job, response.text);
         job.usage = response?.usage || null;
         job.cost = response?.cost || null;
@@ -1352,6 +1407,7 @@ class CommonAiService {
         if (!nativeRuntimeId || !this.runtime) throw new Error("이 공급자의 CLI를 사용할 수 없습니다.");
         const executable = await this.runtime.pin(nativeRuntimeId, { runtime: adapter.runtime });
         runtimePinned = !!executable;
+        checkActive();
         if (!executable) throw new Error("CLI가 설치되지 않았습니다. 설정에서 런타임을 설치하세요.");
         jobDirectory = path.join(this.jobsDirectory, job.id);
         fs.mkdirSync(jobDirectory, { recursive: false });
@@ -1371,17 +1427,20 @@ class CommonAiService {
           }
         }
         if (adapter.cli.quota?.driver !== "unsupported") job.quotaBefore = await this.readQuota(provider, executable, job.controller.signal, adapter);
+        checkActive();
         const cliText = await this.runCli({
           executable, args, cwd: jobDirectory, env,
           prompt: plan.promptMode === "stdin" ? prompt : null,
           adapter, signal: job.controller.signal, jobDirectory,
-          onText: value => { this.setJobText(job, value); this.emit(); },
-          onTruncated: () => { job.resultTruncated = true; this.emit(); },
-          onUsage: raw => { try { job.usage = adapter.api.normalizeUsage({ raw, source: "cli" }) || job.usage; } catch {} this.emit(); },
-          onQuota: quota => { if (quota) { this.quotas.set(provider.id, quota); this.emit(); } },
+          onText: value => { if(active()){this.setJobText(job, value); this.emit();} },
+          onTruncated: () => { if(active()){job.resultTruncated = true; this.emit();} },
+          onUsage: raw => { if(!active())return;try { job.usage = adapter.api.normalizeUsage({ raw, source: "cli" }) || job.usage; } catch {} this.emit(); },
+          onQuota: quota => { if (active()&&quota) { this.quotas.set(provider.id, quota); this.emit(); } },
         });
+        checkActive();
         this.setJobText(job, cliText);
         if (adapter.cli.quota?.driver !== "unsupported" && !job.controller.signal.aborted) job.quotaAfter = await this.readQuota(provider, executable, job.controller.signal, adapter);
+        checkActive();
         if (usageHelpers?.estimateCost) job.cost = usageHelpers.estimateCost({ providerId: provider.id, modelId: job.model, usage: job.usage, pricing: this.pricingFor(provider.id, job.model) });
       }
       if (job.controller.signal.aborted) throw new Error("AI 분석을 취소했습니다.");
@@ -1390,16 +1449,18 @@ class CommonAiService {
       job.progress = 1;
       job.finishedAt = new Date().toISOString();
       this.remember(job);
-      this.trimJobs();
     } catch (error) {
-      job.status = job.controller.signal.aborted ? "canceled" : "failed";
-      job.error = safeError(error, secrets);
-      job.finishedAt = new Date().toISOString();
+      if(job.status!=="canceled"){
+        job.status = controller.signal.aborted ? "canceled" : "failed";
+        job.error = safeError(error, secrets);
+        job.finishedAt = new Date().toISOString();
+      }
     } finally {
       if (runtimePinned) this.runtime?.release?.(nativeRuntimeId);
       if (adapterPinned) this.components?.release?.(job.adapterComponentId || provider.id, adapterVersion);
       if (jobDirectory) try { this.removeJobDirectory(jobDirectory, job.id); } catch {}
       job.controller = null;
+      this.trimJobs();
       this.emit();
     }
   }
@@ -1436,6 +1497,7 @@ class CommonAiService {
         reject(error);
       };
       const appendLine = line => {
+        if(completed||signal?.aborted)return;
         let event;
         try { event = JSON.parse(line); } catch { return; }
         if (!isPlainObject(event) || !adapter?.cli || typeof adapter.cli.parseEvent !== "function") return;
@@ -1465,6 +1527,7 @@ class CommonAiService {
       timer = setTimeout(() => { terminate(); finishError(new Error("AI 요청이 10분 제한 시간을 초과했습니다.")); }, MAX_JOB_MS);
       timer.unref?.();
       child.stdout?.on("data", chunk => {
+        if(completed||signal?.aborted)return;
         stdoutBytes += chunk.length;
         if (stdoutBytes > 8 * 1024 * 1024) { terminate(); return finishError(new Error("CLI 응답이 허용 크기를 초과했습니다.")); }
         lineBuffer += decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -1477,6 +1540,7 @@ class CommonAiService {
         }
       });
       child.stderr?.on("data", chunk => {
+        if(completed||signal?.aborted)return;
         stderrBytes = Math.min(stderrBytes + chunk.length, 4 * 1024 * 1024);
         if (Buffer.byteLength(stderrSample) < 8192) stderrSample = trimText(stderrSample + (Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk)), 8192);
       });
@@ -1511,7 +1575,7 @@ class CommonAiService {
     if (!this.encrypted()) return;
     const saved = {
       id: job.id, createdAt: job.createdAt, finishedAt: job.finishedAt,
-      providerId: job.providerId, mode: job.mode, model: this.redact(job.model),
+      providerId: job.providerId, providerName: this.resultProviderName(job), mode: job.mode, model: this.redact(job.model),
       ...(job.functionId ? { functionId: job.functionId, assignmentSource: job.assignmentSource } : {}),
       effort: job.effort, request: trimText(this.redact(job.request), 10000),
       scope: job.scope, preview: job.preview, usage: redactObjectStrings(job.usage, this.secretValues()),
@@ -1519,9 +1583,7 @@ class CommonAiService {
       resultTruncated: job.resultTruncated === true,
       status: job.status, text: trimUtf8(this.redact(job.text), MAX_RESULT_TEXT).text,
     };
-    this.results = this.results.filter(item => item.id !== saved.id);
-    this.results.push(saved);
-    this.saveResults();
+    this.saveResults([...this.results.filter(item => item.id !== saved.id), saved]);
   }
 
   getJob(id) {
@@ -1533,22 +1595,27 @@ class CommonAiService {
 
   deleteResult(id) {
     if (typeof id !== "string") throw new Error("AI 결과 ID를 확인하세요.");
+    this.saveResults(this.results.filter(item => item.id !== id));
     const job = this.jobs.get(id);
     if (job && ["preparing", "running"].includes(job.status)) this.cancel(id);
-    this.results = this.results.filter(item => item.id !== id);
     this.jobs.delete(id);
     if (this.latestJobId === id) this.latestJobId = null;
-    this.saveResults();
     this.emit();
     return this.snapshot();
   }
 
-  clearResults() {
+  async quiesceAnalysis() {
+    const jobs=[...this.jobs.values()].filter(job=>['api','cli'].includes(job.mode)&&job.controller);
+    for(const job of jobs)this.cancel(job.id);
+    await Promise.allSettled(jobs.map(job=>job.completion));
+  }
+
+  clearResults({removeFile=true}={}) {
     for (const job of this.jobs.values()) if (["api", "cli"].includes(job.mode) && job.controller && ["preparing", "running"].includes(job.status)) this.cancel(job.id);
     for (const [id, job] of this.jobs) if (["api", "cli"].includes(job.mode)) this.jobs.delete(id);
     if (!this.jobs.has(this.latestJobId)) this.latestJobId = null;
+    if(removeFile)fs.rmSync(this.resultsFile, { force: true });
     this.results = [];
-    try { fs.rmSync(this.resultsFile, { force: true }); } catch {}
     this.emit();
     return this.snapshot();
   }
@@ -1559,6 +1626,7 @@ class CommonAiService {
     const matches = item => {
       const selected = item.preview?.scope?.platform || item.scope?.platform;
       const ids = item.preview?.scope?.sessionIds || item.scopeSessionIds || (item.scope?.sessionId ? [item.scope.sessionId] : []);
+      if (platform === "youtube" && typeof item.preview?.includesYoutube === "boolean") return item.preview.includesYoutube;
       return !selected || selected === platform || !ids.length || ids.some(id => sessionIds.includes(id));
     };
     const jobs = [...this.jobs.values()].filter(job => ["api", "cli"].includes(job.mode) && matches(job));
@@ -1569,9 +1637,8 @@ class CommonAiService {
       if (fs.existsSync(directory) && !this.removeJobDirectory(directory, job.id)) throw new Error("AI 임시 기록 경로를 확인한 뒤 YouTube 정리를 재시도하세요.");
       this.jobs.delete(job.id);
     }
-    this.results = this.results.filter(item => !matches(item));
+    this.saveResults(this.results.filter(item => !matches(item)));
     if (!this.jobs.has(this.latestJobId)) this.latestJobId = null;
-    this.saveResults();
     this.emit();
   }
   retentionMatches(item, before, sessionIds) {
@@ -1590,48 +1657,28 @@ class CommonAiService {
       if (fs.existsSync(directory) && !this.removeJobDirectory(directory, job.id)) throw new Error("AI 임시 기록을 정리하지 못했습니다.");
       this.jobs.delete(job.id);
     }
-    this.results = this.results.filter(item => !this.retentionMatches(item, before, sessionIds));
+    this.saveResults(this.results.filter(item => !this.retentionMatches(item, before, sessionIds)));
     if (!this.jobs.has(this.latestJobId)) this.latestJobId = null;
-    this.saveResults(); this.emit();
-  }
-
-  deleteResultsForDates({ sessionIds = [], dates = [] } = {}) {
-    const ids = new Set(sessionIds);
-    const removed = new Set();
-    this.results = this.results.filter(item => {
-      const scope = item.preview?.scope || item.scope || {};
-      const resultIds = new Set(scope.sessionIds || (scope.sessionId ? [scope.sessionId] : []));
-      const sessionMatches = !ids.size || !resultIds.size || [...ids].some(id => resultIds.has(id));
-      const from = scope.dateFrom || "", to = scope.dateTo || "";
-      const dateMatches = dates.some(date => (!from || date >= from) && (!to || date <= to));
-      const keep = !(sessionMatches && dateMatches);
-      if (!keep) removed.add(item.id);
-      return keep;
-    });
-    this.cancelJobsForScope(ids, new Set(dates));
-    for (const id of removed) this.jobs.delete(id);
-    if (removed.has(this.latestJobId)) this.latestJobId = null;
-    this.saveResults();
     this.emit();
   }
 
-  cancelJobsForScope(sessionIds, dates) {
-    const removed = [];
-    for (const job of this.jobs.values()) {
-      if (!["api", "cli"].includes(job.mode)) continue;
-      if (!job.controller || !["preparing", "running"].includes(job.status)) continue;
-      const scopedIds = new Set(job.preview?.scope?.sessionIds || job.scopeSessionIds || (job.scope?.sessionId ? [job.scope.sessionId] : []));
-      const sessionMatches = !sessionIds.size || !scopedIds.size || [...sessionIds].some(id => scopedIds.has(id));
-      if (sessionMatches) {
-        const from = job.scope?.dateFrom || "", to = job.scope?.dateTo || "";
-        if (!from && !to || [...dates].some(date => (!from || date >= from) && (!to || date <= to))) {
-          this.cancel(job.id);
-          removed.push(job.id);
-        }
-      }
+  async deleteResultsForDates(deletions) {
+    if (!deletions.length) return;
+    const matches=item=>require('./ai-date-dependencies.cjs').matchesDeletedDates(item,deletions);
+    const jobs=[...this.jobs.values()].filter(job=>['api','cli'].includes(job.mode)&&matches(job));
+    for(const job of jobs)this.cancel(job.id);
+    await Promise.allSettled(jobs.map(job=>job.completion));
+    const removed=this.results.filter(matches),retained=this.results.filter(item=>!matches(item));
+    // Remove abandoned prompt files before forgetting their result IDs. A
+    // failed removal remains retryable even for jobs evicted from memory.
+    for(const id of new Set([...jobs.map(job=>job.id),...removed.map(result=>result.id)])){
+      const directory=path.join(this.jobsDirectory,id);
+      if(fs.existsSync(directory)&&!this.removeJobDirectory(directory,id))throw Error('AI 임시 기록 경로를 확인하세요.');
     }
-    for (const id of removed) this.jobs.delete(id);
-    if (removed.includes(this.latestJobId)) this.latestJobId = null;
+    if(retained.length!==this.results.length&&!this.saveResults(retained))throw Error('AI 결과를 암호화 저장하지 못했습니다.');
+    for(const job of jobs)this.jobs.delete(job.id);
+    if (!this.jobs.has(this.latestJobId)) this.latestJobId = null;
+    this.emit();
   }
 
   cancel(id) {
@@ -2232,7 +2279,7 @@ class CommonAiService {
         const mode = config.mode;
         const sessionScope = normalizeScope(payload.scope);
         const sessions = context.sessions(sessionScope.sessionId);
-        const built = await this.contextBuilder({ store: context.timelineStore, sessions, scope: sessionScope, includeIdentity: payload.includeIdentity === true, budget: undefined, mode, request: payload.prompt, signal: undefined, onProgress: () => { if (context.isHistoryBusy?.()) throw new Error("선택한 기록을 정리 중입니다."); } });
+        const built = await this.contextBuilder({ store: context.timelineStore, sessions, scope: sessionScope, includeIdentity: payload.includeIdentity === true, budget: undefined, mode, request: payload.prompt, signal: undefined });
         return built.preview;
       }
       case "ai-run": {

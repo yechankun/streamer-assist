@@ -1,0 +1,94 @@
+{
+  "commit": "6e2f08b",
+  "description": "Original release engine handles the final closed 3/8 response, then ends the recording.",
+  "state": {
+    "identitySalt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "seen": [],
+    "current": null,
+    "sessions": [
+      {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "title": "Completed 0.4.10 YouTube",
+        "startedAt": 200000,
+        "captureStartedAt": 200000,
+        "recordingMode": "manual",
+        "chatCaptureMode": "live",
+        "replayAutoAnalyze": false,
+        "schemaVersion": 2,
+        "sources": [],
+        "telemetry": {
+          "chats": 0,
+          "donations": 0,
+          "participants": 0,
+          "viewerSamples": 0
+        },
+        "markers": [],
+        "polls": [
+          {
+            "id": "66666666-6666-4666-8666-666666666666",
+            "question": "Stored 0.4.10 YouTube",
+            "options": [
+              "사과",
+              "배"
+            ],
+            "counts": [
+              0,
+              0
+            ],
+            "youtubeCounts": [
+              3,
+              8
+            ],
+            "active": false,
+            "mode": "native",
+            "platforms": [
+              "youtube"
+            ],
+            "chatPrefix": "!",
+            "votePolicy": "latest",
+            "openedAt": 200100,
+            "endsAt": null,
+            "youtubeId": "legacy-final-4",
+            "closedAt": 200300
+          }
+        ],
+        "endedAt": 200400
+      }
+    ],
+    "poll": {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "question": "Stored 0.4.10 YouTube",
+      "options": [
+        "사과",
+        "배"
+      ],
+      "counts": [
+        0,
+        0
+      ],
+      "youtubeCounts": [
+        3,
+        8
+      ],
+      "active": false,
+      "mode": "native",
+      "platforms": [
+        "youtube"
+      ],
+      "chatPrefix": "!",
+      "votePolicy": "latest",
+      "openedAt": 200100,
+      "endsAt": null,
+      "youtubeId": "legacy-final-4",
+      "closedAt": 200300
+    },
+    "voters": [],
+    "audience": {
+      "raffle": null,
+      "donationPoll": null,
+      "donationSeen": [],
+      "donationVoters": [],
+      "donationVoterRules": 2
+    }
+  }
+}

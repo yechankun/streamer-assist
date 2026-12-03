@@ -84,17 +84,19 @@ async function readSse(response, onEvent) {
   let dataLines = [];
   let totalBytes = 0;
   let eventBytes = 0;
+  let skipLf = false, ended = false;
   const dispatch = async () => {
-    if (!dataLines.length) { eventName = ""; eventBytes = 0; return; }
-    await onEvent({ event: eventName, data: dataLines.join("\n") });
+    if (!dataLines.length) { eventName = ""; eventBytes = 0; return true; }
+    const keepReading = await onEvent({ event: eventName, data: dataLines.join("\n") });
     eventName = "";
     dataLines = [];
     eventBytes = 0;
+    return keepReading !== false;
   };
   const line = async value => {
-    const current = value.endsWith("\r") ? value.slice(0, -1) : value;
-    if (!current) { await dispatch(); return; }
-    if (current.startsWith(":")) return;
+    const current = value;
+    if (!current) return dispatch();
+    if (current.startsWith(":")) return true;
     const colon = current.indexOf(":");
     const field = colon < 0 ? current : current.slice(0, colon);
     let valueText = colon < 0 ? "" : current.slice(colon + 1);
@@ -105,6 +107,7 @@ async function readSse(response, onEvent) {
       if (eventBytes > MAX_EVENT_BYTES) throw new ApiError("AI provider stream event exceeded the size limit.");
       dataLines.push(valueText);
     }
+    return true;
   };
 
   try {
@@ -120,21 +123,27 @@ async function readSse(response, onEvent) {
       } else if (done) {
         buffer += decoder.decode();
       }
+      if (skipLf && buffer.length) { if (buffer.startsWith("\n")) buffer = buffer.slice(1); skipLf = false; }
       let newline;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
+      while ((newline = buffer.search(/[\r\n]/)) >= 0) {
         const current = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        await line(current);
+        const cr = buffer[newline] === "\r";
+        skipLf = cr && newline + 1 === buffer.length;
+        const width = cr && buffer[newline + 1] === "\n" ? 2 : 1;
+        buffer = buffer.slice(newline + width);
+        if (!await line(current)) return;
       }
       if (Buffer.byteLength(buffer, "utf8") + eventBytes > MAX_EVENT_BYTES)
         throw new ApiError("AI provider stream event exceeded the size limit.");
       if (done) {
-        if (buffer) await line(buffer);
-        await dispatch();
+        // Only a blank line dispatches an SSE event. EOF does not complete a
+        // partially received final event, even when its JSON happens to parse.
+        ended = true;
         break;
       }
     }
   } finally {
+    if (!ended) void reader.cancel().catch(() => {});
     reader.releaseLock?.();
   }
 }
@@ -142,7 +151,9 @@ async function readSse(response, onEvent) {
 function mergeUsage(previous, next) {
   if (!next) return previous;
   const usage = { ...(previous || {}), ...next };
-  if (usage.totalTokens === undefined && usage.inputTokens !== undefined && usage.outputTokens !== undefined)
+  if (usage.candidateOutputTokens !== undefined && Number.isSafeInteger(usage.candidateOutputTokens + (usage.thinkingTokens || 0)))
+    usage.outputTokens = usage.candidateOutputTokens + (usage.thinkingTokens || 0);
+  if (next.totalTokens === undefined && (next.inputTokens !== undefined || next.outputTokens !== undefined) && usage.inputTokens !== undefined && usage.outputTokens !== undefined)
     usage.totalTokens = usage.inputTokens + usage.outputTokens;
   return usage;
 }
@@ -225,7 +236,7 @@ function validateAdapterRequest(raw, provider, key, expectedMethod) {
 function validUsage(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const result = {};
-  for (const key of ["inputTokens", "uncachedInputTokens", "cachedInputTokens", "cacheWriteInputTokens", "cacheWrite5mInputTokens", "cacheWrite1hInputTokens", "outputTokens", "thinkingTokens", "totalTokens"]) {
+  for (const key of ["inputTokens", "uncachedInputTokens", "cachedInputTokens", "cacheWriteInputTokens", "cacheWrite5mInputTokens", "cacheWrite1hInputTokens", "outputTokens", "candidateOutputTokens", "thinkingTokens", "totalTokens"]) {
     const item = value[key];
     if (Number.isSafeInteger(item) && item >= 0) result[key] = item;
   }
@@ -285,7 +296,7 @@ async function runApi({ provider, adapter, key, model, effort = "default", promp
     if (!response.ok) await rejectHttp(response);
     await readSse(response, async frame => {
       scope.check();
-      if (frame.data === "[DONE]") return;
+      if (frame.data === "[DONE]") { done = true; return false; }
       let result;
       try { result = descriptor.api.parseEvent({ event: frame.event || "", data: frame.data }); }
       catch { throw new ApiError("Provider adapter could not parse a response event."); }
@@ -300,6 +311,7 @@ async function runApi({ provider, adapter, key, model, effort = "default", promp
       // on an already-normalized API event.
       usage = mergeUsage(usage, validUsage(result.usage));
       if (result.done === true) done = true;
+      if (result.terminal === true && result.done === true) return false;
     });
     scope.check();
     if (!done) throw new ApiError("AI provider stream ended before completion.");

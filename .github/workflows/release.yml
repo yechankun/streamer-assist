@@ -12,6 +12,10 @@ on:
         type: boolean
         description: Publish this version after verification (otherwise build artifacts only)
         default: false
+      retry_store:
+        type: boolean
+        description: Retry Store using this version's existing GitHub release MSIX (no rebuild or release replacement)
+        default: false
 permissions:
   contents: write
   actions: read
@@ -28,6 +32,8 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
       build: ${{ steps.plan.outputs.build }}
       verified: ${{ steps.plan.outputs.verified }}
+      store: ${{ steps.plan.outputs.store }}
+      store_source: ${{ steps.plan.outputs.store_source }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,7 +135,7 @@ jobs:
           if ($env:STORE_ENABLED -ne 'true') { 'Store automatic submission is not enabled. MSIX artifacts are available in this workflow.' | Out-File $env:GITHUB_STEP_SUMMARY -Append }
   store:
     needs: [plan, release]
-    if: needs.plan.outputs.publish == 'true' && vars.STORE_PUBLISH_ENABLED == 'true'
+    if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.store == 'true' && (needs.release.result == 'success' || (needs.release.result == 'skipped' && needs.plan.outputs.store_source == 'release')) && vars.STORE_PUBLISH_ENABLED == 'true'
     runs-on: windows-latest
     concurrency:
       group: microsoft-store-submission
@@ -150,9 +156,30 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.store_source == 'artifact'
         with:
           name: store-package
           path: release
+      - name: Download original published release for Store retry
+        if: needs.plan.outputs.store_source == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern "Streamer-Assist-$version-x64.msix" --pattern 'store-package.json' --dir release
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot download the original release package and metadata.' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify actual package before Store authentication
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          ./scripts/verify-msix.ps1 -ExpectedAppVersion $version
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"

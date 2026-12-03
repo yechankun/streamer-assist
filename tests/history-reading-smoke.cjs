@@ -1,0 +1,63 @@
+// Actual encrypted archives and renderer pagination. Network connections are off.
+const {app,BrowserWindow}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {waitFor,settleUI}=require('./layout-check.cjs');
+const profile=process.env.STREAMER_ASSIST_TEST_PROFILE;assert.ok(profile);fs.mkdirSync(profile,{recursive:true});app.setPath('userData',profile);
+fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRecord:false,trayEnabled:false}));process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F17';
+require('../electron/oauth.cjs').AuthManager.prototype.monitoringChannels=()=>[];
+let engine,phase='startup';const platforms=require('../electron/platforms.cjs');platforms.Platforms=class extends platforms.Platforms{constructor(...args){super(...args);engine=this.engine;}};
+const timeout=setTimeout(()=>{console.error('History reading timeout: '+phase);app.exit(1);},30000);
+app.once('browser-window-created',(_,win)=>{win.setOpacity(0);win.webContents.setBackgroundThrottling(false);win.webContents.once('did-finish-load',async()=>{
+  const js=(fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')');
+  const call=async(action,payload={})=>{const result=await js((action,payload)=>window.assist.call(action,payload),action,payload);assert.ok(result.ok,result.error);return result.data;};
+  const click=async(selector,text)=>{await waitFor(()=>js((selector,text)=>[...document.querySelectorAll(selector)].some(node=>node.textContent.trim()===text&&!node.disabled),selector,text),'button '+text);await js((selector,text)=>[...document.querySelectorAll(selector)].find(node=>node.textContent.trim()===text).click(),selector,text);};
+  const select=async id=>{await waitFor(()=>js(id=>[...document.querySelector('[aria-label="채팅 기록 방송 범위"]').options].some(option=>option.value===id),id),'recording option');await js(id=>{const select=document.querySelector('[aria-label="채팅 기록 방송 범위"]');select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));},id);const title=[engine.current,...engine.sessions].find(row=>row?.id===id).title;await waitFor(()=>js(title=>document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'&&document.querySelector('.history-chat-row time')?.title.startsWith(title+' ·'),title),'requested recording rows');};
+  const scroll=top=>js(top=>{const node=document.querySelector('.history-records');node.scrollTop=top==='end'?node.scrollHeight:top;node.dispatchEvent(new Event('scroll'));},top);
+  const count=()=>js(()=>Number(document.querySelector('.history-records')?.dataset.loadedCount));
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms)),failures=[];
+  try{
+    await waitFor(()=>js(()=>!!document.querySelector('[data-workspace-ready="true"]')),'renderer');
+    const base=Date.now()-86400000,archived=engine.start('finished reading',0,base);
+    for(let i=0;i<300;i++)engine.ingest({platform:'chzzk',userId:'archive',name:'Archive',id:'archive-'+i,text:'archived '+i,timestamp:base+i},base+i);await call('stop',{sessionId:archived.id});
+    const liveAt=Date.now()-2000,live=engine.start('different active recording',0,liveAt);
+    for(let i=0;i<150;i++)engine.ingest({platform:'chzzk',userId:'live',name:'Live',id:'live-'+i,text:'live '+i,timestamp:liveAt+i},liveAt+i);await call('state');
+    const reads=[],queryAll=engine.journal.queryAll.bind(engine.journal);let failHead=false,failTail=false;
+    engine.journal.queryAll=async(sessions,filters)=>{reads.push({scope:filters.sessionId,sessions:sessions.map(row=>row.id),before:filters.before,revision:engine.journal.contentRevision});if(sessions.some(row=>row.id===live.id)&&((failHead&&!filters.before)||(failTail&&filters.before))){failHead=false;failTail=false;throw Error('Fixture history lookup failed');}return queryAll(sessions,filters);};
+    await js(()=>window.assist.workspace('open',{id:'timeline'}));await click('.telemetry-tabs [role=tab]','채팅·후원');await select(archived.id);
+    await waitFor(async()=>await count()===100,'first archive page');await scroll('end');await waitFor(async()=>await count()===200,'second archive page');
+    await scroll(0);const before=reads.length;phase='finished archive does not refresh for another recording';
+    engine.ingest({platform:'chzzk',userId:'live',name:'Live',id:'active-traffic',text:'other recording keeps collecting',timestamp:Date.now()},Date.now());await call('state');await delay(5300);
+    const after=await count(),archiveRefreshes=reads.slice(before).filter(row=>row.sessions.includes(archived.id)).length;assert.equal(await js(()=>document.querySelector('[aria-label="채팅 기록 방송 범위"]').value),archived.id);console.log('Finished archive observation: '+JSON.stringify({loadedBefore:200,loadedAfter:after,archiveRefreshes,otherRecordingActive:!!engine.current}));
+    if(after!==200||archiveRefreshes!==0)failures.push('A finished archive refreshed and discarded already loaded rows because another recording was active.');
+    phase='failed latest request retry';await select(live.id);await waitFor(async()=>await count()===100,'live first page');
+    engine.ingest({platform:'chzzk',userId:'live',name:'Live',id:'latest-recovery',text:'LATEST RECOVERY',timestamp:Date.now()},Date.now());await call('state');failHead=true;
+    await click('.telemetry-tabs [role=tab]','채팅 통계');await click('.telemetry-tabs [role=tab]','채팅·후원');await waitFor(()=>js(()=>!!document.querySelector('.history-record-error')),'latest request failed');
+    const retryAt=reads.length;await click('.history-record-error button','다시 시도');await waitFor(()=>js(()=>!document.querySelector('.history-record-error')&&document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'),'latest retry finished');
+    const retry=reads[retryAt],latestVisible=await js(()=>[...document.querySelectorAll('.history-chat-row .chat-body')].some(node=>node.textContent==='LATEST RECOVERY'));
+    console.log('Latest retry observation: '+JSON.stringify({requestedLatest:!retry?.before,latestVisible,loaded:await count()}));if(retry?.before||!latestVisible)failures.push('Retrying a failed latest refresh fetched an older cursor page and missed the latest chat.');
+    phase='failed older page retry';await select(archived.id);await waitFor(async()=>await count()===100,'reset archive');await select(live.id);await waitFor(async()=>await count()===100,'reset live head');
+    failTail=true;await scroll('end');await waitFor(()=>js(()=>!!document.querySelector('.history-record-error')),'older page failed');
+    const failedCursor=reads.at(-1).before,tailRetryAt=reads.length;await click('.history-record-error button','다시 시도');await waitFor(async()=>await count()===152,'older page retry');assert.deepEqual(reads[tailRetryAt].before,failedCursor);
+    console.log('PASS: retrying a failed older page keeps its exact cursor and appends all remaining records.');
+    assert.deepEqual(failures,[]);assert.equal(engine.current.id,live.id);await call('stop',{sessionId:live.id});
+    console.log('PASS: another recording cannot refresh or truncate a finished archive; a failed latest refresh retries the head rather than pagination.');
+    phase='marker page on cloned and returned timeline';win.setSize(1240,850);const markers=engine.start('marker page transfer',0,Date.now()-1000);
+    for(let i=0;i<32;i++)engine.mark('Marker '+i,'manual',null,markers.startedAt+i);await call('stop',{sessionId:markers.id});await click('.telemetry-tabs [role=tab]','타임라인');
+    await waitFor(()=>js(id=>[...document.querySelector('[aria-label="방송 기록 선택"]').options].some(option=>option.value===id),markers.id),'marker recording option');
+    await js(id=>{const select=document.querySelector('[aria-label="방송 기록 선택"]');select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));},markers.id);await settleUI(win);
+    await click('.telemetry-marker-area .telemetry-pagination button','다음');await click('.telemetry-marker-area .telemetry-pagination button','다음');
+    const expectedPage=await js(()=>document.querySelector('.telemetry-marker-area .telemetry-pagination span').textContent);assert.ok(expectedPage.startsWith('3 /'));
+    const layout=await js(()=>window.assist.workspace('state'));assert.equal(layout.data.drafts.timeline['timeline.markerPage'],2);
+    const known=new Set(BrowserWindow.getAllWindows().map(win=>win.id)),cloned=await js(()=>window.assist.workspace('new-window',{id:'timeline'}));assert.ok(cloned.ok,cloned.error);
+    await waitFor(()=>BrowserWindow.getAllWindows().some(win=>!known.has(win.id)),'cloned window');const other=BrowserWindow.getAllWindows().find(win=>!known.has(win.id));other.setOpacity(0);other.webContents.setBackgroundThrottling(false);
+    const otherJs=(fn,...args)=>other.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')');await waitFor(()=>otherJs(()=>!!document.querySelector('[data-workspace-ready="true"]')&&!!document.querySelector('.telemetry-marker')),'cloned markers');await settleUI(other);
+    const clonedPage=await otherJs(()=>document.querySelector('.telemetry-marker-area .telemetry-pagination span').textContent);console.log('Marker clone observation: '+JSON.stringify({expectedPage,clonedPage}));assert.equal(clonedPage,expectedPage);
+    other.close();await waitFor(()=>other.isDestroyed(),'secondary window closed');await waitFor(()=>js(id=>document.querySelector('main:not([hidden])')?.dataset.workspaceInstance===id,cloned.data.id),'returned timeline active');await settleUI(win);
+    assert.equal(await js(()=>[...document.querySelectorAll('main:not([hidden]) .telemetry-marker-area .telemetry-pagination span')].at(-1)?.textContent),expectedPage);
+    console.log('PASS: cloning the timeline and returning that same tab to the main window preserve its selected marker page.');
+    for(const id of [archived.id,markers.id]){await js(id=>{const select=document.querySelector('main:not([hidden]) [aria-label="방송 기록 선택"]');select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));},id);await settleUI(win);}
+    assert.ok((await js(()=>document.querySelector('main:not([hidden]) .telemetry-marker-area .telemetry-pagination span').textContent)).startsWith('1 /'));
+    console.log('PASS: selecting a different broadcast still resets the marker page instead of carrying another broadcast\'s page.');
+    clearTimeout(timeout);app.quit();
+  }catch(error){console.error(phase+': '+error.stack);clearTimeout(timeout);app.exit(1);}
+});});
+require('../electron/main.cjs');

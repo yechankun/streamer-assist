@@ -15,23 +15,29 @@ function same(a, b) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 async function jsonRequest(url, options = {}, fetcher = fetch) {
-  const response = await fetcher(url, {
-    ...options,
-    signal: AbortSignal.timeout(15000),
+  const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
+  const task = (async () => {
+    signal.throwIfAborted();
+    const response = await fetcher(url, { ...options, signal });
+    signal.throwIfAborted();
+    if (!response.ok) {
+      const error = new Error(`로그인 서비스 오류 (${response.status}). 잠시 후 다시 연결하세요.`);
+      const data = await response.json().catch(() => ({}));
+      error.code = ["invalid_grant", "invalid_client", "access_denied"].includes(data.error) ? data.error : "request_failed";
+      throw error;
+    }
+    const data = await response.json();
+    signal.throwIfAborted();
+    return data;
+  })();
+  // Cancellation also releases callers while a response body is still pending.
+  return new Promise((resolve, reject) => {
+    const finish = (settle, value) => { signal.removeEventListener("abort", abort); settle(value); };
+    const abort = () => finish(reject, signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    task.then(value => finish(resolve, value), error => finish(reject, error));
   });
-  if (!response.ok) {
-    const error = new Error(
-      `로그인 서비스 오류 (${response.status}). 잠시 후 다시 연결하세요.`,
-    );
-    const data = await response.json().catch(() => ({}));
-    error.code = ["invalid_grant", "invalid_client", "access_denied"].includes(
-      data.error,
-    )
-      ? data.error
-      : "request_failed";
-    throw error;
-  }
-  return response.json();
 }
 async function listenCallback({
   state,
@@ -199,7 +205,8 @@ class AuthManager {
     this.deviceSleep = deviceSleep;
     this.thumbnail = thumbnail;
     this.profileImages = new Map();
-    this.profileTask = null;
+    this.profileTasks = new Map();
+    this.chzzkSelectionRevision = 0;
     this.twitchValidation = null;
     let releaseConfig = {};
     if (releaseConfigFile) {
@@ -264,7 +271,7 @@ class AuthManager {
           avatar: this.profileImages.get("youtube")?.avatar || "",
           paused: this.vault.accounts.youtube?.paused === true,
           removalPending: !!this.vault.accounts.youtubeRemoval,
-          localDataDeleted: this.vault.accounts.youtubeRemoval?.localDone === true,
+          localDataDeleted: this.vault.accounts.youtubeRemoval?.localDone === true && this.vault.accounts.youtubeRemoval?.rouletteCleanupVersion === 1,
           consentRequired: !this.hasYoutubeConsent(),
           maintenancePending: !!this.vault.accounts.youtubeMaintenance,
         },
@@ -302,7 +309,6 @@ class AuthManager {
   }
   saveAccount(platform, account) {
     const previous = this.vault.accounts[platform];
-    if (!account || (previous && (previous.channelId !== account.channelId || previous.userId !== account.userId))) this.profileImages.delete(platform);
     if (account) this.vault.accounts[platform] = account;
     else delete this.vault.accounts[platform];
     try {
@@ -312,10 +318,14 @@ class AuthManager {
       else delete this.vault.accounts[platform];
       throw error;
     }
+    if (!account || (previous && (previous.channelId !== account.channelId || previous.userId !== account.userId))) this.profileImages.delete(platform);
     this.notify();
   }
-  async selectChzzkChannel(input) {
+  async selectChzzkChannel(input, beforeCommit = () => {}) {
+    const revision = ++this.chzzkSelectionRevision;
     const next = await channelProfile(input, this.fetcher);
+    if (revision !== this.chzzkSelectionRevision) return false;
+    beforeCommit();
     const temp = this.channelFile + ".tmp";
     fs.writeFileSync(temp, JSON.stringify({ chzzk: next }));
     fs.renameSync(temp, this.channelFile);
@@ -328,17 +338,20 @@ class AuthManager {
     entry.loading = profileImage(next.imageUrl, this.fetcher, this.thumbnail).then(avatar => {
       if (this.chzzk !== next) return;
       entry.avatar = avatar || entry.avatar;
+      entry.at = next.imageUrl && !avatar ? 0 : Date.now();
       this.notify();
-    });
+    }).finally(() => { entry.loading = undefined; });
     this.notify();
+    return true;
   }
-  async googleToken(grant, fields) {
+  async googleToken(grant, fields, signal) {
     this.refreshConfig();
     if (!this.config.youtubeClientSecret)
       throw new Error("YouTube 앱의 Client Secret 설정이 필요합니다.");
     return jsonRequest(
       "https://oauth2.googleapis.com/token",
       {
+        signal,
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
@@ -387,7 +400,7 @@ class AuthManager {
       throw new Error("진행 중인 로그인을 먼저 완료하거나 취소하세요.");
     if (!this.vault.available())
       throw new Error("Windows 보안 저장소를 사용할 수 없습니다.");
-    const pending = { platform, callback: null, cancelled: false };
+    const pending = { platform, callback: null, cancelled: false, controller: new AbortController() };
     this.pending = pending;
     this.notify();
     const verifier = randomBytes(32).toString("base64url");
@@ -416,12 +429,12 @@ class AuthManager {
         redirect_uri: callback.redirectUri,
         code,
         code_verifier: verifier,
-      });
+      }, pending.controller.signal);
       if (pending.cancelled) throw new Error("로그인을 취소했습니다.");
       const account = { ...this.normalize(data), authorizationCheckedAt: Date.now() };
       const profile = await jsonRequest(
         "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
-        { headers: { Authorization: "Bearer " + account.accessToken } },
+        { headers: { Authorization: "Bearer " + account.accessToken }, signal: pending.controller.signal },
         this.fetcher,
       );
       if (!profile.items?.[0])
@@ -431,18 +444,24 @@ class AuthManager {
       account.profileCheckedAt = Date.now();
       if (pending.cancelled) throw new Error("로그인을 취소했습니다.");
       this.saveYoutube(account);
+    } catch (error) {
+      if (pending.cancelled) throw new Error("로그인을 취소했습니다.");
+      throw error;
     } finally {
       callback?.cancel();
-      this.pending = null;
+      pending.controller.abort();
+      if (this.pending === pending) this.pending = null;
       this.notify();
     }
   }
   cancel() {
-    if (this.pending) {
-      this.pending.cancelled = true;
-      this.pending.callback?.cancel();
-      this.pending.controller?.abort();
-    }
+    const pending = this.pending;
+    if (!pending) return;
+    pending.cancelled = true;
+    this.pending = null;
+    pending.callback?.cancel();
+    pending.controller?.abort();
+    this.notify();
   }
   async getAccess(platform, force = false, { verificationOnly = false } = {}) {
     if (platform === "twitch") return this.getTwitchAccess(force);
@@ -487,7 +506,6 @@ class AuthManager {
     }
   }
   async logout(platform) {
-    this.profileImages.delete(platform);
     if (platform === "youtube") return this.revokeYoutube();
     else if (platform === "twitch") {
       if (this.pending?.platform === "twitch") this.cancel();
@@ -495,10 +513,12 @@ class AuthManager {
       this.twitchValidation = null;
     }
     else if (platform === "chzzk") {
+      this.chzzkSelectionRevision++;
       const temp = this.channelFile + ".tmp";
       fs.writeFileSync(temp, JSON.stringify({ chzzk: null }));
       fs.renameSync(temp, this.channelFile);
       this.chzzk = null;
+      this.profileImages.delete("chzzk");
       this.notify();
     } else throw new Error("지원하지 않는 플랫폼입니다.");
   }
@@ -510,43 +530,61 @@ class AuthManager {
     ].filter(Boolean);
   }
   async refreshProfiles() {
-    if (this.profileTask) return this.profileTask;
-    this.profileTask = (async () => {
-      await Promise.allSettled(["chzzk","youtube","twitch"].map(async platform => {
-        let account = platform === "chzzk" ? this.chzzk : this.vault.accounts[platform];
-        if (!account || (platform === "youtube" && (account.paused || !this.hasYoutubeConsent() || this.vault.accounts.youtubeMaintenance || this.vault.accounts.youtubeRemoval))) return;
-        const identity = account.channelId || account.userId || account.name;
-        const cached = this.profileImages.get(platform);
-        if (cached?.identity === identity && Date.now() - cached.at < 1800000) return cached.loading;
-        let name = account.name, imageUrl = "";
-        if (platform === "chzzk") {
-          const profile = await channelProfile(account.channelId,this.fetcher);
-          name = profile.name; imageUrl = profile.imageUrl;
+    await Promise.allSettled(["chzzk","youtube","twitch"].map(platform => this.refreshProfile(platform)));
+    this.notify();
+  }
+  async refreshProfile(platform) {
+    let account = platform === "chzzk" ? this.chzzk : this.vault.accounts[platform];
+    if (!account || (platform === "youtube" && (account.paused || !this.hasYoutubeConsent() || this.vault.accounts.youtubeMaintenance || this.vault.accounts.youtubeRemoval))) return;
+    const identity = account.channelId || account.userId || account.name;
+    const cached = this.profileImages.get(platform);
+    if (cached?.identity === identity && Date.now() - cached.at < 1800000) return cached.loading;
+    // Share only this account's request; a slow platform must not block a new one.
+    const active = this.profileTasks.get(platform);
+    if (active?.identity === identity && active.account === account) return active.promise;
+    const task = { identity, account, promise: null };
+    task.promise = (async () => {
+      let name = account.name, imageUrl = "";
+      if (platform === "chzzk") {
+        const profile = await channelProfile(account.channelId,this.fetcher);
+        name = profile.name; imageUrl = profile.imageUrl;
+      } else {
+        const token = await this.getAccess(platform);
+        account = this.vault.accounts[platform];
+        if (!account || (account.channelId || account.userId || account.name) !== identity) return;
+        if (platform === "youtube" && (account.paused || !this.hasYoutubeConsent() || this.vault.accounts.youtubeMaintenance || this.vault.accounts.youtubeRemoval)) return;
+        task.account = account;
+        if (platform === "youtube") {
+          const profile = await jsonRequest("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+token}},this.fetcher);
+          const channel = profile.items?.find(item => item.id === account.channelId);
+          if (!channel?.snippet) return;
+          name = channel.snippet.title;
+          imageUrl = channel.snippet.thumbnails?.default?.url;
         } else {
-          const token = await this.getAccess(platform);
-          account = this.vault.accounts[platform];
-          if (!account) return;
-          if (platform === "youtube") {
-            const profile = await jsonRequest("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+token}},this.fetcher);
-            const channel = profile.items?.find(item => item.id === account.channelId) || profile.items?.[0];
-            if (!channel?.snippet) return;
-            name = channel.snippet.title;
-            imageUrl = channel.snippet.thumbnails?.default?.url;
-          } else {
-            const profile = await twitchRequest("https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+token,"Client-Id":account.clientId || this.config.twitchClientId}},this.fetcher);
-            const user = profile.data?.find(item => item.id === account.userId);
-            if (!user) return;
-            name = user.display_name; imageUrl = user.profile_image_url;
-          }
+          const profile = await twitchRequest("https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+token,"Client-Id":account.clientId || this.config.twitchClientId}},this.fetcher);
+          const user = profile.data?.find(item => item.id === account.userId);
+          if (!user) return;
+          name = user.display_name; imageUrl = user.profile_image_url;
         }
-        const avatar = await profileImage(imageUrl,this.fetcher,this.thumbnail);
-        if ((platform === "chzzk" ? this.chzzk : this.vault.accounts[platform]) !== account) return;
-        this.profileImages.set(platform,{identity,at:Date.now(),avatar});
-        if (typeof name === "string" && name.trim()) account.name = name.trim().slice(0,120);
-      }));
+      }
+      const avatar = await profileImage(imageUrl,this.fetcher,this.thumbnail);
+      if ((platform === "chzzk" ? this.chzzk : this.vault.accounts[platform]) !== account) return;
+      const nextName = typeof name === "string" && name.trim() ? name.trim().slice(0,120) : account.name;
+      // Publish a changed name only after its storage replacement succeeds.
+      if (platform === "chzzk") {
+        if (nextName !== account.name || imageUrl !== account.imageUrl) {
+          const next = { ...account, name: nextName, imageUrl };
+          const temp = this.channelFile + ".tmp";
+          fs.writeFileSync(temp, JSON.stringify({ chzzk: next }));
+          fs.renameSync(temp, this.channelFile);
+          this.chzzk = next;
+        }
+      } else if (nextName !== account.name) this.saveAccount(platform, { ...account, name: nextName });
+      this.profileImages.set(platform,{identity,at:imageUrl && !avatar ? 0 : Date.now(),avatar:avatar || (cached?.identity === identity ? cached.avatar : "")});
       this.notify();
-    })();
-    try { await this.profileTask; } finally { this.profileTask = null; }
+    })().finally(() => { if (this.profileTasks.get(platform) === task) this.profileTasks.delete(platform); });
+    this.profileTasks.set(platform, task);
+    return task.promise;
   }
   async chatConfig(readBroadcast) {
     const config = {
@@ -567,6 +605,7 @@ class AuthManager {
           const info = await readBroadcast({ platform: "youtube", channelId: this.vault.accounts.youtube.channelId, name: this.vault.accounts.youtube.name }, Date.now());
           config.youtube = info.live === true && typeof info.liveChatId === "string" && !!info.liveChatId;
           config.liveChatId = config.youtube ? info.liveChatId : "";
+          if(info.live===true&&!config.youtube){config.youtubeChatSuspended=true;config.youtubeStatus='채팅 사용 중지';}
         } else {
           const token = await this.getAccess("youtube");
           const data = await jsonRequest(
@@ -633,10 +672,10 @@ class AuthManager {
         } catch { remoteError = new Error("Google 권한 철회를 완료하려면 인터넷 연결을 확인하고 재시도하세요."); }
       }
       // Local deletion also proceeds offline or after a rejected revoke request.
-      if (!ticket.localDone) {
+      if (!ticket.localDone || ticket.rouletteCleanupVersion !== 1) {
         if (typeof cleanup !== "function") throw new Error("YouTube 기록 정리 기능을 사용할 수 없습니다.");
         await cleanup();
-        this.saveAccount("youtubeRemoval", { ...this.vault.accounts.youtubeRemoval, localDone: true });
+        this.saveAccount("youtubeRemoval", { ...this.vault.accounts.youtubeRemoval, localDone: true, rouletteCleanupVersion: 1 });
       }
       if (remoteError) throw new Error("YouTube 데이터는 삭제했습니다. " + remoteError.message);
       this.saveAccount("youtubeRemoval", null);
@@ -739,8 +778,7 @@ class AuthManager {
         return current.accessToken;
       } catch (error) {
         if (["authorization_invalid", "invalid_grant"].includes(error.code) && this.vault.accounts.twitch === current) {
-          this.saveAccount("twitch", null);
-          this.twitchValidation = null;
+          this.revokeTwitch(current.userId);
           throw Object.assign(new Error("트위치 로그인 권한이 만료됐습니다. 계정을 다시 연결하세요."), { code: "authorization_invalid" });
         }
         throw error;
@@ -750,9 +788,11 @@ class AuthManager {
     try { return await operation; } finally { if (this.refreshing.get("twitch") === operation) this.refreshing.delete("twitch"); }
   }
   revokeTwitch(userId) {
-    if (this.vault.accounts.twitch?.userId === userId) {
+    if (this.vault.accounts.twitch && this.vault.accounts.twitch.userId === userId) {
       this.saveAccount("twitch", null);
       this.twitchValidation = null;
+      this.profileImages.delete("twitch");
+      this.onTwitchInvalidated?.(userId);
     }
   }
 }

@@ -22,6 +22,50 @@ function runApi(input) {
   const adapter = adapterFor(input.provider);
   return runApiCore({ ...input, adapter, provider: requestProvider(input.provider, adapter) });
 }
+
+test('API completion saves the final usage without waiting for HTTP EOF', async () => {
+  let controller, canceled = false;
+  const pending = runApi({ provider: { id: 'openai' }, key: 'fixture-key', model: 'gpt-6.1-sol', prompt: { user: 'fixture' },
+    fetchImpl: async () => new Response(new ReadableStream({ start(value) {
+      controller = value;
+      value.enqueue(new TextEncoder().encode('event: response.output_text.delta\ndata: {"delta":"complete result"}\n\nevent: response.completed\ndata: {"response":{"status":"completed","usage":{"input_tokens":3,"output_tokens":2}}}\n\n'));
+    }, cancel() { canceled = true; } }), { headers: { 'content-type': 'text/event-stream' } }) });
+  const timer = setTimeout(() => controller.close(), 150);
+  try {
+    const result = await pending;
+    assert.equal(canceled, true, 'a completed protocol event cancels the still-open response');
+    assert.equal(result.text, 'complete result'); assert.equal(result.usage.outputTokens, 2);
+  } finally { clearTimeout(timer); if (!canceled) { try { controller.close(); } catch {} } }
+});
+
+test('SSE CR, CRLF and LF framing works across every byte boundary, including split Unicode', async () => {
+  for (const newline of ['\r', '\r\n', '\n']) {
+    const wire = ['data: {"choices":[{"delta":{"content":"한글 😀"}}]}', '', 'data: {"choices":[{"finish_reason":"stop"}]}', '',
+      'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2}}', '', 'data: [DONE]', ''].join(newline)+newline;
+    const bytes = new TextEncoder().encode(wire);
+    const result = await runApi({ provider: { id: 'deepseek' }, key: 'fixture-key', model: 'deepseek-flash', prompt: { user: 'fixture' },
+      fetchImpl: async () => new Response(new ReadableStream({ start(controller) { for (const byte of bytes) controller.enqueue(Uint8Array.of(byte)); controller.close(); } })) });
+    assert.equal(result.text, '한글 😀'); assert.equal(result.usage.outputTokens, 2, 'usage after content finish is preserved');
+  }
+});
+
+test('an unterminated final SSE event is discarded instead of fabricating API completion', async () => {
+  for (const tail of ['', '\n', '\r']) {
+    await assert.rejects(runApi({ provider: { id: 'openai' }, key: 'fixture-key', model: 'gpt-6.1-sol', prompt: { user: 'fixture' },
+      fetchImpl: async () => sseResponse('event: response.output_text.delta\ndata: {"delta":"partial result"}\n\nevent: response.completed\ndata: {"response":{"status":"completed"}}'+tail) }), /before completion/);
+  }
+});
+
+test('Gemini keeps candidate and thinking counts coherent across partial usage frames', async () => {
+  const result = await runApi({ provider: { id: 'google' }, key: 'fixture-key', model: 'gemini-3.8-flash', prompt: { user: 'fixture' },
+    fetchImpl: async () => sseResponse([
+      'data: {"candidates":[{"content":{"parts":[{"text":"answer"}]}}],"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":40,"candidatesTokenCount":10}}\n\n',
+      'data: {"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"thoughtsTokenCount":6,"totalTokenCount":116}}\n\n',
+      'data: [DONE]\n\n',
+    ].join('')) });
+  assert.equal(result.usage.outputTokens, 16); assert.equal(result.usage.thinkingTokens, 6);
+  assert.equal(result.usage.totalTokens, 116); assert.equal(result.cost.amount, .000108);
+});
 function listModels(input) {
   const adapter = adapterFor(input.provider);
   return listModelsCore({ ...input, adapter, provider: requestProvider(input.provider, adapter) });
@@ -171,7 +215,7 @@ test("Gemini stream emits visible text and drops thought parts", async () => {
     ].join("")),
   });
   assert.equal(result.text, "Final answer");
-  assert.deepEqual(result.usage, { inputTokens: 7, uncachedInputTokens: 7, outputTokens: 2, totalTokens: 9 });
+  assert.deepEqual(result.usage, { inputTokens: 7, uncachedInputTokens: 7, outputTokens: 2, candidateOutputTokens: 2, totalTokens: 9 });
 });
 
 test("Anthropic stream usage is combined and max token truncation is an error", async () => {
@@ -179,7 +223,7 @@ test("Anthropic stream usage is combined and max token truncation is an error", 
     provider: { id: "anthropic", protocol: "anthropic", baseUrl: "https://api.anthropic.com/v1" },
     key: "private", model: "claude-sonnet-4-6", prompt: { user: "u" },
     fetchImpl: async () => sseResponse([
-      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":9}}}\n\n',
+      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":9,"output_tokens":1}}}\n\n',
       'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}\n\n',
       'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\n',
       'event: message_stop\ndata: {"type":"message_stop"}\n\n',

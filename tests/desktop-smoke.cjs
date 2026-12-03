@@ -1,3 +1,4 @@
+const markerShortcuts = require('./shortcut-registration.cjs')();
 // Runs the actual Electron app with an isolated profile; never uses real credentials.
 const {
   app,
@@ -126,7 +127,7 @@ app.on("browser-window-created", (_event, window) => {
           .some(button => button.getClientRects().length && button.textContent.trim() === action), action), name + " connection action visible");
       }
       assert.ok(
-        globalShortcut.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
+        markerShortcuts.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
       );
       await assertLayout(window, "settings at default size");
       window.setSize(900, 650);
@@ -140,9 +141,9 @@ app.on("browser-window-created", (_event, window) => {
       await window.webContents.executeJavaScript("window.assist.call('poll-stop')");
       await waitFor(() => window.webContents.executeJavaScript("document.querySelector('.broadcast-poll[data-ended=true] .stage-status')?.textContent.includes('최종 결과')"), "ended poll before opening preparation");
       await window.webContents.executeJavaScript(
-        "document.querySelector('.broadcast-toolbar button').click()",
+        "[...document.querySelectorAll('.broadcast-poll button')].find(button => button.textContent.trim() === '새 투표').click()",
       );
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      await waitFor(() => window.webContents.executeJavaScript("document.querySelectorAll('.poll-editor .option-row input').length === 2"), "new poll preparation rendered", 12000);
       const setInput = async (selector, value) => {
         await js(
           (selector, value) => {
@@ -259,7 +260,7 @@ app.on("browser-window-created", (_event, window) => {
       );
       await waitFor(
         () =>
-          !globalShortcut.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
+          !markerShortcuts.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
         "old shortcut released for capture",
       );
       await waitFor(
@@ -274,7 +275,7 @@ app.on("browser-window-created", (_event, window) => {
         "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))",
       );
       await waitFor(
-        () => globalShortcut.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
+        () => markerShortcuts.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
         "Escape restores shortcut",
       );
       await window.webContents.executeJavaScript(
@@ -286,11 +287,11 @@ app.on("browser-window-created", (_event, window) => {
       );
       const changedShortcut = "CommandOrControl+Alt+Shift+F11";
       await waitFor(
-        () => globalShortcut.isRegistered(changedShortcut),
+        () => markerShortcuts.isRegistered(changedShortcut),
         "pressed keys register new global shortcut",
       );
       assert.equal(
-        globalShortcut.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
+        markerShortcuts.isRegistered(process.env.STREAMER_ASSIST_SHORTCUT),
         false,
       );
       assert.equal(
@@ -307,7 +308,7 @@ app.on("browser-window-created", (_event, window) => {
         "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Process', code: 'KeyK', ctrlKey: true, altKey: true, shiftKey: true, isComposing: true, bubbles: true }))",
       );
       await waitFor(
-        () => globalShortcut.isRegistered("CommandOrControl+Alt+Shift+K"),
+        () => markerShortcuts.isRegistered("CommandOrControl+Alt+Shift+K"),
         "physical letter key recognized with Korean IME",
       );
       await window.webContents.executeJavaScript(
@@ -320,13 +321,13 @@ app.on("browser-window-created", (_event, window) => {
         "window.assist.call('shortcut-set', { shortcut: 'CommandOrControl+Alt+Shift+F12' })",
       );
       assert.equal(conflictResult.ok, false);
-      assert.ok(globalShortcut.isRegistered(changedShortcut));
+      assert.ok(markerShortcuts.isRegistered(changedShortcut));
       globalShortcut.unregister(conflictShortcut);
       const invalidResult = await window.webContents.executeJavaScript(
         "window.assist.call('shortcut-set', { shortcut: 'A' })",
       );
       assert.equal(invalidResult.ok, false);
-      assert.ok(globalShortcut.isRegistered(changedShortcut));
+      assert.ok(markerShortcuts.isRegistered(changedShortcut));
       await window.webContents.executeJavaScript(
         "window.assist.call('shortcut-set', { shortcut: " +
           JSON.stringify(process.env.STREAMER_ASSIST_SHORTCUT) +
@@ -788,6 +789,7 @@ app.on("browser-window-created", (_event, window) => {
       clearTimeout(timeout);
       console.error(error);
       try {
+        console.error('Desktop view diagnostics:', await window.webContents.executeJavaScript("JSON.stringify({instances:[...document.querySelectorAll('[data-workspace-instance]')].map(node=>({id:node.dataset.workspaceInstance,hidden:node.hidden,options:node.querySelectorAll('.option-row input').length})),presentations:[...document.querySelectorAll('.broadcast-poll')].map(node=>({owner:node.closest('[data-workspace-instance]')?.dataset.workspaceInstance,visible:node.getClientRects().length>0}))})"));
         console.error("Desktop failure state:", await window.webContents.executeJavaScript("JSON.stringify({ startDisabled: document.querySelector('.poll-editor > .primary')?.disabled, prefix: document.querySelector('[aria-label=\"채팅 투표 접두어\"]')?.value, platforms: [...document.querySelectorAll('.poll-platform-toggle')].map(button => ({text:button.textContent, selected:button.getAttribute('aria-pressed')})), notice: document.querySelector('.notice')?.textContent })"));
         fs.writeFileSync(path.join(__dirname, "../release/desktop-failure.png"), (await window.webContents.capturePage()).toPNG());
       } catch {}

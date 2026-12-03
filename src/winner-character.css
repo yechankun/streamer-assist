@@ -18,7 +18,7 @@
 .winner-character-mode .winner-chat-messages li.winner-chat-current { background:color-mix(in srgb,var(--accent-soft) 78%,var(--field)); border-color:var(--accent-border); }
 .winner-character-mode .winner-chat-messages p { order:0; font-size:calc(clamp(18px,1.7vw,22px) * var(--text-scale)); line-height:1.55; }
 .winner-character-mode .winner-chat-messages time { order:1; opacity:.7; font-size:calc(9px * var(--text-scale)); }
-.winner-character-mode .winner-chat-current:last-child { animation:dialogue-arrive .18s ease-out; }
+.raffle-winner-dialog .winner-chat-current:last-child { animation:dialogue-arrive .18s ease-out; }
 .winner-character-mode .winner-chat-follow { grid-column:1/-1; grid-row:3; justify-self:end; }
 .winner-character-stage { position:relative; display:flex; align-items:flex-end; justify-content:center; align-self:center; min-width:0; height:100%; min-height:220px; max-height:330px; isolation:isolate; }
 .character-halo { position:absolute; left:-10%; right:-10%; bottom:3%; height:90%; border-radius:50%; background:radial-gradient(ellipse,color-mix(in srgb,var(--accent-soft) 65%,transparent),transparent 70%); z-index:-1; }

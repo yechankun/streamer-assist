@@ -1,3 +1,4 @@
+const markerShortcuts = require('./shortcut-registration.cjs')();
 const { app, BrowserWindow, globalShortcut, screen } = require("electron");
 const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
 const { waitFor, assertLayout, settleUI } = require("./layout-check.cjs");
@@ -32,11 +33,13 @@ async function choose(win, name) {
 }
 async function hoverTopbar(win, visible) {
   win.show(); win.focus(); win.webContents.focus();
+  await waitFor(()=>run(win,()=>document.hasFocus()),'hover window focused');await settleUI(win);
   await input(win, { type: "mouseMove", x: 450, y: visible ? 10 : 180 });
-  await waitFor(() => run(win, expected => {
+  try{await waitFor(() => run(win, expected => {
     const root = document.querySelector('.workspace-layout'), header = document.querySelector('.app-header'), rect = header.getBoundingClientRect();
     return root.dataset.topbarVisible === String(expected) && (expected ? Math.abs(rect.y) < 1 : rect.bottom < 1);
-  }, visible), "sliding topbar " + (visible ? "shown" : "hidden"));
+  }, visible), "sliding topbar " + (visible ? "shown" : "hidden"));}
+  catch(error){console.error('Hover diagnostic',JSON.stringify({expected:visible,bounds:win.getContentBounds(),visible:win.isVisible(),focused:win.isFocused(),pointer:nativeMouseState,dom:await run(win,()=>({focus:document.hasFocus(),visibility:document.visibilityState,topbarVisible:document.querySelector('.workspace-layout')?.dataset.topbarVisible,topbarHidden:document.querySelector('.workspace-layout')?.dataset.topbarHidden,header:document.querySelector('.app-header')?.getBoundingClientRect().toJSON(),hit:document.elementFromPoint(450,10)?.outerHTML.slice(0,500)}))}));throw error;}
 }
 async function text(win, id, selector, value) {
   await run(win, (id, selector, value) => { const input = document.querySelector('[data-workspace-instance="' + id + '"] ' + selector); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }, id, selector, value);
@@ -59,11 +62,12 @@ async function newWindow(win, id) {
 }
 const pointerPositions=new Map();
 let nativeMouse;
+let nativeMouseState;
 let nativeMouseWaiters=[];
 async function input(win, event) {
   const origin=win.getContentBounds();
   if(process.platform!=="win32"){win.webContents.sendInputEvent({...event,globalX:origin.x+event.x,globalY:origin.y+event.y});return;}
-  if(!nativeMouse){nativeMouse=require("node:child_process").spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-File",path.join(__dirname,"workspace-native-pointer.ps1")],{windowsHide:true,stdio:["pipe","pipe","pipe"]});nativeMouse.stderr.on("data",value=>console.error(value.toString()));require("node:readline").createInterface({input:nativeMouse.stdout}).on("line",()=>nativeMouseWaiters.shift()?.());app.on("before-quit",()=>nativeMouse.stdin.end(JSON.stringify({type:"stop"})+"\n"));}
+  if(!nativeMouse){nativeMouse=require("node:child_process").spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",path.join(__dirname,"workspace-native-pointer.ps1")],{windowsHide:true,stdio:["pipe","pipe","pipe"]});nativeMouse.stderr.on("data",value=>console.error(value.toString()));require("node:readline").createInterface({input:nativeMouse.stdout}).on("line",line=>{nativeMouseState=JSON.parse(line);nativeMouseWaiters.shift()?.();});app.on("before-quit",()=>nativeMouse.stdin.end(JSON.stringify({type:"stop"})+"\n"));}
   const point=screen.dipToScreenPoint({x:Math.round(origin.x+event.x),y:Math.round(origin.y+event.y)});
   await new Promise(resolve=>{nativeMouseWaiters.push(resolve);nativeMouse.stdin.write(JSON.stringify({type:event.type,...point})+"\n");});
   // The helper acknowledgement precedes Windows delivering the queued input.
@@ -79,10 +83,14 @@ async function down(win, id) {
     window.addEventListener("pointerdown", event => { window.__workspacePointerDown = event.target.closest('[data-tab]')?.dataset.tab; }, { capture: true, once: true });
   });
   await input(win, { type: "mouseMove", ...box }); await input(win, { type: "mouseDown", ...box, button: "left", clickCount: 1 });
-  await waitFor(() => run(win, id => window.__workspacePointerDown === id, id), "native pointer reaches source tab " + id);
+  try{await waitFor(() => run(win, id => window.__workspacePointerDown === id, id), "native pointer reaches source tab " + id);}
+  catch(error){console.error('Pointer diagnostic',JSON.stringify({requested:{x:win.getContentBounds().x+box.x,y:win.getContentBounds().y+box.y},actual:nativeMouseState,process:process.pid,
+    hit:await run(win,box=>{const hit=document.elementFromPoint(box.x,box.y);return{tag:hit?.tagName,tab:hit?.closest('[data-tab]')?.getAttribute('data-tab'),region:hit&&getComputedStyle(hit).getPropertyValue('-webkit-app-region')};},box)}));throw error;}
   return box;
 }
-async function move(win, p) { const origin=win.getContentBounds();pointerPositions.set(win,{local:p,screen:{x:origin.x+p.x,y:origin.y+p.y}});await input(win, { type: "mouseMove", ...p, button: "left", modifiers: ["leftButtonDown"] }); await new Promise(resolve => setTimeout(resolve, 80)); }
+async function move(win, p) { const origin=win.getContentBounds();pointerPositions.set(win,{local:p,screen:{x:origin.x+p.x,y:origin.y+p.y}});await input(win, { type: "mouseMove", ...p, button: "left", modifiers: ["leftButtonDown"] }); await new Promise(resolve => setTimeout(resolve, 80));await settleUI(win); }
+// A DIP can map to a fractional physical pixel on a scaled Windows desktop.
+const atPosition=(win,x,y)=>{const bounds=win.getBounds();return Math.abs(bounds.x-x)<=1&&Math.abs(bounds.y-y)<=1;};
 async function up(win, p) { const remembered=pointerPositions.get(win),origin=win.getContentBounds();const position=remembered&&remembered.local.x===p.x&&remembered.local.y===p.y?{x:remembered.screen.x-origin.x,y:remembered.screen.y-origin.y}:p;pointerPositions.delete(win);await input(win, { type: "mouseUp", ...position, button: "left", clickCount: 1 }); }
 async function moveAtScreen(win,p){const origin=win.getContentBounds();const local={x:p.x-origin.x,y:p.y-origin.y};await move(win,local);return local;}
 async function exchange(source, id, target, before = null) {
@@ -146,16 +154,17 @@ app.on("browser-window-created", (_event, win) => {
         assert.equal(await run(main, () => document.querySelectorAll('[data-workspace-page]:not([data-workspace-page="home"]):not([data-workspace-page="settings"])').length), 0);
         await open(main, "poll"); await text(main, "poll", '.poll-editor input[placeholder]', "원래 탭의 투표");
         const loneBounds=main.getBounds(),lonePointer=await down(main,"poll");await move(main,{x:lonePointer.x+60,y:lonePointer.y+85});
-        await waitFor(()=>main.getBounds().x===loneBounds.x+60&&main.getBounds().y===loneBounds.y+85,"sole-window last tab reuses its window");
+        await waitFor(()=>atPosition(main,loneBounds.x+60,loneBounds.y+85),"sole-window last tab reuses its window");
+        const beforeButtonless=main.getBounds();
         await run(main,()=>window.dispatchEvent(new PointerEvent("pointermove",{pointerId:1,screenX:897,screenY:423,buttons:0,bubbles:true})));
         await new Promise(resolve=>setTimeout(resolve,30));
-        assert.equal(main.getBounds().x,loneBounds.x+60,"buttonless native movement cannot move a captured tab");
+        assert.deepEqual(main.getBounds(),beforeButtonless,"buttonless native movement cannot move a captured tab");
         assert.equal(BrowserWindow.getAllWindows().length,1);assert.equal(main.getOpacity(),1);await up(main,{x:lonePointer.x+60,y:lonePointer.y+85});
         const emptyWindow=await newWindow(main,"poll");emptyWindow.setBounds({x:920,y:30,width:900,height:650});await call(emptyWindow,"close-all");
         assert.equal((await state(main)).tabs.filter(tab=>tab.mode==="loaded").length,1);
         const singleBounds=main.getBounds(), singlePointer=await down(main,"poll");
         await move(main,{x:singlePointer.x+80,y:singlePointer.y+85});
-        await waitFor(()=>main.getBounds().x===singleBounds.x+80&&main.getBounds().y===singleBounds.y+85,"last loaded tab moves its existing window");
+        await waitFor(()=>atPosition(main,singleBounds.x+80,singleBounds.y+85),"last loaded tab moves its existing window");
         assert.equal(BrowserWindow.getAllWindows().length,2);assert.ok(main.getOpacity()<.8);assert.equal(emptyWindow.getOpacity(),1);
         assert.equal(await run(main,()=>!!document.querySelector('.nav.dragging')),false,"last tab keeps its normal appearance");
         await up(main,{x:singlePointer.x+80,y:singlePointer.y+85});
@@ -175,7 +184,7 @@ app.on("browser-window-created", (_event, win) => {
         main.show();main.focus();main.webContents.focus();await waitFor(()=>run(main,()=>document.hasFocus()),"logo drag window focus");
         const logo=await run(main,()=>{const box=document.querySelector('.brand').getBoundingClientRect();return{x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height/2)};});
         await input(main,{type:"mouseMove",...logo});await input(main,{type:"mouseDown",...logo,button:"left",clickCount:1});await move(main,{x:logo.x+90,y:logo.y+85});
-        await waitFor(()=>main.getBounds().x===logoBounds.x+90&&main.getBounds().y===logoBounds.y+85,"logo drags the complete window");
+        await waitFor(()=>atPosition(main,logoBounds.x+90,logoBounds.y+85),"logo drags the complete window");
         assert.equal(main.getOpacity(),1);await up(main,{x:logo.x+90,y:logo.y+85});
         assert.equal((await state(main)).active,logoActive,"dragging the logo does not navigate away");
         await run(main,()=>document.querySelector('.brand').click());await waitFor(async()=>(await state(main)).active==="home","logo still opens home on click");
@@ -266,8 +275,8 @@ app.on("browser-window-created", (_event, win) => {
         await assertLayout(child, "secondary window settings");
         child.show(); child.focus(); await new Promise(resolve => setTimeout(resolve, 50));
         const capture = await run(child, () => window.assist.call("shortcut-capture")); assert.ok(capture.ok, capture.error);
-        assert.equal(globalShortcut.isRegistered(shortcut), false);
-        child.hide(); await waitFor(() => globalShortcut.isRegistered(shortcut), "secondary focus loss restores global shortcut"); child.show();
+        assert.equal(markerShortcuts.isRegistered(shortcut), false);
+        child.hide(); await waitFor(() => markerShortcuts.isRegistered(shortcut), "secondary focus loss restores global shortcut"); child.show();
         const timeline = await add(child, "timeline");
         const started = await run(child, () => window.assist.call("start", { title: "모든 창에서 관리하는 방송" })); assert.ok(started.ok);
         const marked = await run(child, () => window.assist.call("mark", { label: "보조 창에서 기록" })); assert.ok(marked.ok);

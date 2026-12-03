@@ -2,6 +2,10 @@
 
 [한국어](performance.ko.md) · [Development](development.md)
 
+## Late nickname observation index — 2026-12-03
+
+A Node.js 24 synthetic run wrote 20,000 name observations for one viewer and inserted another 1,000 at earlier event times in a separate SQLite file. It took 207ms and matched the independent full-history result of 20,999 transitions. Neighbor lookups use the composite primary-key range; SQLite's page cache is configured to 512KiB. The disk observation index grows with retained records. The file and WAL contained no synthetic plaintext nickname strings. This measures name HMACs, indexing and commit only; it excludes encrypted originals, rendering and platform delivery. Reproduce with `release/bug-fix-participant-history-benchmark.cjs`; its `.log` records the result.
+
 ## Additional processing optimizations — 2026-10-08
 
 Compared with `84aa93f`, FIFO ring queues replace repeated oldest-entry searches in message ID and profile caches. Highlight cooldowns skip calculations and evidence arrays are created only for actual markers. Ranking retains only the required top entries, preserving tie order. Pending-event counters update on admission/acknowledgement, history scrolling reuses its ID set, and burst buffers shrink even while sparse chat continues.
@@ -95,7 +99,7 @@ This fixture uses AES-GCM instead of Windows DPAPI. Actual encryption, storage l
 - `npm run benchmark:timeline` creates temporary synthetic data and removes it afterward. A clean checkout reports current results; historical comparison requires the locally retained baseline code.
 - `npm run benchmark:idle` builds checked output and measures a temporary empty profile. `node scripts/benchmark-idle.cjs --sample-ms 15000 --output release/idle-performance-optimized.json` reproduces the sample duration above. `--root <baseline-checkout>` measures a separately built baseline using the same probe. Reports include per-process aggregate CPU/private memory, renderer heap/script time, snapshot builds and IPC counts; they exclude the developer profile. Local comparison reports are `release/idle-performance-baseline.json` and `release/idle-performance-optimized.json`.
 - `npm run build` writes `release/renderer-build-timings.json`. Use `node scripts/build.cjs --force` for a new bundle; deleting only `.build-cache/typescript.tsbuildinfo` resets incremental type state.
-- `npm run test:desktop` writes per-suite timings to `release/desktop-test-results.json`. Focused runs have a separate report.
+- `npm run test:desktop` writes per-suite timings to `release/desktop-test-results.json`. Focused runs have a separate report. Long selections shorten the filename to the first two names, count and hash to stay within Windows limits; the JSON retains every suite name and timing.
 - `npm run dist:all` writes `release/build-timings.json`. Overlapping phase durations do not sum to total wall time.
 - Local comparison reports are `release/build-performance-report.json` and `release/test-performance-report.json`. Generated outputs are ignored by Git.
 

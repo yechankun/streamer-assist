@@ -1262,6 +1262,7 @@ details[open] > summary > .icon {
 .vote-format-error {
   color: var(--warning-ink);
 }
+.vote-command-preview { white-space:pre; }
 .youtube-vote-method {
   margin-top: 12px;
 }

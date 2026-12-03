@@ -1,0 +1,86 @@
+{
+  "commit": "55cf4e3",
+  "description": "Actual v0.4.12 serialization: active poll opened in A; A stopped and B began with overlapping broadcast offsets.",
+  "state": {
+    "identitySalt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "seen": [],
+    "current": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "title": "Unrelated recording",
+      "startedAt": 40300,
+      "captureStartedAt": 100300,
+      "recordingMode": "manual",
+      "chatCaptureMode": "live",
+      "replayAutoAnalyze": false,
+      "schemaVersion": 2,
+      "sources": [],
+      "telemetry": {
+        "chats": 0,
+        "donations": 0,
+        "participants": 0,
+        "viewerSamples": 0
+      },
+      "markers": []
+    },
+    "sessions": [
+      {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "Original recording",
+        "startedAt": 40000,
+        "captureStartedAt": 100000,
+        "recordingMode": "manual",
+        "chatCaptureMode": "live",
+        "replayAutoAnalyze": false,
+        "schemaVersion": 2,
+        "sources": [],
+        "telemetry": {
+          "chats": 0,
+          "donations": 0,
+          "participants": 0,
+          "viewerSamples": 0
+        },
+        "markers": [],
+        "endedAt": 100200
+      }
+    ],
+    "poll": {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "question": "Legacy active poll",
+      "options": [
+        "A",
+        "B"
+      ],
+      "counts": [
+        1,
+        1
+      ],
+      "youtubeCounts": null,
+      "active": true,
+      "mode": "chat",
+      "platforms": [
+        "chzzk"
+      ],
+      "chatPrefix": "!",
+      "votePolicy": "latest",
+      "openedAt": 100100,
+      "endsAt": null
+    },
+    "voters": [
+      [
+        "chzzk:a",
+        0
+      ],
+      [
+        "chzzk:b",
+        1
+      ]
+    ],
+    "audience": {
+      "raffle": null,
+      "donationPoll": null,
+      "donationSeen": [],
+      "donationVoters": [],
+      "donationVoterRules": 2
+    }
+  }
+}

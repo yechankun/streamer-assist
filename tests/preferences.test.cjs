@@ -12,7 +12,7 @@ function fixture(t, overrides = {}) {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), "streamer-preferences-"),
   );
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  t.after(() => {preferences.close();const resolved=fs.realpathSync(directory);assert.equal(path.dirname(resolved),fs.realpathSync(os.tmpdir()));assert.ok(path.basename(resolved).startsWith('streamer-preferences-'));assert.equal(fs.lstatSync(directory).isSymbolicLink(),false);fs.rmSync(resolved,{recursive:true,force:true});});
   const registered = new Map();
   const blocked = new Set();
   const shortcuts = {
@@ -36,6 +36,24 @@ function fixture(t, overrides = {}) {
   preferences.register();
   return { preferences, config, registered, blocked, marks: () => marks };
 }
+
+test('independent capture patches preserve both fields in either order and after reload',t=>{
+ const {preferences:p,config}=fixture(t);
+ for(const order of ['mode','analysis']){
+  p.setCaptureMode('live',false);
+  if(order==='mode'){p.setCaptureMode('deferred');p.setCaptureMode(undefined,true);}
+  else{p.setCaptureMode(undefined,true);p.setCaptureMode('deferred');}
+  assert.equal(p.value.chatCaptureMode,'deferred');assert.equal(p.value.replayAutoAnalyze,true);
+  const restored=new Preferences(config);assert.equal(restored.value.chatCaptureMode,'deferred');assert.equal(restored.value.replayAutoAnalyze,true);
+ }
+ p.setCaptureMode('replay',false);assert.equal(p.value.chatCaptureMode,'replay');assert.equal(p.value.replayAutoAnalyze,false);
+});
+test('invalid or failed capture patches do not change either saved or in-memory settings',t=>{
+ const {preferences:p,config}=fixture(t);p.setCaptureMode('deferred',true);const before=fs.readFileSync(config.file,'utf8');
+ for(const args of [[],[null],[42],['unknown'],[undefined,null],[undefined,'false']])assert.throws(()=>p.setCaptureMode(...args));
+ const write=p.write;p.write=()=>{throw Error('fixture write failure');};assert.throws(()=>p.setCaptureMode('replay'));assert.throws(()=>p.setCaptureMode(undefined,false));p.write=write;
+ assert.equal(p.value.chatCaptureMode,'deferred');assert.equal(p.value.replayAutoAnalyze,true);assert.equal(fs.readFileSync(config.file,'utf8'),before);
+});
 test("draw animations default on for legacy settings and persist independently across restart", t => {
   const f=fixture(t);
   assert.equal(f.preferences.snapshot().drawAnimationsEnabled,true);
@@ -112,6 +130,19 @@ test("conflicting shortcut restores the old binding after capture", (t) => {
   assert.equal(f.registered.has(f.config.defaultShortcut), true);
   assert.equal(f.preferences.capturing, false);
 });
+
+test('a canceled conflicting capture automatically recovers its exact saved key without rewriting preferences',t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const states=[],f=fixture(t,{onShortcutState:state=>states.push(state)});f.preferences.setTray(true);const saved=fs.readFileSync(f.config.file);f.preferences.beginCapture();f.blocked.add(f.config.defaultShortcut);assert.throws(()=>f.preferences.cancelCapture(),/등록하지/);t.mock.timers.tick(2000);assert.equal(f.registered.size,0);f.blocked.clear();t.mock.timers.tick(1000);assert.equal(f.preferences.snapshot().shortcutRegistered,true);assert.equal(states.at(-1).shortcutRegistered,true);assert.equal(f.preferences.value.shortcut,f.config.defaultShortcut);assert.deepEqual(fs.readFileSync(f.config.file),saved);f.registered.get(f.config.defaultShortcut)();assert.equal(f.marks(),1);
+});
+test('retry registration pauses throughout another capture and resumes only after cancellation',t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);f.preferences.beginCapture();f.blocked.add(f.config.defaultShortcut);assert.throws(()=>f.preferences.cancelCapture());f.preferences.beginCapture();f.blocked.clear();t.mock.timers.tick(5000);assert.equal(f.registered.size,0);assert.equal(f.preferences.capturing,true);f.preferences.cancelCapture();assert.equal(f.registered.has(f.config.defaultShortcut),true);
+});
+test('accepting a different shortcut retires the previous keys retry and persists only the chosen key',t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);f.preferences.beginCapture();f.blocked.add(f.config.defaultShortcut);assert.throws(()=>f.preferences.cancelCapture());f.preferences.setShortcut('Ctrl+Alt+F9');f.blocked.clear();t.mock.timers.tick(5000);assert.deepEqual([...f.registered.keys()],['CommandOrControl+Alt+F9']);assert.equal(new Preferences(f.config).value.shortcut,'CommandOrControl+Alt+F9');
+});
+test('shutdown cancels a registration retry without acquiring a later released key',t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);f.preferences.beginCapture();f.blocked.add(f.config.defaultShortcut);assert.throws(()=>f.preferences.cancelCapture());f.preferences.close();f.blocked.clear();t.mock.timers.tick(5000);assert.equal(f.registered.size,0);assert.equal(f.preferences.register(),false);
+});
 test("failed disk save rolls back a newly registered shortcut", (t) => {
   const f = fixture(t, {
     write: () => {
@@ -145,6 +176,15 @@ test("invalid preferences restore defaults without accepting malformed shortcuts
   assert.equal(restored.value.trayEnabled, true);
   assert.equal(restored.value.textScale, 100);
 });
+
+test("legacy F11 marker shortcuts fall back to the default fullscreen-safe binding", t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.config.file, JSON.stringify({ shortcut: "F11" }));
+  const restored = new Preferences(f.config);
+  assert.equal(restored.value.shortcut, f.config.defaultShortcut);
+  assert.throws(() => restored.setShortcut("F11"), /전체화면/);
+  assert.equal(normalizeShortcut("Shift+F11"), "Shift+F11");
+});
 test("text size choices persist across restart without changing other preferences", (t) => {
   const f = fixture(t);
   f.preferences.setTray(false);
@@ -174,6 +214,12 @@ test("raffle name size persists independently, rejects invalid choices and rolls
   assert.equal(f.preferences.value.raffleNameSize, 48);
   fs.writeFileSync(f.config.file, JSON.stringify({ raffleNameSize: "48" }));
   assert.equal(new Preferences(f.config).value.raffleNameSize, 28);
+});
+test("relative roster sizing uses the latest saved value, clamps bounds and preserves failed writes",t=>{
+  const f=fixture(t);f.preferences.adjustRaffleNameSize(2);f.preferences.adjustRaffleNameSize(2);assert.equal(f.preferences.value.raffleNameSize,32);assert.equal(new Preferences(f.config).value.raffleNameSize,32);
+  for(const delta of [0,1,4,-4,"2",null,NaN,Infinity])assert.throws(()=>f.preferences.adjustRaffleNameSize(delta),/이름 크기/);
+  f.preferences.setRaffleNameSize(48);f.preferences.adjustRaffleNameSize(2);assert.equal(f.preferences.value.raffleNameSize,48);f.preferences.setRaffleNameSize(18);f.preferences.adjustRaffleNameSize(-2);assert.equal(f.preferences.value.raffleNameSize,18);
+  const write=f.preferences.write;f.preferences.write=()=>{throw Error('fixture write failure');};assert.throws(()=>f.preferences.adjustRaffleNameSize(2),/fixture/);assert.equal(f.preferences.value.raffleNameSize,18);f.preferences.write=write;f.preferences.adjustRaffleNameSize(2);assert.equal(new Preferences(f.config).value.raffleNameSize,20);
 });
 test("optional winner character survives restart and a failed save preserves its prior state", t => {
   const f = fixture(t);

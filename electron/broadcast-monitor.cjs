@@ -1,3 +1,15 @@
+function recordingEndedAt(session, infos, now) {
+  const sources = new Map((session.sources || []).map(source => [source.platform + ":" + source.channelId, source]));
+  let known = false;
+  const ends = [...sources.values()].map(source => {
+    const info = infos.find(info => info.platform === source.platform && info.channelId === source.channelId && info.live === false);
+    const same = !source.broadcastId || !info?.broadcastId || String(source.broadcastId) === String(info.broadcastId);
+    const first = Math.max(session.startedAt || 0, source.startedAt || 0);
+    if (same && Number.isFinite(info?.endedAt) && info.endedAt >= first && info.endedAt <= now) { known = true; return info.endedAt; }
+    return Number.isFinite(info?.observedAt) && info.observedAt >= first && info.observedAt <= now ? info.observedAt : now;
+  });
+  return known ? Math.max(session.startedAt || 0, ...ends) : null;
+}
 function recordingDecision(
   session,
   infos,
@@ -7,19 +19,29 @@ function recordingDecision(
 ) {
   if (!enabled) return { action: "none" };
   const live = infos.filter((info) => info.live === true && allow(info));
+  const recordingInfos=session?.recordingMode==='automatic'?infos.filter(allow):infos;
   if (!session && live.length)
     return {
       action: "start",
       title: live[0].title || live[0].name,
       startedAt: Math.min(...live.map((info) => info.startedAt || now)),
     };
+  if (session?.recordingMode === "automatic" && session.sources?.length && live.length &&
+    session.sources.every(source => {
+      const current = infos.find(info => info.platform === source.platform && info.channelId === source.channelId);
+      return current?.live === false || current?.live === true && source.broadcastId && current.broadcastId &&
+        String(source.broadcastId) !== String(current.broadcastId);
+    }))
+    return { action: "restart", title: live[0].title || live[0].name,
+      startedAt: Math.min(...live.map(info => info.startedAt || now)) };
   if (
     session &&
     session.sources?.length &&
-    infos.length &&
-    infos.every((info) => info.live === false)
+    recordingInfos.length &&
+    recordingInfos.every((info) => info.live === false)
   )
-    return { action: "stop" };
+    { const endedAt = recordingEndedAt(session, recordingInfos, now);
+      return { action: "stop", ...(endedAt === null ? {} : { endedAt }) }; }
   return { action: "none" };
 }
 function parseStartedAt(value, platform, now) {
@@ -41,9 +63,10 @@ function viewerCount(value) {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 class BroadcastReaders {
-  constructor(auth, fetcher = auth.fetcher || fetch) {
+  constructor(auth, fetcher = auth.fetcher || fetch, recordingSources = () => []) {
     this.auth = auth;
     this.fetcher = fetcher;
+    this.recordingSources = recordingSources;
     this.youtube = null;
   }
   async request(url, options = {}) {
@@ -160,6 +183,11 @@ class BroadcastReaders {
   }
   async readYoutube(channel, now) {
     if (this.youtube?.channelId !== channel.channelId) this.youtube = null;
+    if (!this.youtube) {
+      const sources = this.recordingSources();
+      const source = Array.isArray(sources) && [...sources].reverse().find(source => source.platform === "youtube" && source.channelId === channel.channelId && source.broadcastId);
+      if (source) this.youtube = { channelId: channel.channelId, id: String(source.broadcastId), title: source.title, startedAt: source.startedAt };
+    }
     let broadcast = this.youtube;
     if (!broadcast) {
       const data = await this.authorized(
@@ -204,6 +232,8 @@ class BroadcastReaders {
         live: false,
         viewers: 0,
         observedAt: now,
+        broadcastId: broadcast.id,
+        startedAt,
         endedAt: parseStartedAt(
           details.actualEndTime,
           "youtube",
@@ -220,7 +250,7 @@ class BroadcastReaders {
       observedAt: now,
       broadcastId: broadcast.id,
       title: video.snippet?.title || broadcast.title || channel.name,
-      liveChatId: details.activeLiveChatId || broadcast.liveChatId,
+      liveChatId: typeof details.activeLiveChatId==='string'&&details.activeLiveChatId?details.activeLiveChatId:null,
       startedAt,
       viewers: viewerCount(details.concurrentViewers),
     };
@@ -234,6 +264,7 @@ class BroadcastMonitor {
     clock = Date.now,
     schedule = setTimeout,
     cancel = clearTimeout,
+    onSuppressionChange = () => {},
   }) {
     Object.assign(this, {
       reader,
@@ -242,12 +273,16 @@ class BroadcastMonitor {
       clock,
       schedule,
       cancel,
+      onSuppressionChange,
     });
     this.channels = [];
     this.status = {};
     this.generation = 0;
     this.active = false;
     this.suppressed = new Map();
+    this.revision = 0;
+    this.observations = new Map();
+    this.updates = Promise.resolve();
   }
   configure(channels) {
     const next = channels.filter((c) => c.channelId && c.platform);
@@ -270,62 +305,112 @@ class BroadcastMonitor {
     this.generation++;
     this.cancel(this.timer);
   }
-  suppressCurrent() {
+  removePlatform(platform) {
+    const next = this.channels.filter(channel => channel.platform !== platform);
+    if (next.length === this.channels.length) return;
+    const active = this.active;
+    this.stop();
+    this.channels = next;
+    this.signature = JSON.stringify(next.map(channel => [channel.platform, channel.channelId]));
+    delete this.status[platform];
+    if (active && next.length) { this.active = true; void this.poll(); }
+  }
+  setSuppression(key, value) {
+    if (value == null) { if (!this.suppressed.delete(key)) return; }
+    else { if (this.suppressed.get(key) === value) return; this.suppressed.set(key, value); }
+    this.onSuppressionChange();
+  }
+  clearSuppression() {
+    if (!this.suppressed.size) return;
+    this.suppressed.clear();this.onSuppressionChange();
+  }
+  suppressCurrent(sources = []) {
     for (const channel of this.channels) {
       const info = this.status[channel.platform];
       if (info?.live === false) continue;
-      this.suppressed.set(
-        channel.platform + ":" + channel.channelId,
-        info?.key || "*",
-      );
+      const prefix = channel.platform + ":" + channel.channelId + ":";
+      const source = [...sources].reverse().find(source => source.platform === channel.platform && source.channelId === channel.channelId);
+      const savedKey = source?.key?.startsWith(prefix) ? source.key : source?.broadcastId || source?.startedAt ? prefix + (source.broadcastId || source.startedAt) : null;
+      this.setSuppression(channel.platform + ":" + channel.channelId,
+        info?.live === true ? info.key || savedKey || "*" : savedKey || info?.key || "*");
     }
   }
   allow(info) {
     const held = this.suppressed.get(info.platform + ":" + info.channelId);
     return !held || (held !== "*" && held !== info.key);
   }
+  setStatus(channel, info, now) {
+    const previous = this.status[channel.platform];
+    const prefix = channel.platform + ":" + channel.channelId + ":";
+    const key = info.live
+      ? info.broadcastId || info.startedAt
+        ? prefix + (info.broadcastId || info.startedAt)
+        : previous?.live !== false && previous?.key
+          ? previous.key
+          : prefix + "detected-" + now
+      : previous?.key || null;
+    this.status[channel.platform] = { ...info, key, error: "" };
+    this.revision++;
+    const target = channel.platform + ":" + channel.channelId;
+    if (info.live === false) this.setSuppression(target, null);
+    else if (info.live === true && this.suppressed.get(target) === "*") this.setSuppression(target, key);
+  }
+  dispatch(generation = this.generation, force = false) {
+    const task = this.updates.then(async () => {
+      if (!this.active || generation !== this.generation) return;
+      const revision = this.revision;
+      if (!force && this.dispatched?.generation === generation && this.dispatched.revision === revision) return;
+      try {
+        // Lifecycle updates run in order, using the latest canonical state.
+        await this.onUpdate(Object.values(this.status), this.clock());
+        this.dispatched = { generation, revision };
+        this.error = "";
+      } catch (error) { this.error = error.message; }
+    });
+    this.updates = task;
+    return task;
+  }
+  observe(info) {
+    const channel = this.channels.find(channel => channel.platform === info.platform && channel.channelId === info.channelId);
+    if (!this.active || !channel || typeof info.live !== "boolean") return Promise.resolve();
+    const now = this.clock(), previous = this.status[channel.platform];
+    this.observations.set(channel.platform, (this.observations.get(channel.platform) || 0) + 1);
+    const sameBroadcast = !info.live || previous?.live === true && (!info.broadcastId || info.broadcastId === previous.broadcastId);
+    this.setStatus(channel, {
+      ...channel, ...(sameBroadcast ? previous : {}), ...info,
+      observedAt: now, viewers: info.live ? (sameBroadcast ? previous?.viewers ?? null : null) : 0,
+    }, now);
+    return this.dispatch();
+  }
   async poll() {
     const generation = this.generation,
       now = this.clock();
     if (!this.active || this.polling === generation) return;
+    this.cancel(this.timer);
+    this.timer = null;
     this.polling = generation;
-    const results = await Promise.allSettled(
-      this.channels.map((channel) => this.reader.read(channel, now)),
-    );
-    if (!this.active || generation !== this.generation) return;
-    results.forEach((result, index) => {
-      const channel = this.channels[index],
-        previous = this.status[channel.platform];
-      if (result.status === "rejected") {
+    const observations = new Map(this.observations);
+    await Promise.allSettled(this.channels.map(async channel => {
+      let info, error, failed = false;
+      try { info = await this.reader.read(channel, now); } catch (failure) { error = failure; failed = true; }
+      if (!this.active || generation !== this.generation) return;
+      // A socket observation made after this request began is newer than its reply.
+      if (this.observations.get(channel.platform) !== observations.get(channel.platform)) return;
+      if (failed) {
         this.status[channel.platform] = {
-          ...previous,
+          ...this.status[channel.platform],
           ...channel,
           live: null,
           viewers: null,
           observedAt: now,
-          error: result.reason.message,
+          error: error?.message || "방송 조회에 실패했습니다.",
         };
-        return;
-      }
-      const info = result.value;
-      const prefix = channel.platform + ":" + channel.channelId + ":";
-      const key = info.live
-        ? info.broadcastId || info.startedAt
-          ? prefix + (info.broadcastId || info.startedAt)
-          : previous?.live !== false && previous?.key
-            ? previous.key
-            : prefix + "detected-" + now
-        : previous?.key || null;
-      this.status[channel.platform] = { ...info, key, error: "" };
-      if (info.live === false)
-        this.suppressed.delete(channel.platform + ":" + channel.channelId);
-    });
-    try {
-      await this.onUpdate(Object.values(this.status), now);
-      this.error = "";
-    } catch (error) {
-      this.error = error.message;
-    }
+        this.revision++;
+      } else this.setStatus(channel, info, now);
+      // Publish this platform without waiting for unrelated network requests.
+      // dispatch coalesces simultaneous results and serializes lifecycle writes.
+      await this.dispatch(generation);
+    }));
     if (this.polling === generation) this.polling = null;
     if (this.active && generation === this.generation) {
       this.timer = this.schedule(() => void this.poll(), this.interval);

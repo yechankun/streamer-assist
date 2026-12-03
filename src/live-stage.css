@@ -15,8 +15,11 @@
 .stage-participation > .icon { flex:none;color:var(--accent-ink); }
 .stage-participation[data-open="false"] { background:var(--surface);border-color:var(--border); }
 .stage-participation[data-open="false"] > .icon { color:var(--muted); }
-.stage-participation strong { color:var(--accent-ink);font-weight:650; }
+.stage-participation strong { color:var(--accent-ink);font-weight:650;white-space:pre-wrap; }
 .stage-participation-text { min-width:0;line-height:1.6;overflow-wrap:anywhere; }
+.stage-entry-platforms { display:inline-flex;align-items:center;gap:4px;vertical-align:-3px;margin-right:7px; }
+.stage-entry-platforms > span { display:inline-flex; }
+.raffle-guidance strong { white-space:pre-wrap; }
 .stage-rule-tags { display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;margin-left:auto;font-size:calc(11px * var(--text-scale));color:var(--muted); }
 .stage-rule-tags span { padding:4px 8px;border-radius:5px;background:var(--bg);white-space:nowrap; }
 .raffle-roster-card { display:flex;flex-direction:column;flex:1;min-height:0;border:1px solid var(--border);border-radius:16px;background:var(--surface);overflow:hidden; }
@@ -91,13 +94,14 @@
 .broadcast-poll .broadcast-toolbar { flex-wrap:wrap; }
 .broadcast-poll .poll-elapsed.live-stage-timer > small time { font:inherit; }
 
-.live-options-dialog { width:min(620px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:0;border:1px solid var(--border-hover);border-radius:18px;background:var(--surface);color:var(--text);box-shadow:0 24px 100px #0006; }
+.live-options-dialog { width:min(620px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:0;border:1px solid var(--border-hover);border-radius:18px;background:var(--surface);color:var(--text);box-shadow:0 24px 100px #0006;overflow:hidden; }
 .live-options-dialog::backdrop { background:#0008;backdrop-filter:blur(4px); }
 .live-options-dialog form { display:flex;flex-direction:column;max-height:calc(100dvh - 50px); }
 .live-options-dialog header { display:flex;justify-content:space-between;align-items:center;padding:22px 24px 18px;gap:16px;border-bottom:1px solid var(--border);flex:none; }
 .live-settings-eyebrow { color:var(--accent-ink);font-size:calc(11px * var(--text-scale)); }
 .live-options-dialog h2 { margin:6px 0 0;font-size:calc(22px * var(--text-scale)); }
-.live-options-body { display:flex;flex-direction:column;gap:22px;margin:0;padding:24px;border:0;overflow-y:auto;min-height:0;scrollbar-width:thin; }
+.live-options-scroll { flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin; }
+.live-options-body { display:flex;flex-direction:column;gap:22px;margin:0;padding:24px;border:0;min-height:0; }
 .live-options-body label:not(.check-label),.live-option-group { display:flex;flex-direction:column;gap:9px;min-width:0; }
 .live-options-body label.poll-timer-field { flex-direction:row; }
 .live-options-body label:not(.check-label),.live-option-group > span { color:var(--muted);font-size:calc(12px * var(--text-scale)); }
@@ -114,7 +118,7 @@
 .live-add-choice { background:transparent;color:var(--muted);font-size:calc(12px * var(--text-scale)); }
 .live-price-fields { display:grid;grid-template-columns:1fr 1.5fr;gap:14px; }
 .live-option-note { color:var(--muted);font-size:calc(11px * var(--text-scale));line-height:1.7; }
-.live-options-dialog footer { display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:16px 24px;border-top:1px solid var(--border);flex-wrap:wrap;flex:none; }
+.live-options-dialog footer { display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:16px 24px;border-top:1px solid var(--border);flex-wrap:wrap;flex:none;background:var(--surface); }
 .live-options-dialog footer > p { flex-basis:100%;margin:0 0 5px;color:var(--youtube-ink);font-size:calc(12px * var(--text-scale));line-height:1.5; }
 .live-options-dialog footer > button { min-width:88px;min-height:40px; }
 @media(max-width:1050px) {
@@ -143,7 +147,7 @@
   .raffle-timer-control.expanded .raffle-timer-expansion {
     display:grid;grid-template-columns:0;justify-content:end;width:100%;height:0;overflow:visible;visibility:hidden;
   }
-  .raffle-timer-control.expanded .raffle-timer-expansion { height:auto;visibility:visible; }
+  .raffle-timer-control.expanded .raffle-timer-expansion { height:auto;visibility:visible;padding-top:var(--raffle-timer-clearance,0px); }
   .raffle-timer-panel { justify-self:end;width:min(420px,calc(100vw - 48px)); }
   .raffle-timer-control.expanded .raffle-timer-panel { animation:timer-unfold .22s ease-out; }
 }

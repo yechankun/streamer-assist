@@ -34,10 +34,10 @@ export function AiAssignmentsSettings({ initialFunctionId, onConnections }: { in
     const item = catalog.functions.find(f => f.id === initialFunctionId);
     if (item) { openedTarget.current = initialFunctionId; setGroupId(item.groupId); setOverall(false); }
   }, [initialFunctionId]);
-  const perform = async (operation: () => Promise<unknown>) => {
+  const perform = async (operation: () => Promise<unknown>,success="설정을 저장했습니다.") => {
     if (busy.current) return;
     busy.current = true; setPending(true); setMessage("");
-    try { await operation(); await refresh(); setMessage("설정을 저장했습니다."); }
+    try { await operation(); await refresh(); setMessage(success); }
     catch (e) { setMessage((e as Error).message); }
     finally { busy.current = false; setPending(false); }
   };
@@ -58,13 +58,9 @@ export function AiAssignmentsSettings({ initialFunctionId, onConnections }: { in
     onBinding={value => void perform(() => save(target, value))}
     onRefresh={() => void perform(async () => {
       if (!binding) return;
-      const result = await aiCall<{ models: AiProvider["models"] }>("ai-models", { providerId: binding.providerId, mode: binding.mode });
+      await aiCall<{ models: AiProvider["models"] }>("ai-models", { providerId: binding.providerId, mode: binding.mode });
       setRevision(v => v + 1);
-      if (!result.models.some(row => row.id === binding.model)) {
-        if (!result.models.length) throw new Error("사용 가능한 모델을 조회하지 못했습니다.");
-        await save(target, { ...binding, model: result.models[0].id, effort: "default" });
-      }
-    })}
+    },"모델 목록을 갱신했습니다.")}
   />;
   return <div className="ai-assignments-settings" aria-label="기능별 AI 설정" aria-busy={pending}>
     <aside className="ai-function-groups" aria-label="AI 기능 그룹">

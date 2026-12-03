@@ -96,6 +96,11 @@ function parseChat(raw) {
     id: userId + ":" + timestamp + ":" + text,
   };
 }
+function donationId(raw, fallback) {
+  const id = [raw.msgSn, raw.messageId].find(value =>
+    typeof value === "string" ? value.trim().length > 0 : Number.isSafeInteger(value));
+  return id === undefined ? fallback : String(id);
+}
 function parseDonation(raw) {
   if (
     !raw ||
@@ -137,11 +142,7 @@ function parseDonation(raw) {
       subscriber: !!profile.streamingProperty?.subscription,
       currency: "KRW",
       amountMicros: amount * 1000000,
-      id: String(
-        raw.msgSn ??
-          raw.messageId ??
-          "donation:" + userId + ":" + timestamp + ":" + amount + ":" + text,
-      ),
+      id: donationId(raw, "donation:" + userId + ":" + timestamp + ":" + amount + ":" + text),
     };
   } catch {
     return null;
@@ -157,7 +158,7 @@ function parseAnonymousDonation(raw) {
         !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(amount*1000000)) return null;
     return { kind: "donation", platform: "chzzk", userId: null, name: "익명 후원", text, timestamp,
       currency: "KRW", amountMicros: amount*1000000, providerType: "anonymous",
-      id: String(raw.msgSn ?? raw.messageId ?? "anonymous:"+timestamp+":"+amount+":"+text) };
+      id: donationId(raw, "anonymous:"+timestamp+":"+amount+":"+text) };
   } catch { return null; }
 }
 class PublicChat {
@@ -188,6 +189,7 @@ class PublicChat {
   }
   disconnect() {
     this.closed = true;
+    this.restriction = null;
     this.controller?.abort();
     clearTimeout(this.timer);
     this.closeSocket();
@@ -205,13 +207,31 @@ class PublicChat {
     if (!this.closed)
       this.timer = setTimeout(() => void this.check(), this.retryDelay);
   }
+  async observeBroadcast(info) {
+    if (this.closed || !this.restriction || info?.platform !== "chzzk" || info.channelId !== this.channelId) return;
+    if (info.live === false) {
+      this.restriction.ended = true;
+      this.closeSocket();
+      this.onStatus("방송 대기");
+      return;
+    }
+    if (info.live !== true) return;
+    const changed = this.restriction.ended ||
+      this.restriction.chatChannelId && info.chatChannelId && this.restriction.chatChannelId !== info.chatChannelId ||
+      this.restriction.broadcastId && info.broadcastId && this.restriction.broadcastId !== info.broadcastId;
+    // A restriction belongs to the attempted broadcast/room, not this channel forever.
+    // Do not request another token for the same restricted broadcast.
+    if (changed) await this.check();
+  }
   async check() {
     if (this.closed || this.checking) return;
     this.checking = true;
     let permanent = false;
+    let shared, attemptedRoom;
+    this.restriction = null;
     const controller = this.controller;
     try {
-      const shared = this.readBroadcast ? await this.readBroadcast() : null;
+      shared = this.readBroadcast ? await this.readBroadcast() : null;
       const status = shared && (shared.live === false || shared.chatChannelId) ? {
         status: shared.live ? "OPEN" : "CLOSE", chatChannelId: shared.chatChannelId,
       } : await publicRequest(
@@ -227,7 +247,9 @@ class PublicChat {
       }
       if (this.chatChannelId === status.chatChannelId && this.socket) return;
       this.closeSocket();
+      this.onStatus("연결 중");
       const chatChannelId = status.chatChannelId;
+      attemptedRoom = chatChannelId;
       if (
         typeof chatChannelId !== "string" ||
         !/^[a-z0-9_-]{1,100}$/i.test(chatChannelId)
@@ -249,6 +271,7 @@ class PublicChat {
     } catch (error) {
       if (!this.closed && controller === this.controller) {
         permanent = !!error.permanent;
+        if (permanent) this.restriction = { chatChannelId: attemptedRoom || null, broadcastId: shared?.broadcastId || null, ended: false };
         if (!this.socket?.connected) this.onStatus(error.message);
       }
     } finally {

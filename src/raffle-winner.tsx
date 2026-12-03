@@ -9,11 +9,22 @@ import { ChatSpeechButton } from "./chat-speech";
 import { CharacterToggle, WinnerCharacter } from "./winner-character";
 import { cancelScreenTransition } from "./presentation";
 import "./raffle-winner.css";
+import { useDrawAnimations, usePageActive } from "./activity";
 
 export function RaffleWinner({ draw, chat, active, busy, characterEnabled, onCharacterChange, onClose }: {
   draw: RaffleDraw; chat: WinnerChat; active: boolean; busy: boolean; characterEnabled: boolean; onCharacterChange: (enabled: boolean) => void; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null), revealed = useRef(false);
+  const drawAnimations = useDrawAnimations(), visible = usePageActive() && active;
+  useLayoutEffect(() => {
+    if (!visible || revealed.current) return;
+    revealed.current = true;
+    if (!drawAnimations) return;
+    const animation = panel.current?.animate([{ opacity: 0, transform: "translateY(8px) scale(.985)" }, { opacity: 1, transform: "none" }],
+      { duration: 350, easing: "cubic-bezier(.2,.8,.25,1)" });
+    return () => animation?.cancel();
+  }, [visible, drawAnimations]);
   const textScale = useTextScale();
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -50,7 +61,7 @@ export function RaffleWinner({ draw, chat, active, busy, characterEnabled, onCha
   }, [active, characterEnabled, draw.winner.name, textScale]);
   return <dialog ref={dialog} className="raffle-winner-dialog" aria-labelledby="raffle-winner-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <WinnerCelebration id={draw.id} enabled={active} />
-    <div className={"winner-panel" + (characterEnabled ? " winner-character-mode" : "")}>
+    <div ref={panel} className={"winner-panel" + (characterEnabled ? " winner-character-mode" : "")}>
     <header className="winner-heading">
       <h2 id="raffle-winner-title">당첨을 축하합니다!</h2>
       <div className="winner-heading-actions"><CharacterToggle enabled={characterEnabled} disabled={busy} onChange={onCharacterChange} />
@@ -60,7 +71,7 @@ export function RaffleWinner({ draw, chat, active, busy, characterEnabled, onCha
     {characterEnabled && <WinnerCharacter key="character" seed={draw.id} messageCount={chat.messageCount} active={active} />}
     <div className="winner-dialogue" key="dialogue">
     <div className="winner-identity" ref={identity}><ParticipantName participant={draw.winner} /></div>
-    <ChatMessages {...chat} active={active} label="당첨자 채팅" controls={<ChatSpeechButton channel={"winner:" + draw.id} active={active} messages={chat.messages} messageCount={chat.messageCount} />} />
+    <ChatMessages {...chat} active={active} characterMode={characterEnabled} label="당첨자 채팅" controls={<ChatSpeechButton channel={"winner:" + draw.id} active={active} messages={chat.messages} messageCount={chat.messageCount} />} />
     </div></div>
     </div>
   </dialog>;

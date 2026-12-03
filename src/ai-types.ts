@@ -11,7 +11,7 @@ export type AiLogin = {
   terminalClosed?: boolean;
 };
 export type AiQuota = { available: boolean; windows: { name: string; key?: string; usedPercent: number; remainingPercent: number; resetsAt?: number | null }[]; source?: string; updatedAt?: number; reason?: string };
-export type AiUsage = { inputTokens: number | null; outputTokens: number | null; cachedInputTokens?: number | null; reasoningTokens?: number | null; totalTokens?: number | null };
+export type AiUsage = { inputTokens: number | null; outputTokens: number | null; candidateOutputTokens?: number; cachedInputTokens?: number | null; thinkingTokens?: number | null; reasoningTokens?: number | null; totalTokens?: number | null };
 export type AiCost = { amount: number | null; currency: string; estimated: boolean; source?: string; checkedAt?: number | string; reason?: string };
 export type AiComponent = {
   status: string; version?: string | null; previousVersion?: string | null;
@@ -30,12 +30,12 @@ export type AiProvider = {
   cliProfile?: { supported: boolean; shared?: boolean; reason?: string };
   login?: AiLogin;
 };
-export type AiScope = { sessionId?: string; platform?: string; dateFrom?: string; dateTo?: string; from?: number; to?: number };
-export type AiPreview = { totalEvents: number; sampledEvents: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
+export type AiScope = { sessionId?: string; sessionIds?: string[]; platform?: string; dateFrom?: string; dateTo?: string; from?: number; to?: number };
+export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarkers?: number; sampledMarkers?: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
 export type AiJob = {
   id: string; status: "preparing" | "running" | "completed" | "canceled" | "failed";
-  providerId: string; model: string; mode?: AiMode; effort?: string; text?: string; error?: string;
-  preview?: AiPreview; createdAt?: number; prompt?: string; scope?: AiScope; usage?: AiUsage; cost?: AiCost | null;
+  providerId: string; providerName?: string; model: string; mode?: AiMode; effort?: string; text?: string; error?: string;
+  preview?: AiPreview; createdAt?: number | string; prompt?: string; scope?: AiScope; usage?: AiUsage; cost?: AiCost | null;
   quotaBefore?: AiQuota | null; quotaAfter?: AiQuota | null;
   resultTruncated?: boolean;
   functionId?: string; assignmentSource?: AiResolvedBinding["source"];

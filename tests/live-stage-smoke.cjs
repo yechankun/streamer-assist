@@ -6,15 +6,16 @@ const {waitFor,settleUI,assertLayout}=require('./layout-check.cjs');
 app.setPath('userData',process.env.STREAMER_ASSIST_TEST_PROFILE||fs.mkdtempSync(path.join(require('node:os').tmpdir(),'assist-live-stage-')));
 app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F18';
-let engine, disconnected=false, allDisconnected=false, chatConnecting=false;
-let copiedGuide;
+let engine, disconnected=false, allDisconnected=false, chatConnecting=false, holdState=false;
+let copiedGuide,phase='startup';
 clipboard.writeText=text=>{copiedGuide=text;};
 const platforms=require('../electron/platforms.cjs'),Original=platforms.Platforms;
 platforms.Platforms=class extends Original{constructor(...args){super(...args);engine=this.engine;}};
-const timeout=setTimeout(()=>{console.error('Live stage smoke timed out');app.exit(1);},110000);
+const timeout=setTimeout(()=>{console.error('Live stage smoke timed out at '+phase);app.exit(1);},110000);
 app.once('browser-window-created',(_,window)=>{
   const web=window.webContents,send=web.send.bind(web);
   web.send=(channel,...args)=>{
+    if(channel==='assist:state'&&holdState)return;
     if(channel==='assist:state')args[0]={...args[0],auth:{...args[0].auth,accounts:{
       chzzk:{configured:true,connected:!allDisconnected,name:'별빛 방송',channelId:'fixture'},
       youtube:{configured:true,connected:!disconnected&&!allDisconnected,name:'별빛 YouTube'},twitch:{configured:true,connected:!allDisconnected,name:'별빛 Twitch'}
@@ -38,7 +39,12 @@ app.once('browser-window-created',(_,window)=>{
     };
     const message=(id,text,extra={})=>({platform:'chzzk',id,userId:id,name:id,text,...extra});
     try {
+      phase='initial raffle and inline rules';
       window.setContentSize(1280,850);web.debugger.attach('1.3');
+      // Layout transitions must run on an actual displayed native surface.
+      // CDP focus emulation alone does not unthrottle a hidden compositor.
+      window.showInactive();await waitFor(()=>window.isVisible(),'visible live-stage surface');
+      if (process.argv.includes('--hidden')) await web.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
       await web.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
       await call('start',{title:'진행 화면 테스트'});
       const now=Date.now();
@@ -51,7 +57,7 @@ app.once('browser-window-created',(_,window)=>{
       assert.match(await js(()=>document.querySelector('.raffle-roster-empty').innerText),/등록된 참여자가 없습니다/);
       await call('raffle-copy');assert.ok(copiedGuide.endsWith('참여자 없이 모집을 종료했습니다.'));
       await click('[aria-label="모집 재개"]');
-      engine.audience.ingest(message('member','hi',{subscriber:true}),now);engine.audience.ingest(message('other','hi'),now);
+      engine.audience.ingest(message('member','hi',{subscriber:true}));engine.audience.ingest(message('other','hi'));
       await call('state');
       assert.match(await js(()=>document.querySelector('.stage-participation').innerText),/채팅을 남기면/);
       assert.ok(await js(()=>[...document.querySelectorAll('.raffle-primary-controls button')].some(b=>b.textContent.includes('모집 종료'))));
@@ -78,7 +84,18 @@ app.once('browser-window-created',(_,window)=>{
       assert.equal(engine.audience.raffle.config.keyword,'!새참여','Enter during Korean text composition does not prematurely commit the keyword');
       await js(()=>document.querySelector('[aria-label="실시간 참여 키워드"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));await settleUI(window);
       assert.equal(engine.audience.raffle.config.keyword,'!새참여2','Enter applies edits without opening another screen');
+      holdState=true;
+      engine.audience.configureRaffle({id:engine.audience.raffle.id,changes:{keyword:'!다른창'}});
+      const keywordRevision=engine.audience.raffle.settingsRevision;
+      assert.equal(await js(()=>document.querySelector('[aria-label="실시간 참여 키워드"]').value),'!새참여2');
+      await click('.raffle-entry-toggles button:last-child');
+      assert.equal(engine.audience.raffle.config.keyword,'!다른창','clicking an already selected keyword mode never writes a stale keyword');
+      assert.equal(engine.audience.raffle.settingsRevision,keywordRevision);
+      holdState=false;
+      engine.audience.configureRaffle({id:engine.audience.raffle.id,changes:{keyword:'!새참여2'}});
+      await call('state');await settleUI(window);
       const originalEnd=engine.audience.raffle.endsAt;
+      phase='timer hover and confirmation';
       await waitFor(()=>js(()=>!document.querySelector('.raffle-timer-trigger').disabled),'keyword edit finishes before timer interaction');
       const moveMouse=point=>web.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
       await js(()=>window.assist.workspace('hide-topbar',{enabled:true}));
@@ -111,7 +128,9 @@ app.once('browser-window-created',(_,window)=>{
       await waitFor(()=>js(()=>document.querySelector('.raffle-timer-control').classList.contains('expanded')),'hover reopens after keyboard dismissal');await settleUI(window);
       await moveMouse({x:10,y:300});
       await waitFor(()=>js(()=>!document.querySelector('.raffle-timer-control').classList.contains('expanded')),'leaving untouched hover after Escape closes it again');
-      await click('.raffle-timer-trigger');await input('[aria-label="모집 타이머 초"]','65');
+      await click('.raffle-timer-trigger');
+      await js(()=>document.querySelector('[aria-label="모집 타이머 초"]').focus());
+      await input('[aria-label="모집 타이머 초"]','65');
       await js(()=>document.querySelector('.raffle-timer-trigger').focus());
       web.sendInputEvent({type:'keyDown',keyCode:'Tab'});web.sendInputEvent({type:'keyUp',keyCode:'Tab'});await settleUI(window);
       assert.equal(await js(()=>document.activeElement?.getAttribute('aria-label')),'모집 타이머 슬라이더','keyboard flows from clock to expanded controls');
@@ -120,7 +139,11 @@ app.once('browser-window-created',(_,window)=>{
       assert.equal(await js(()=>document.querySelector('.raffle-timer-trigger .live-stage-timer > span').textContent),'남은 시간','confirmation switches the clock to a countdown immediately');
       assert.equal(engine.audience.raffle.title,'수정된 시청자 추첨');assert.equal(engine.audience.candidates.size,2);
       assert.equal(engine.audience.snapshot().raffle.eligibleCount,1);assert.equal(engine.audience.raffle.openedAt,now-61000);
-      assert.ok(Math.abs(engine.audience.raffle.endsAt-Date.now()-65000)<3000);
+      assert.equal(engine.audience.raffle.endsAt-engine.audience.raffle.settingsChangedAt,65000);
+      const unchangedTimerEnd=engine.audience.raffle.endsAt, unchangedTimerRevision=engine.audience.raffle.settingsRevision;
+      await click('.raffle-timer-trigger');await click('.raffle-timer-panel button[type="submit"]');
+      assert.equal(engine.audience.raffle.endsAt,unchangedTimerEnd,'confirming the unchanged timer keeps the original deadline');
+      assert.equal(engine.audience.raffle.settingsRevision,unchangedTimerRevision);
       assert.match(await js(()=>document.querySelector('.stage-participation').innerText),/!새참여/);
       for(const name of ['치지직','YouTube'])await click('[aria-label="'+name+' 추첨 대상"]');
       assert.deepEqual(engine.audience.raffle.config.platforms,[]);assert.equal(engine.audience.snapshot().raffle.eligibleCount,0);
@@ -153,9 +176,20 @@ app.once('browser-window-created',(_,window)=>{
       await waitFor(()=>!engine.audience.raffle.active,'recruitment stopped');await settleUI(window);
       const frozen=await js(()=>document.querySelector('.raffle-stage .live-stage-timer > time').textContent);
       await new Promise(resolve=>setTimeout(resolve,1100));assert.equal(await js(()=>document.querySelector('.raffle-stage .live-stage-timer > time').textContent),frozen);
-      await click('.raffle-timer-trigger');await input('[aria-label="모집 타이머 초"]','1');await click('.raffle-timer-panel button[type="submit"]');
+      await click('.raffle-timer-trigger');
+      await js(()=>document.querySelector('[aria-label="모집 타이머 초"]').focus());
+      await input('[aria-label="모집 타이머 초"]','1');
+      // Observe the one-second active interval before waiting for UI animations.
+      await js(()=>document.querySelector('.raffle-timer-panel button[type="submit"]').click());
       await waitFor(()=>engine.audience.raffle.active,'confirming a timer on a closed roster resumes recruitment');
       await waitFor(()=>!engine.audience.raffle.active,'countdown expiry stops recruitment',4000);
+      const completedEnd=engine.audience.raffle.endsAt;
+      const staleTimer=await js(payload=>window.assist.call('raffle-configure',payload),{
+        id:engine.audience.raffle.id,changes:{timerSeconds:12},expectedEndsAt:completedEnd,resume:false
+      });
+      assert.equal(staleTimer.ok,false,'a confirmation from the previously active screen cannot resume an expired roster');
+      assert.equal(engine.audience.raffle.active,false);
+      assert.equal(engine.audience.raffle.endsAt,completedEnd);
       assert.equal(engine.audience.raffle.closedAt,engine.audience.raffle.endsAt,'recruitment closes at the confirmed deadline');
       assert.equal(engine.audience.candidates.size,2,'countdown preserves the existing roster');
 
@@ -169,16 +203,18 @@ app.once('browser-window-created',(_,window)=>{
       assert.equal(await js(()=>!!document.querySelector('.poll-start-note')),false,'connection delay needs no notice');
       chatConnecting=false; await call('state'); await waitFor(async()=>!await pollDisabled(),'connected chat enables the poll');
       engine.createPoll('원래 질문',['A','B','빈 항목'],'chat',['chzzk','youtube'],'!투표',600);
+      phase='live numeric settings';
       engine.ingest(message('vote-one','!투표1'));engine.ingest(message('vote-two','!투표2'));
       await tab('숫자 투표');await openSettings('.broadcast-toolbar button');
       disconnected=true;await call('state');
-      await waitFor(()=>js(()=>!document.querySelector('.live-options-dialog .audience-platform.youtube')),'live poll hides its disconnected selected platform');
+      await waitFor(()=>js(()=>document.querySelector('.live-options-dialog .audience-platform.youtube')?.getAttribute('aria-pressed')==='true'),'live poll keeps its disconnected selected platform removable');
+      assert.equal(await js(()=>document.querySelector('.live-options-dialog .audience-platform.youtube').disabled),false);
       assert.equal(await js(()=>document.querySelector('[aria-label="진행 중 선택지 1 삭제"]').disabled),true);
       await input('[aria-label="진행 중 제목"]','수정된 질문');await input('[aria-label="진행 중 선택지 1"]','수정 A');
       await click('[aria-label="진행 중 선택지 3 삭제"]');await click('.live-add-choice');await input('[aria-label="진행 중 선택지 3"]','새 항목');
       await input('[aria-label="진행 중 투표 접두어"]','!골라');const pollEnd=engine.poll.endsAt;await apply();
       assert.equal(engine.poll.question,'수정된 질문');assert.deepEqual(engine.poll.options,['수정 A','B','새 항목']);assert.deepEqual(engine.poll.counts,[1,1,0]);assert.equal(engine.poll.endsAt,pollEnd);
-      assert.deepEqual(engine.poll.platforms,['chzzk','youtube'],'editing other settings retains the hidden selection');
+      assert.deepEqual(engine.poll.platforms,['chzzk','youtube'],'editing other settings retains the selection unless the user removes it');
       disconnected=false;await call('state');
       engine.ingest(message('vote-one','!골라3',{id:'vote-one-updated'}));assert.deepEqual(engine.poll.counts,[0,1,1]);await call('state');
       assert.match(await js(()=>document.querySelector('.broadcast-poll .stage-participation').innerText),/!골라/);
@@ -192,19 +228,43 @@ app.once('browser-window-created',(_,window)=>{
       engine.endPoll();engine.poll.youtubeId=null;engine.revision++;
 
       engine.audience.startDonation({question:'벌칙',options:['노래','댄스','게임','요리'],platforms:['chzzk','youtube'],chatPrefix:'!도네',currency:'KRW',minimumMicros:1e9,plural:true,timerSeconds:600});
+      phase='live donation settings';
       engine.audience.ingest(message('paid','!도네1',{kind:'donation',currency:'KRW',amountMicros:3e9}));
       await tab('도네 투표');await openSettings('.donation-page .broadcast-toolbar button');await timerGeometry();
       disconnected=true;await call('state');
-      await waitFor(()=>js(()=>!document.querySelector('.live-options-dialog .audience-platform.youtube')),'donation vote hides its disconnected selected platform');
+      await waitFor(()=>js(()=>document.querySelector('.live-options-dialog .audience-platform.youtube')?.getAttribute('aria-pressed')==='true'),'donation vote keeps its disconnected selected platform removable');
+      assert.equal(await js(()=>document.querySelector('.live-options-dialog .audience-platform.youtube').disabled),false);
       await input('[aria-label="진행 중 제목"]','수정한 벌칙');await input('[aria-label="진행 중 도네 금액"]','2000');await apply();
       assert.equal(engine.audience.donationPoll.donation.minimumMicros,2e9);assert.deepEqual(engine.audience.donationPoll.counts,[3,0,0,0]);
       disconnected=false;await call('state');
       assert.match(await js(()=>document.querySelector('.donation-page .stage-participation').innerText),/2,000원/);
 
+      for(const kind of ['poll','donation']) {
+        phase='stale '+kind+' settings';
+        const begin=title=>kind==='poll'?engine.createPoll(title,['사과','배'],'chat',['chzzk'],'!선택',600):
+          engine.audience.startDonation({question:title,options:['사과','배'],platforms:['chzzk'],chatPrefix:'!선택',currency:'KRW',minimumMicros:2e9,plural:false,timerSeconds:600});
+        const end=()=>kind==='poll'?engine.endPoll():engine.audience.stopDonation();
+        end();begin('설정을 연 이전 투표');
+        await tab(kind==='poll'?'숫자 투표':'도네 투표');
+        await openSettings(kind==='poll'?'.broadcast-toolbar button':'.donation-page .broadcast-toolbar button');
+        await input('[aria-label="진행 중 제목"]','이전 회차의 편집 초안');
+        end();const replacement=begin('새 투표');
+        if(kind==='poll')engine.ingest(message('next-voter','!선택2'));
+        else engine.audience.ingest(message('next-donor','!선택2',{kind:'donation',currency:'KRW',amountMicros:2e9}));
+        await call('state');await settleUI(window);
+        assert.equal(await js(()=>document.querySelector('.live-options-dialog button[type="submit"]').disabled),true,'a new round with the same revision invalidates the previous dialog');
+        await js(()=>document.querySelector('.live-options-dialog form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+        await settleUI(window);
+        assert.equal(replacement.question,'새 투표');assert.deepEqual(replacement.counts,[0,1]);
+        await closeSettings();
+      }
+
       for(const theme of ['dark','light']) {
+        phase='layout '+theme;
         if(await js(()=>document.documentElement.dataset.theme)!==theme)await click('.theme-toggle');
         window.setContentSize(900,650);await call('text-scale-set',{scale:150});
         for(const name of ['도네 투표','숫자 투표','시청자 추첨']) {
+          phase='layout '+theme+' '+name;
           await tab(name);await assertLayout(window,name+' live stage '+theme+' at minimum size 150%');
           if(name==='시청자 추첨') {
             await click('.raffle-timer-trigger');await settleUI(window);await assertLayout(window,'inline raffle timer '+theme+' at 150%');

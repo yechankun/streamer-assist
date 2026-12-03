@@ -1,10 +1,16 @@
-const fs = require("node:fs");
-const { once } = require("node:events");
+const fs = require("node:fs/promises");
+const { pipeline } = require("node:stream/promises");
+const { writeExport } = require('./export-files.cjs');
+const { MarkerSamples } = require("./marker-samples.cjs");
+const {exportScope,scopedMarkers,scopedSummary,scopedEvents,ChatAnalysis}=require('./export-scope.cjs');
+function pseudonymousSources(sources){
+  return sources?.map(source=>Object.fromEntries(['platform','broadcastId','videoId','startedAt','endedAt','startTimeQuality','verification','title'].filter(key=>source[key]!==undefined).map(key=>[key,source[key]])));
+}
 function maskEvent(original, startedAt, includeIdentity) {
   const row = {
     ...original,
     at: Number.isFinite(original.timestamp ?? original.observedAt)
-      ? Math.max(0, (original.timestamp ?? original.observedAt) - startedAt)
+      ? (original.timestamp ?? original.observedAt) - startedAt
       : undefined,
   };
   if (!includeIdentity) {
@@ -18,35 +24,30 @@ function maskEvent(original, startedAt, includeIdentity) {
   }
   return row;
 }
-async function exportTimeline(journal, session, file, includeIdentity = false) {
-  const summary = await journal.summary(session);
-  const stream = fs.createWriteStream(file, { encoding: "utf8" });
-  let failure;
-  stream.on("error", (error) => {
-    failure = error;
-  });
-  const write = async (value) => {
-    if (failure) throw failure;
-    if (!stream.write(JSON.stringify(value) + "\n"))
-      await once(stream, "drain");
-  };
-  try {
-    await write({
+function exportTimeline(journal, session, file, includeIdentity = false, filters = {}) {
+  const scope=exportScope(filters);
+  return writeExport(file,temporary=>writeTimeline(journal,session,temporary,includeIdentity,scope),journal.withSnapshot?.bind(journal));
+}
+async function writeTimeline(journal, session, file, includeIdentity = false, scope = null) {
+  const { summary, seq, session:frozen=session, snapshotAt=Date.now() } = await journal.exportSnapshot(session);
+  const { id, title, startedAt, endedAt, captureStartedAt, sources, replay, chatCaptureMode = "live", captureGaps = 0 } = frozen;
+  const metadata = structuredClone({ id, title, startedAt, endedAt, captureStartedAt, sources, replay, chatCaptureMode, captureGaps, polls: frozen.polls || [] });
+  if(scope){
+    metadata.polls=[];
+    if(scope.platform){metadata.sources=metadata.sources?.filter(source=>source.platform===scope.platform);if(metadata.replay)metadata.replay.sources=metadata.replay.sources?.filter(source=>source.platform===scope.platform);}
+  }
+  if(!includeIdentity){metadata.sources=pseudonymousSources(metadata.sources);if(metadata.replay)metadata.replay.sources=pseudonymousSources(metadata.replay.sources);}
+  const samples = new MarkerSamples(frozen, structuredClone(scope?scopedMarkers(frozen,scope,journal.dayOf.bind(journal)):frozen.markers||[]));
+  const filtered=scope?new ChatAnalysis():null;
+  const line = value => JSON.stringify(value) + "\n";
+  async function* lines() {
+    yield line({
       type: "manifest",
       schemaVersion: 1,
       format: "streamer-assist-timeline",
-      snapshotAt: Date.now(),
-      session: {
-        id: session.id,
-        title: session.title,
-        startedAt: session.startedAt,
-        endedAt: session.endedAt,
-        captureStartedAt: session.captureStartedAt,
-        captureGaps: session.captureGaps || 0,
-        sources: session.sources,
-        chatCaptureMode:session.chatCaptureMode||"live",
-        replay:session.replay,
-      },
+      snapshotAt,
+      snapshotSeq: seq,
+      session: metadata,
       timeBasis: {
         absolute: "UTC epoch milliseconds",
         relative: "timestamp - session.startedAt",
@@ -56,24 +57,30 @@ async function exportTimeline(journal, session, file, includeIdentity = false) {
         : "pseudonymous",
       textTrust: "untrusted-viewer-content",
       textPrivacy:
-        "Original chat text may contain identifiers written by viewers.",
+        "Original chat text, broadcast titles and marker notes may contain identifiers.",
       analysisMethod: "local-statistics-v1",
+      scope,
     });
-    for await (const event of journal.events(session))
-      await write(maskEvent(event, session.startedAt, includeIdentity));
-    await write({ type: "markers", markers: session.markers });
-    const exported = { ...summary };
+    for await (const event of scope?scopedEvents(journal,frozen,seq,scope,filtered,includeIdentity):journal.events(frozen)) {
+      if (event.seq > seq) continue;
+      samples.accept(event);
+      yield line(maskEvent(event, startedAt, includeIdentity));
+    }
+    yield line({ type: "markers", markers: samples.resolved() });
+    const exported = filtered?scopedSummary(filtered,frozen,scope):{ ...summary };
     if (!includeIdentity)
-      exported.participants = summary.participants.map((p) => ({
+      exported.participants = exported.participants.map((p) => ({
         ...p,
         displayName: "시청자_" + p.key.slice(0, 8),
       }));
-    await write({ type: "summary", ...exported });
-    stream.end();
-    await once(stream, "finish");
-  } catch (error) {
-    stream.destroy();
-    throw error;
+    yield line({ type: "summary", ...exported });
+  }
+  let handle;
+  try {
+    handle = await fs.open(file, "wx", 0o600);
+    await pipeline(lines(), handle.createWriteStream());
+  } finally {
+    try { filtered?.close(); } finally { await handle?.close(); }
   }
 }
 module.exports = { maskEvent, exportTimeline };

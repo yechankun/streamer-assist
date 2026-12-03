@@ -66,6 +66,14 @@ test("transient verification failure preserves consent; invalid grant creates du
   invalid = true; await assert.rejects(auth.verifyYoutubeAuthorization(), /정리 후/);
   assert.equal(makeAuth().snapshot().accounts.youtube.removalPending, true);
 });
+
+test('daily authorization age is durable across short sessions and a successful due check is cached after restart',async t=>{
+  let now=Date.parse('2026-12-03T01:00:00Z'),requests=0;t.mock.method(Date,'now',()=>now);
+  const {auth,makeAuth}=fixture(t,async url=>{requests++;return{ok:true,json:async()=>url.includes('/token')?{access_token:'renewed',expires_in:3600}:{items:[{id:'channel',snippet:{title:'Updated'}}]}};});
+  auth.saveAccount('youtubeConsent',consent.acceptance(accepted()));auth.saveYoutube({accessToken:'old',refreshToken:'refresh',expiresAt:now+3600000,channelId:'channel',paused:true,authorizationCheckedAt:now,profileCheckedAt:now});
+  await makeAuth().verifyYoutubeAuthorization();now+=86400000-1;await makeAuth().verifyYoutubeAuthorization();assert.equal(requests,0);
+  now++;await makeAuth().verifyYoutubeAuthorization();assert.equal(requests,2);const restored=makeAuth();assert.equal(restored.vault.accounts.youtube.authorizationCheckedAt,now);assert.equal(restored.vault.accounts.youtube.profileCheckedAt,now);assert.equal(restored.vault.accounts.youtube.paused,true);await restored.verifyYoutubeAuthorization();assert.equal(requests,2);
+});
 test("retention compaction removes only the expired archive's YouTube originals", async t => {
   const { root, storage, disposers } = fixture(t), store = new CaptureStore(path.join(root, "timeline"), storage);
   disposers.push(() => store.shutdown());

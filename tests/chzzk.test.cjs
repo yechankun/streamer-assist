@@ -4,6 +4,19 @@ const { EventEmitter } = require("node:events");
 const { PublicChat, channelIdFrom } = require("../electron/chzzk.cjs");
 const { Engine } = require("../electron/engine.cjs");
 const channelId = "a".repeat(32);
+
+test("empty primary donation IDs retain a provider's secondary ID and deduplicate retransmission", () => {
+  const { parseDonation, parseAnonymousDonation } = require("../electron/chzzk.cjs");
+  const raw = { msgTypeCode: 10, msgSn: "", messageId: "secondary-id", msg: "!투표1", msgTime: 1200,
+    profile: { userIdHash: "viewer" }, extras: { payAmount: 1000 } };
+  assert.equal(parseDonation(raw).id, "secondary-id");
+  assert.equal(parseAnonymousDonation({ ...raw, extras: { ...raw.extras, isAnonymous: true } }).id, "secondary-id");
+  const engine = new Engine();
+  engine.audience.startDonation({ question: "Q", options: ["A", "B"], platforms: ["chzzk"], chatPrefix: "!투표", currency: "KRW", minimumMicros: 1000000000, plural: true }, 1000);
+  engine.ingest(parseDonation(raw), 1200);
+  engine.ingest(parseDonation({ ...raw, msgSn: "secondary-id" }), 1201);
+  assert.deepEqual(engine.audience.donationPoll.counts, [1, 0]);
+});
 function socketClass() {
   return class Socket extends EventEmitter {
     static instances = [];
@@ -31,6 +44,16 @@ function socketClass() {
     }
   };
 }
+
+test('a CHZZK channel handoff stops reporting connected after retiring the old socket and before the new approval',async()=>{
+  const Socket=socketClass(),statuses=[],gate=Promise.withResolvers();let channel='oldchat',waiting=false;
+  const chat=new PublicChat({channelId,Socket,onStatus:status=>statuses.push(status),onMessage:()=>{},fetcher:async url=>{if(url.includes('access-token')){if(channel==='newchat'){waiting=true;await gate.promise;}return{ok:true,json:async()=>({code:200,content:{accessToken:'fixture'}})};}return{ok:true,json:async()=>({code:200,content:{status:'OPEN',chatChannelId:channel}})};}});
+  try{
+    await chat.connect();const old=Socket.instances[0];old.emit('open');old.emit('message',Buffer.from(JSON.stringify({cmd:10100})));assert.equal(statuses.at(-1),'연결됨');
+    channel='newchat';const handoff=chat.check();await new Promise(resolve=>setImmediate(resolve));assert.equal(waiting,true);assert.equal(old.terminated,true);assert.notEqual(statuses.at(-1),'연결됨');
+    gate.resolve();await handoff;const next=Socket.instances[1];assert.notEqual(statuses.at(-1),'연결됨');next.emit('open');next.emit('message',Buffer.from(JSON.stringify({cmd:10100})));assert.equal(statuses.at(-1),'연결됨');
+  }finally{gate.resolve();chat.disconnect();}
+});
 function chatMessage(userId, text = "!투표1", time = Date.now()) {
   return {
     msgTypeCode: 1,
@@ -218,6 +241,24 @@ test("age-restricted chat stops without requesting account cookies or retrying t
     assert.equal(chat.timer, undefined);
   } finally {
     chat.disconnect();
+  }
+});
+
+test('a restricted public room resumes only after a confirmed end, new room or new broadcast',async t=>{
+  for(const change of ['end','room','broadcast']){
+    const Socket=socketClass(),statuses=[];let tokens=0,restricted=true;
+    let info={platform:'chzzk',channelId,live:true,broadcastId:'A',chatChannelId:'room-a'};
+    const chat=new PublicChat({channelId,Socket,onStatus:value=>statuses.push(value),onMessage:()=>{},readBroadcast:async()=>info,
+      fetcher:async(url,options)=>{assert.ok(url.includes('access-token'));assert.equal(options.headers.Cookie,undefined);assert.equal(options.headers.Authorization,undefined);tokens++;return{ok:true,json:async()=>restricted?{code:42601}:{code:200,content:{accessToken:'anonymous-read'}}};}});
+    t.after(()=>chat.disconnect());await chat.connect();assert.equal(tokens,1);assert.match(statuses.at(-1),/로그인이 필요한/);assert.equal(chat.timer,undefined);
+    await chat.observeBroadcast(info);await chat.observeBroadcast(info);await chat.observeBroadcast({...info,live:null});
+    await chat.observeBroadcast({...info,channelId:'b'.repeat(32),broadcastId:'other',chatChannelId:'other'});assert.equal(tokens,1);assert.equal(Socket.instances.length,0);
+    if(change==='end'){await chat.observeBroadcast({...info,live:false});assert.equal(statuses.at(-1),'방송 대기');assert.equal(tokens,1);}
+    if(change==='room')info={...info,chatChannelId:'room-b'};
+    if(change==='broadcast')info={...info,broadcastId:'B'};
+    restricted=false;await chat.observeBroadcast(info);assert.equal(tokens,2);assert.equal(Socket.instances.length,1);
+    const socket=Socket.instances[0];socket.open();socket.packet({cmd:10100,bdy:{sid:'fixture'}});assert.equal(statuses.at(-1),'연결됨');assert.equal(chat.restriction,null);
+    await chat.observeBroadcast(info);assert.equal(tokens,2);chat.disconnect();await chat.observeBroadcast({...info,live:false});assert.equal(Socket.instances.length,1);
   }
 });
 test("offline channel waits and a failed socket can reconnect without crashing", async () => {

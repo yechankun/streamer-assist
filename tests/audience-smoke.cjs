@@ -48,6 +48,36 @@ app.on("browser-window-created", (_event, window) => {
         off();
         return value;
       });
+    let restoreReelPackets;
+    const freezeReelClock = async () => {
+      const id=engine.audience.raffle.id, previousDraw=engine.audience.raffle.latestDraw?.id;
+      const send=window.webContents.send;
+      window.webContents.send=function(channel,...args){
+        if(channel==='assist:state'){
+          const draw=engine.audience.raffle?.latestDraw;
+          args[0]={...args[0],roundClocks:args[0].roundClocks?.flatMap(row=>row.id!==id?[row]:draw&&draw.id!==previousDraw?[{...row,time:draw.startedAt}]:[])};
+        }
+        return send.call(this,channel,...args);
+      };
+      restoreReelPackets=()=>{window.webContents.send=send;};
+      // Production round clocks now use monotonic time. Freeze both renderer
+      // clock inputs and the target round's snapshot sample, not the OS clock.
+      await js(()=>{
+        window.__raffleTestClock=Date.now;const at=Date.now();Date.now=()=>at;
+        window.__reelMonoBase=performance.now();window.__reelWallBase=at;window.__reelPerfOwn=Object.getOwnPropertyDescriptor(performance,'now');
+        Object.defineProperty(performance,'now',{configurable:true,value:()=>window.__reelMonoBase+Math.max(0,Date.now()-window.__reelWallBase)});
+      });
+    };
+    const seekReelClock = (draw,offset) => js((at,offset)=>{window.__reelWallBase=at;Date.now=()=>at+offset;},draw.startedAt,offset);
+    const releaseReelClock = async () => {
+      restoreReelPackets?.();restoreReelPackets=null;
+      await js(()=>{
+        Date.now=window.__raffleTestClock;delete window.__raffleTestClock;
+        if(window.__reelPerfOwn)Object.defineProperty(performance,'now',window.__reelPerfOwn);else delete performance.now;
+        delete window.__reelPerfOwn;delete window.__reelMonoBase;delete window.__reelWallBase;
+      });
+      await call('state');
+    };
     const click = async (selector) => {
       stage = "click " + selector;
       await waitFor(() => js(s => !!document.querySelector(s), selector), "control ready: " + selector);
@@ -106,16 +136,20 @@ app.on("browser-window-created", (_event, window) => {
         const track = document.querySelector('.raffle-reel-track');
         return {
           keys: [...track.querySelectorAll('.raffle-reel-row')].map(row => row.dataset.participantKey),
+          indices: [...track.querySelectorAll('.raffle-reel-row')].map(row => Number(row.dataset.index)),
+          total:Number(track.dataset.total),
           angles: [...track.querySelectorAll('.raffle-reel-row')].map(row => Number(row.dataset.angle)),
           start: Number(track.dataset.startAngle),
           end: Number(track.dataset.endAngle),
           visible: [...track.children].filter(row => row.style.display !== "none").length,
         };
       });
-      assert.deepEqual(measured.keys, roster.map(participant => participant.key).reverse(), "one row for each eligible identity, with no filler repeats");
-      assert.equal(new Set(measured.keys).size, count);
+      assert.equal(measured.total,count,"the virtual reel retains the complete logical candidate ring");
+      assert.deepEqual(measured.keys, measured.indices.map(index=>roster[count-1-index].key), "each mounted face uses its original frozen identity, with no filler repeats");
+      assert.equal(new Set(measured.keys).size, measured.keys.length);
+      assert.ok(measured.keys.length<=count);
       assert.equal(measured.keys[0], draw.winner.key, "rotation stops on the winner's face");
-      assert.deepEqual(measured.angles, Array.from({ length: count }, (_, index) => index * 360 / count), "one full circle has exactly N equal faces");
+      assert.deepEqual(measured.angles, measured.indices.map(index => index * 360 / count), "virtual faces retain their equal positions in the complete N-face ring");
       const traveledSlots = (measured.start - measured.end) / (360 / count);
       assert.ok(Math.abs(traveledSlots - (Math.min(count * 6, 36) + 0.5)) < 0.001, "slot travel is bounded so large rosters scroll smoothly");
       assert.equal(Math.abs(measured.end % 360), 0, "the winner faces forward at rest");
@@ -187,17 +221,16 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal((await state()).audience.raffle.eligibleCount, 4);
       assert.deepEqual(await js(() => [...document.querySelectorAll('.raffle-platform-toggles button')].map(el => el.getAttribute('aria-label'))), ['테스트 추첨 대상']);
       await capture("audience-raffle-live");
-      await js(() => { window.__raffleTestClock = Date.now; const at = Date.now(); Date.now = () => at; });
+      await freezeReelClock();
       // Capture the running reel before waiting for unrelated view transitions.
       await js(() => document.querySelector(".raffle-draw").click());
       const first = (await state()).audience.raffle.latestDraw;
       assert.ok(first);
       // Inspect the moving drum at a fixed renderer time. Screenshot capture must
       // not consume the real three-second draw and accidentally inspect its result.
-      await js(startedAt => {
-        Date.now = () => startedAt + 30;
-      }, first.startedAt);
+      await seekReelClock(first,30);
       const reelKeys = await checkReel(first, 4);
+      stage = "measure four-face reel direction";
       const direction = await js(async (startedAt) => {
         const track = document.querySelector('.raffle-reel-track'), row = track.querySelector('.raffle-reel-row');
         const start = Number(track.dataset.startAngle), end = Number(track.dataset.endAngle), original = Date.now;
@@ -223,7 +256,7 @@ app.on("browser-window-created", (_event, window) => {
       await tab("숫자 투표");
       await tab("시청자 추첨");
       assert.deepEqual(await js(() => [...document.querySelectorAll('.raffle-reel-row')].map(row => row.dataset.participantKey)), reelKeys, "switching tabs keeps the same frozen roster");
-      await js(() => { Date.now = window.__raffleTestClock; delete window.__raffleTestClock; });
+      await releaseReelClock();
       await waitFor(
         () => js(() => !!document.querySelector(".raffle-stage[data-draw-state=revealed]")),
         "winner revealed after changing tabs",
@@ -297,14 +330,14 @@ app.on("browser-window-created", (_event, window) => {
         "Emulation.setEmulatedMedia",
         { features: [{ name: "prefers-reduced-motion", value: "reduce" }] },
       );
-      await js(() => { window.__raffleTestClock = Date.now; const at = Date.now(); Date.now = () => at; document.querySelector(".raffle-draw").click(); });
+      await freezeReelClock();await js(()=>document.querySelector('.raffle-draw').click());
       const second = (await state()).audience.raffle.latestDraw;
-      await js(at => { Date.now = () => at + 200; }, second.startedAt);
+      await seekReelClock(second,200);
       assert.notEqual(second.winner.key, first.winner.key);
       assert.equal(second.endsAt-second.startedAt,3000,'broadcast reel retains its duration with Windows reduced motion');
       await waitFor(()=>js(()=>document.querySelector('.raffle-reel-track')?.dataset.animating==='true'),'slot reel animates with Windows reduced motion');
       await capture('audience-raffle-system-reduced');
-      await js(() => { Date.now = window.__raffleTestClock; delete window.__raffleTestClock; });
+      await releaseReelClock();
       await waitFor(() => js(() => document.querySelector('.raffle-winner-dialog')?.open), "system reduced motion still plays the reel before winner chat",5000);
       await waitFor(() => js(() => document.querySelector('.winner-celebration')?.dataset.running === 'true'), "winner celebration follows the enabled app setting with Windows reduced motion");
       await click(".raffle-winner-close");
@@ -343,11 +376,9 @@ app.on("browser-window-created", (_event, window) => {
         engine.audience.startRaffle({ ...timed.config, title: "이름 " + count + "개 추첨", platforms: ["demo"], entryMode: "any", subscribersOnly: false, timerSeconds: null });
         for (let i = 0; i < count; i++) engine.audience.ingest({ platform: "demo", userId: "exact-" + i, name: "시청자 " + (i + 1), text: "참여", timestamp: Date.now() });
         engine.audience.stopRaffle();
-        await js(() => { window.__raffleTestClock = Date.now; const at = Date.now(); Date.now = () => at; });
+        await freezeReelClock();
         const draw = await call("raffle-draw", { reducedMotion: false });
-        await js(startedAt => {
-          Date.now = () => startedAt + 60;
-        }, draw.startedAt);
+        await seekReelClock(draw,60);
         await checkReel(draw, count);
         if (count === 137) {
           assert.equal((await state()).audience.raffle.candidates.length, 100);
@@ -373,7 +404,7 @@ app.on("browser-window-created", (_event, window) => {
           assert.ok(geometry.faces.some(face => face.depth < -5 && face.tilt > 0.2 && face.opacity < 0.95), "large rosters retain visibly curved, receding names beside the winner");
           await capture("audience-raffle-reel-137-rest");
         }
-        await js(() => { Date.now = window.__raffleTestClock; delete window.__raffleTestClock; });
+        await releaseReelClock();
         await waitFor(() => js(() => !!document.querySelector('.raffle-stage[data-draw-state=revealed]')), "winner revealed for " + count + " names", 4000);
         assert.equal(await js(() => document.querySelector('.winner-identity .participant-display-name').textContent), draw.winner.name);
         assert.equal(await js(() => document.querySelectorAll('.raffle-reel-row').length), 0, "finished reel rows are released");
@@ -423,6 +454,11 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(await js(() => document.activeElement.getAttribute("aria-label")), "도네 선택지 2", "Enter advances to the next choice");
       for (const [index, name] of [[3, "리그 오브 레전드"], [4, "스타듀 밸리"]]) {
         await click('[aria-label="도네 선택지 추가"]');
+        // Hidden native windows can defer the application's animation-frame
+        // focus request beyond settleUI's zero-delay renderer callbacks.
+        const focusedAt=performance.now();
+        await waitFor(()=>js(index=>document.activeElement.getAttribute('aria-label')==='도네 선택지 '+index,index),'new donation choice receives focus',1500);
+        console.log('Donation add focus: '+JSON.stringify({index,nativeVisible:window.isVisible(),waitMs:Math.round(performance.now()-focusedAt)}));
         assert.equal(await js(() => document.activeElement.getAttribute("aria-label")), "도네 선택지 " + index);
         await input('[aria-label="도네 선택지 ' + index + '"]', name);
       }
@@ -664,7 +700,7 @@ app.on("browser-window-created", (_event, window) => {
       app.quit();
     } catch (error) {
       clearTimeout(deadline);
-      console.error(error);
+      console.error("FAIL " + stage, error);
       console.error(
         await js(() => ({
           visibility: document.visibilityState,

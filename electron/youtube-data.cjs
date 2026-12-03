@@ -3,6 +3,9 @@
 // other platforms' original messages and user-authored markers are preserved.
 const fs = require("node:fs");
 const path = require("node:path");
+const {stripYoutubeOpenings}=require('./chat-openings.cjs');
+const {retainRoundClocks}=require('./round-clocks.cjs');
+const {youtubePosition,POSITION_MAX_AGE}=require('./youtube-position.cjs');
 const YOUTUBE = "youtube";
 function targetsYoutube(value) {
   return value?.platform === YOUTUBE || value?.platforms?.includes(YOUTUBE) || value?.dataPlatforms?.includes(YOUTUBE) || !!value?.youtubeId ||
@@ -32,8 +35,14 @@ function stripSession(session, counts) {
   if (session.replay) next.replay = { ...session.replay, sources: (session.replay.sources || []).filter(source => !targetsYoutube(source)) };
   if (counts) next.telemetry = { ...counts.telemetry };
   else if (affected) next.telemetry = { chats: 0, donations: 0, participants: 0, viewerSamples: 0 };
-  if (session.recordingMode !== "manual" && (session.sources || []).some(source => source.platform === YOUTUBE && source.title === session.title))
-    next.title = next.sources.find(source => source.title)?.title || "방송 기록";
+  const youtubeTitle = session.titlePlatform === YOUTUBE || !session.titlePlatform && (session.sources || []).some(source =>
+    source.platform === YOUTUBE && (session.recordingMode === 'automatic' || source.title === session.title));
+  if (session.recordingMode !== "manual" && youtubeTitle) {
+    const retainedTitle = next.sources.find(source => source.title);
+    next.title = retainedTitle?.title || "방송 기록";
+    if (retainedTitle) next.titlePlatform = retainedTitle.platform;
+    else delete next.titlePlatform;
+  }
   if (next.captureError) delete next.captureError;
   if (affected) { delete next.analysisComputedAt; next.analysisDeferred = true; }
   return next;
@@ -52,7 +61,10 @@ function stripYoutubeRecords(saved, updated = []) {
       ...(raffle.dataPlatforms ? { dataPlatforms:raffle.dataPlatforms.filter(p => p !== YOUTUBE) } : {}),
       ...(mixed && raffle.settingsHistory ? { settingsHistory:[] } : {}),
       candidates: (raffle.candidates || []).filter(p => p.platform !== YOUTUBE),
+      excludedWinners: (Array.isArray(raffle.excludedWinners) ? raffle.excludedWinners : (raffle.draws || []).map(draw => draw.winner?.key))
+        .filter(key => typeof key === 'string' && !key.startsWith('youtube:')),
       draws: mixed ? [] : (raffle.draws || []).filter(draw => draw.winner?.platform !== YOUTUBE),
+      ...(Object.hasOwn(raffle,'pendingDrawId')?{pendingDrawId:mixed||raffle.latestDraw?.winner?.platform===YOUTUBE?null:raffle.pendingDrawId}:{}),
       latestDraw: mixed || raffle.latestDraw?.winner?.platform === YOUTUBE ? null : raffle.latestDraw };
     const otherData = [...(raffle.dataPlatforms || []), ...(raffle.candidates || []).map(p => p.platform),
       ...(raffle.draws || []).map(draw => draw.winner?.platform)].some(p => p && p !== YOUTUBE);
@@ -63,14 +75,16 @@ function stripYoutubeRecords(saved, updated = []) {
   if (targetsYoutube(audience.donationPoll)) audience.donationPoll = null;
   audience.donationSeen = (audience.donationSeen || []).filter(key => !key.startsWith("youtube:"));
   audience.donationVoters = (audience.donationVoters || []).filter(([key]) => !key.startsWith("youtube:"));
-  return { ...saved,
+  return retainRoundClocks({ ...saved,youtubeChatPosition:null,
+    ...(saved.liveChatOpenings?{liveChatOpenings:stripYoutubeOpenings(saved.liveChatOpenings,null,audience.raffle?.pendingDrawId??null)}:{}),
     current: stripSession(saved.current, counts.get(saved.current?.id)),
     sessions: (saved.sessions || []).map(session => stripSession(session, counts.get(session.id))),
     poll: targetsYoutube(saved.poll) ? null : saved.poll,
+    pollResults: (saved.pollResults || []).filter(poll => !targetsYoutube(poll)),
     seen: (saved.seen || []).filter(key => !/(^|:)youtube:/.test(key)),
     voters: (saved.voters || []).filter(([key]) => !key.startsWith("youtube:")), audience,
     monitorSuppression: (saved.monitorSuppression || []).filter(([key]) => !key.startsWith("youtube:")),
-  };
+  });
 }
 function expiredSession(session, before) {
   const since = session.youtubeRetentionStartedAt ?? session.captureStartedAt ?? session.startedAt;
@@ -88,15 +102,19 @@ function expireYoutubeRecords(saved, updated = [], before) {
     donationSeen: expired(audience.donationPoll) ? all.audience.donationSeen : audience.donationSeen || [],
     donationVoters: expired(audience.donationPoll) ? all.audience.donationVoters : audience.donationVoters || [],
   };
-  return { ...all, current: cleanSession(saved.current, all.current),
+  return retainRoundClocks({ ...all,youtubeChatPosition:youtubePosition(saved.youtubeChatPosition,before+POSITION_MAX_AGE), ...(saved.roundClocks?{roundClocks:saved.roundClocks}:{}), current: cleanSession(saved.current, all.current),
+    ...(saved.liveChatOpenings?{liveChatOpenings:expired(audience.raffle)?all.liveChatOpenings:stripYoutubeOpenings(saved.liveChatOpenings,before,nextAudience.raffle?.pendingDrawId??null)}:{}),
     sessions: (saved.sessions || []).map((session, index) => cleanSession(session, all.sessions[index])),
     poll: expired(saved.poll) ? all.poll : saved.poll,
+    pollResults: (saved.pollResults || []).filter(poll => !expired(poll) || !targetsYoutube(poll)),
     voters: !saved.poll || expired(saved.poll) ? all.voters : saved.voters || [],
     seen: (saved.current || saved.sessions?.[0]) && !expiredSession(saved.current || saved.sessions[0], before) ? saved.seen || [] : all.seen,
     monitorSuppression: saved.monitorSuppression || [],
-    audience: nextAudience };
+    audience: nextAudience });
 }
 function cleanRecordRecovery(records, updated, before) {
+  records.clearObservationRecovery?.();
+  records.clearStagedRecovery?.();
   for (const name of fs.readdirSync(records.directory).filter(name =>
     /^(records(?:-legacy-.+)?\.enc(?:\.corrupt-\d+)?(?:\.tmp)?|sessions\.json(?:\.corrupt-\d+)?)$/.test(name)
     && name !== "records.enc")) {
@@ -122,4 +140,4 @@ function cleanRecordRecovery(records, updated, before) {
     }
   }
 }
-module.exports = { stripYoutubeRecords, cleanRecordRecovery, expiredSession, expireYoutubeRecords };
+module.exports = { stripYoutubeRecords, cleanRecordRecovery, expiredSession, expireYoutubeRecords, targetsYoutube };

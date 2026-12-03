@@ -1,0 +1,105 @@
+{
+  "commit": "55cf4e3",
+  "description": "Original release engine handles the final closed 3/8 response, then ends the recording.",
+  "state": {
+    "identitySalt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "seen": [
+      "chzzk:old-chat"
+    ],
+    "current": null,
+    "sessions": [
+      {
+        "id": "77777777-7777-4777-8777-777777777777",
+        "title": "Completed 0.4.12 mixed",
+        "startedAt": 200000,
+        "captureStartedAt": 200000,
+        "recordingMode": "manual",
+        "chatCaptureMode": "live",
+        "replayAutoAnalyze": false,
+        "schemaVersion": 2,
+        "sources": [],
+        "telemetry": {
+          "chats": 0,
+          "donations": 0,
+          "participants": 0,
+          "viewerSamples": 0
+        },
+        "markers": [],
+        "polls": [
+          {
+            "id": "99999999-9999-4999-8999-999999999999",
+            "question": "Stored 0.4.12 mixed",
+            "options": [
+              "사과",
+              "배"
+            ],
+            "counts": [
+              1,
+              0
+            ],
+            "youtubeCounts": [
+              3,
+              8
+            ],
+            "active": false,
+            "mode": "native",
+            "platforms": [
+              "youtube",
+              "chzzk"
+            ],
+            "chatPrefix": "!",
+            "votePolicy": "latest",
+            "openedAt": 200100,
+            "endsAt": null,
+            "youtubeId": "legacy-final-7",
+            "youtubeTallyFinal": true,
+            "closedAt": 200300
+          }
+        ],
+        "endedAt": 200400
+      }
+    ],
+    "poll": {
+      "id": "99999999-9999-4999-8999-999999999999",
+      "question": "Stored 0.4.12 mixed",
+      "options": [
+        "사과",
+        "배"
+      ],
+      "counts": [
+        1,
+        0
+      ],
+      "youtubeCounts": [
+        3,
+        8
+      ],
+      "active": false,
+      "mode": "native",
+      "platforms": [
+        "youtube",
+        "chzzk"
+      ],
+      "chatPrefix": "!",
+      "votePolicy": "latest",
+      "openedAt": 200100,
+      "endsAt": null,
+      "youtubeId": "legacy-final-7",
+      "youtubeTallyFinal": true,
+      "closedAt": 200300
+    },
+    "voters": [
+      [
+        "chzzk:one",
+        0
+      ]
+    ],
+    "audience": {
+      "raffle": null,
+      "donationPoll": null,
+      "donationSeen": [],
+      "donationVoters": [],
+      "donationVoterRules": 2
+    }
+  }
+}

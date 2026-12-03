@@ -1,0 +1,125 @@
+// Two real renderers, encrypted originals and confirmed date deletion. Providers
+// are fixtures, so neither login nor an external broadcast is used.
+const {app,BrowserWindow,dialog}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {waitFor}=require('./layout-check.cjs');
+const profile=process.env.STREAMER_ASSIST_TEST_PROFILE;assert.ok(profile);fs.mkdirSync(profile,{recursive:true});app.setPath('userData',profile);
+fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRecord:false,trayEnabled:false}));process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F16';
+require('../electron/oauth.cjs').AuthManager.prototype.monitoringChannels=()=>[];
+let engine,manager,confirmation=1,phase='startup';
+const platforms=require('../electron/platforms.cjs');platforms.Platforms=class extends platforms.Platforms{constructor(...args){super(...args);engine=this.engine;}};
+const providers=require('../electron/replay-providers.cjs');providers.ReplayProviders=class extends providers.ReplayProviders{async *collect(source){yield{messages:[{platform:'chzzk',id:'import-'+source.videoId,userId:'imported',name:'Imported',text:'new calendar date',timestamp:source.startedAt+(source.videoId==='699'?1000:172801000)}],cursor:1,verification:'fixture'};}};
+const replays=require('../electron/replay-manager.cjs');replays.ReplayManager=class extends replays.ReplayManager{constructor(...args){super(...args);manager=this;}};
+dialog.showMessageBox=async(_win,options)=>{assert.equal(options.title,'선택 날짜 기록 삭제');return{response:confirmation};};
+const timeout=setTimeout(()=>{console.error('History sync timeout: '+phase);app.exit(1);},35000);
+const js=(win,fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')');
+const call=async(win,action,payload={})=>{const result=await js(win,(action,payload)=>window.assist.call(action,payload),action,payload);assert.ok(result.ok,result.error);return result.data;};
+const workspace=async(win,action,payload={})=>{const result=await js(win,(action,payload)=>window.assist.workspace(action,payload),action,payload);assert.ok(result.ok,result.error);return result.data;};
+const click=async(win,selector,text)=>{await waitFor(()=>js(win,(selector,text)=>[...document.querySelectorAll(selector)].some(node=>node.textContent.trim()===text&&!node.disabled),selector,text),'button '+text);await js(win,(selector,text)=>[...document.querySelectorAll(selector)].find(node=>node.textContent.trim()===text).click(),selector,text);};
+const select=async(win,label,value)=>{await waitFor(()=>js(win,(label,value)=>{const node=document.querySelector('[aria-label="'+label+'"]');return !!node&&[...node.options].some(option=>option.value===value);},label,value),label+' option');await js(win,(label,value)=>{const node=document.querySelector('[aria-label="'+label+'"]');node.value=value;node.dispatchEvent(new Event('change',{bubbles:true}));},label,value);};
+const input=async(win,label,value)=>js(win,(label,value)=>{const node=document.querySelector('[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}));},label,value);
+const calendar=async(win,session)=>{await click(win,'.telemetry-tabs [role=tab]','채팅·후원');await select(win,'채팅 기록 방송 범위',session.id);await click(win,'.history-modes button','날짜·용량 관리');await waitFor(()=>js(win,()=>document.querySelectorAll('.history-date').length>0),'calendar dates');};
+const remove=async(win,session,dates)=>{const preview=await call(win,'timeline-calendar',{sessionId:session.id,dates});return call(win,'timeline-delete-dates',{sessionId:session.id,dates,token:preview.token});};
+app.once('browser-window-created',(_,win)=>{win.setOpacity(0);win.webContents.setBackgroundThrottling(false);win.webContents.once('did-finish-load',async()=>{
+  try{
+    await waitFor(()=>js(win,()=>!!document.querySelector('[data-workspace-ready="true"]')),'main renderer');
+    const start=Date.parse('2026-11-20T00:00:00Z'),day=86400000;
+    const add=(session,offset,platform,id,text)=>engine.ingest({platform,userId:platform+'-viewer',name:platform+' Viewer',id,text,timestamp:session.startedAt+offset},session.startedAt+offset);
+    const first=engine.start('Search and selection',0,start);add(first,1000,'chzzk','search-remove','searchtoken removable');add(first,day+1000,'chzzk','search-keep','searchtoken retained');await call(win,'stop',{sessionId:first.id});
+    const second=engine.start('Viewer graph and filtered statistics',0,start);
+    for(const [offset,count]of [[1000,99],[day+1000,7]])engine.sampleViewers([{platform:'chzzk',live:true,viewers:count}],start+offset);
+    add(second,1000,'chzzk','graph-remove','graph removable');add(second,day+1000,'chzzk','graph-keep','graph retained');
+    for(let i=0;i<4;i++)add(second,day+2000+i,'twitch','twitch-'+i,'unrelated platform');await call(win,'stop',{sessionId:second.id});
+    let filteredReads=0;const analyze=engine.journal.analyze.bind(engine.journal);engine.journal.analyze=async(session,filters)=>{const result=await analyze(session,filters);if(session.id===second.id&&filters.platform==='chzzk')filteredReads++;return result;};
+    const dates=(await call(win,'timeline-calendar',{sessionId:first.id})).days.map(row=>row.date).sort();assert.equal(dates.length,2);
+    await workspace(win,'open',{id:'timeline'});const known=new Set(BrowserWindow.getAllWindows().map(win=>win.id));await workspace(win,'new-window',{id:'timeline'});
+    await waitFor(()=>BrowserWindow.getAllWindows().some(win=>!known.has(win.id)),'second window');const other=BrowserWindow.getAllWindows().find(win=>!known.has(win.id));other.setOpacity(0);other.webContents.setBackgroundThrottling(false);
+    await waitFor(()=>js(other,()=>!!document.querySelector('[data-workspace-ready="true"]')),'second renderer');
+    await click(win,'.telemetry-tabs [role=tab]','채팅·후원');await select(win,'채팅 기록 방송 범위',first.id);await input(win,'전체 기록 검색','searchtoken');
+    await waitFor(()=>js(win,()=>document.querySelectorAll('.history-chat-row').length===2),'searched originals');
+    await calendar(other,first);await click(other,'.history-range button','전체 선택');await waitFor(()=>js(other,()=>document.querySelector('.history-selection strong')?.textContent==='2개 날짜 선택'&&!document.querySelector('.history-delete').disabled),'both selected');
+    phase='cross-window search deletion';await remove(win,first,[dates[0]]);
+    await waitFor(()=>js(win,()=>document.querySelectorAll('.history-chat-row').length===1&&document.querySelector('.history-chat-row .chat-body')?.textContent==='searchtoken retained'),'search no longer shows deleted text');
+    assert.equal(await js(win,()=>document.querySelector('[aria-label="전체 기록 검색"]').value),'searchtoken');
+    console.log('PASS: confirmed date deletion refreshes another active search without changing its search term or showing a deleted original.');
+    await waitFor(()=>js(other,()=>document.querySelectorAll('.history-date').length===1),'inactive-record calendar refresh');
+    phase='prune a deleted selection';assert.equal(await js(other,()=>document.querySelector('.history-selection strong')?.textContent),'1개 날짜 선택');
+    await waitFor(()=>js(other,()=>!document.querySelector('.history-delete').disabled),'remaining selection usable');
+    console.log('PASS: a calendar without any active recording removes an externally deleted day from both its dates and selection and keeps the remaining deletion usable.');
+    phase='empty range does not mean all dates';await input(other,'선택 시작 날짜','2040-01-01');await input(other,'선택 종료 날짜','2040-01-02');await click(other,'.history-range button','범위 선택');
+    const emptyLabel=await js(other,()=>document.querySelector('.history-selection strong')?.textContent);await click(other,'.history-modes button','채팅 기록');
+    await waitFor(()=>js(other,()=>document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'),'empty date query settled');
+    assert.equal(await js(other,()=>document.querySelectorAll('.history-chat-row').length),0);
+    assert.equal(emptyLabel,'0개 날짜 선택');
+    console.log('PASS: a date range containing no originals stays empty instead of widening to all dates.');
+    phase='graph deletion';await click(win,'.telemetry-tabs [role=tab]','타임라인');await select(win,'방송 기록 선택',second.id);
+    await waitFor(()=>js(win,()=>document.querySelectorAll('.viewer-kpis strong')[2]?.textContent==='99명'),'original peak');await remove(other,second,[dates[0]]);
+    await waitFor(()=>js(win,()=>document.querySelectorAll('.viewer-kpis strong')[2]?.textContent==='7명'),'deleted peak removed');
+    assert.equal(await js(win,()=>document.querySelector('.viewer-line')?.getAttribute('d').match(/M/g)?.length),1);
+    console.log('PASS: deleting a date in the other window removes its peak from the already open graph without manual refresh.');
+    phase='filtered statistics survive deletion confirmation';await click(win,'.telemetry-tabs [role=tab]','채팅 통계');await select(win,'기록 플랫폼','chzzk');
+    const chats=()=>js(win,()=>document.querySelector('.participant-panel .count')?.textContent);
+    await waitFor(async()=>await chats()==='1','filtered statistics');confirmation=0;const canceled=await remove(other,first,[dates[1]]);assert.equal(canceled.canceled,true);
+    assert.equal(await chats(),'1');const beforeDeleteReads=filteredReads;confirmation=1;await remove(other,first,[dates[1]]);
+    await waitFor(()=>filteredReads>beforeDeleteReads,'actual platform-filtered refresh completed');
+    await waitFor(()=>js(win,()=>document.querySelector('[aria-label="기록 플랫폼"]').value==='chzzk'&&document.querySelector('.participant-panel .count')?.textContent==='1'&&document.querySelector('.participant-row b')?.textContent==='1개'),'filtered result after other deletion');
+    console.log('PASS: canceling or approving another recording deletion preserves the selected platform and its statistics, rather than showing the all-platform total.');
+    phase='new archive date';const imported=engine.start('replay calendar',0,start,{chatCaptureMode:'replay'});await call(win,'stop',{sessionId:imported.id});
+    const source=videoId=>({platform:'chzzk',videoId,url:'https://chzzk.naver.com/video/'+videoId,startedAt:start});await call(win,'replay-start',{sessionId:imported.id,sources:[source('699')]});
+    await waitFor(()=>['completed','failed'].includes(manager.jobs.get(imported.id)?.status),'initial replay import',10000);assert.equal(manager.jobs.get(imported.id)?.status,'completed',manager.jobs.get(imported.id)?.error);
+    await calendar(other,imported);await waitFor(()=>js(other,()=>document.querySelectorAll('.history-date').length===1),'one retained day');
+    const bytesBefore=await js(other,()=>document.querySelector('.history-selection span').textContent);
+    await call(win,'replay-start',{sessionId:imported.id,sources:[source('700')]});
+    await waitFor(()=>manager.jobs.get(imported.id)?.sources[0]?.videoId==='700'&&['completed','failed'].includes(manager.jobs.get(imported.id)?.status),'replay import',10000);assert.equal(manager.jobs.get(imported.id)?.status,'completed',manager.jobs.get(imported.id)?.error);
+    try{await waitFor(()=>js(other,()=>document.querySelectorAll('.history-date').length===2),'new date appears while recording is stopped');}
+    catch(error){console.log('DIAGNOSTIC: '+JSON.stringify({ui:await js(other,()=>({scope:document.querySelector('[aria-label="채팅 기록 방송 범위"]')?.value,dates:[...document.querySelectorAll('.history-date')].map(node=>node.dataset.date),error:document.querySelector('.telemetry-error')?.textContent})),catalog:await call(win,'timeline-calendar',{sessionId:imported.id}),revision:engine.journal.contentRevision,job:manager.jobs.get(imported.id)}));throw error;}
+    assert.notEqual(await js(other,()=>document.querySelector('.history-selection span').textContent),bytesBefore);
+    assert.equal(engine.current,null);console.log('PASS: actual replay completion adds a new date and capacity to an already open calendar even with recording stopped.');
+    phase='reset shift-selection anchor';await js(other,()=>document.querySelectorAll('.history-date')[0].click());await click(other,'.history-selection button','선택 해제');
+    await js(other,()=>document.querySelectorAll('.history-date')[1].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true})));
+    assert.equal(await js(other,()=>document.querySelector('.history-selection strong')?.textContent),'1개 날짜 선택');
+    console.log('PASS: clearing a calendar selection also clears its old Shift anchor, so a later Shift click selects only the new date.');
+    phase='last selected day deleted elsewhere';const selectedDate=await js(other,()=>document.querySelector('.history-date[aria-checked="true"]').dataset.date);await remove(win,imported,[selectedDate]);
+    await waitFor(()=>js(other,()=>document.querySelector('.history-selection strong')?.textContent==='0개 날짜 선택'),'last external selection removed');
+    await click(other,'.history-modes button','채팅 기록');await waitFor(()=>js(other,()=>document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'),'deleted selection query settled');
+    assert.equal(await js(other,()=>document.querySelectorAll('.history-chat-row').length),0);assert.equal((await call(win,'timeline-history',{sessionId:imported.id})).events.length,1);
+    await click(other,'.history-modes button','날짜·용량 관리');await click(other,'.history-selection button','선택 해제');await click(other,'.history-modes button','채팅 기록');
+    await waitFor(()=>js(other,()=>document.querySelectorAll('.history-chat-row').length===1),'explicitly cleared date filter');
+    console.log('PASS: losing the last selected day externally does not reveal a different retained day; clearing the filter remains an explicit action.');
+    phase='statistics keyword drilldown';const stats=engine.start('keyword drilldown',0,start);
+    for(const [id,text,extra={}]of [
+      ['token-a','keep alpha'],['token-b','drop alpha'],['token-c','keep alphabet'],['token-d','keep ALPHA'],['token-e','keep ａｌｐｈａ'],['token-f','keep zed',{name:'alpha'}],
+      ['token-g','keep alpha',{kind:'donation',amountMicros:1000000,currency:'KRW'}],['token-h','keep alpha',{platform:'twitch'}],['token-i','keep alpha',{offset:600000}],
+    ]){const timestamp=start+(extra.offset||1000);engine.ingest({platform:'chzzk',userId:id,name:'Viewer',id,text,timestamp,...extra},timestamp);}
+    await call(win,'stop',{sessionId:stats.id});await click(win,'.telemetry-tabs [role=tab]','채팅 통계');await select(win,'방송 기록 선택',stats.id);await select(win,'기록 플랫폼','chzzk');
+    await input(win,'채팅 검색','keep');await input(win,'분석 시작 분','0');await input(win,'분석 종료 분','1');
+    await waitFor(()=>js(win,()=>[...document.querySelectorAll('.keyword-cloud button')].some(node=>node.title==='alpha · 3회')),'scoped alpha occurrence count');
+    await js(win,()=>[...document.querySelectorAll('.keyword-cloud button')].find(node=>node.title==='alpha · 3회').click());
+    await waitFor(()=>js(win,()=>document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'),'keyword history loaded');
+    const observed=await js(win,()=>({query:document.querySelector('[aria-label="전체 기록 검색"]').value,texts:[...document.querySelectorAll('.history-chat-row .chat-body')].map(node=>node.textContent),kind:document.querySelector('[aria-label="전체 기록 유형"]').value}));
+    console.log('Keyword drilldown observed: '+JSON.stringify(observed));assert.equal(observed.query,'keep');assert.deepEqual(observed.texts.sort(),['keep alpha','keep ALPHA','keep ａｌｐｈａ'].sort());assert.equal(observed.kind,'chat');
+    console.log('PASS: a keyword drilldown preserves the original search, platform and time scope and includes only chat tokens that contributed to its count.');
+    phase='stale keyword while scope changes';await click(win,'.telemetry-tabs [role=tab]','채팅 통계');
+    const held=Promise.withResolvers();let holding=false;engine.journal.analyze=async(session,filters)=>{if(session.id===stats.id&&filters.text==='drop'){holding=true;await held.promise;}return analyze(session,filters);};
+    await input(win,'채팅 검색','drop');await waitFor(()=>holding,'new analysis pending');
+    assert.equal(await js(win,()=>[...document.querySelectorAll('.keyword-cloud button')].every(node=>node.disabled)),true);
+    await js(win,()=>document.querySelector('.keyword-cloud button')?.click());assert.equal(await js(win,()=>!!document.querySelector('.chat-insights')),true);
+    held.resolve();await waitFor(()=>js(win,()=>[...document.querySelectorAll('.keyword-cloud button')].some(node=>node.title==='alpha · 1회'&&!node.disabled)),'new scoped keywords');
+    await js(win,()=>[...document.querySelectorAll('.keyword-cloud button')].find(node=>node.title==='alpha · 1회').click());
+    await waitFor(()=>js(win,()=>document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'),'new keyword query');
+    assert.equal(await js(win,()=>document.querySelector('[aria-label="전체 기록 검색"]').value),'drop');assert.deepEqual(await js(win,()=>[...document.querySelectorAll('.history-chat-row .chat-body')].map(node=>node.textContent)),['drop alpha']);
+    console.log('PASS: a pending scope change disables the old keyword actions until results for the new scope arrive.');
+    phase='history filters survive a statistics visit';const filtersBefore=await js(win,()=>['전체 기록 검색','전체 기록 플랫폼','전체 기록 유형','기록 시작 분','기록 종료 분'].map(label=>document.querySelector('[aria-label="'+label+'"]')?.value));
+    await click(win,'.telemetry-tabs [role=tab]','채팅 통계');await click(win,'.telemetry-tabs [role=tab]','채팅·후원');
+    await waitFor(()=>js(win,()=>document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'),'restored history filters');
+    assert.deepEqual(await js(win,()=>['전체 기록 검색','전체 기록 플랫폼','전체 기록 유형','기록 시작 분','기록 종료 분'].map(label=>document.querySelector('[aria-label="'+label+'"]')?.value)),filtersBefore);
+    assert.deepEqual(await js(win,()=>[...document.querySelectorAll('.history-chat-row .chat-body')].map(node=>node.textContent)),['drop alpha']);assert.ok(await js(win,()=>!!document.querySelector('[aria-label="표현 필터 해제"]')));
+    console.log('PASS: search, platform, type, elapsed range and expression filter survive a statistics visit for the same recording.');
+    phase='statistics error is local to its query';await click(win,'.telemetry-tabs [role=tab]','채팅 통계');await input(win,'분석 시작 분','2');
+    await waitFor(()=>js(win,()=>!!document.querySelector('.telemetry-error')),'invalid analysis range error');await click(win,'.telemetry-tabs [role=tab]','채팅·후원');
+    await waitFor(()=>js(win,()=>document.querySelector('.history-records')?.getAttribute('aria-busy')==='false'),'valid history after statistics error');assert.equal(await js(win,()=>document.querySelector('.telemetry-error')?.textContent||''),'');
+    await click(win,'.telemetry-tabs [role=tab]','다시보기 수집');await waitFor(()=>js(win,()=>!!document.querySelector('.replay-workspace')),'replay after statistics error');assert.equal(await js(win,()=>document.querySelector('.telemetry-error')?.textContent||''),'');
+    console.log('PASS: an invalid statistics range remains local to that statistics query and is absent from valid history and replay screens.');
+    other.destroy();clearTimeout(timeout);app.quit();
+  }catch(error){console.error(phase+': '+error.stack);clearTimeout(timeout);app.exit(1);}
+});});
+require('../electron/main.cjs');

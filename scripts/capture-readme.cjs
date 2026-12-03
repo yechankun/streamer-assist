@@ -174,7 +174,7 @@ app.on("browser-window-created", (_event, window) =>
       await capture("chat-history");
       await js(()=>[...document.querySelectorAll(".history-modes button")].find(button=>button.textContent==="날짜·용량 관리").click());
       await waitFor(()=>js(()=>document.querySelectorAll(".history-date").length>4),"calendar ready");
-      await js(()=>{const days=[...document.querySelectorAll(".history-date:not(:disabled)")];days[0].click();days[1].click();days[3].click();});
+      await js(()=>{const days=[...document.querySelectorAll(".history-date:not(:disabled)")].filter(day=>!day.textContent.includes("기록 중 보호"));days[0].click();days[1].click();days[3].click();});
       await waitFor(()=>js(()=>document.querySelector(".history-selection strong").textContent==="3개 날짜 선택"),"selected dates");
       await waitFor(()=>js(()=>!document.querySelector(".history-delete").disabled),"selected disk size ready");
       await capture("chat-storage");

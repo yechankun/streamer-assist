@@ -33,6 +33,11 @@ const deadline = setTimeout(() => {
   app.exit(1);
 }, 20000);
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+const resultsFile = path.join(profile, "ai", "results.enc");
+app.whenReady().then(() => {
+  fs.mkdirSync(path.dirname(resultsFile), {recursive:true});
+  fs.writeFileSync(resultsFile, safeStorage.encryptString(JSON.stringify([{id:"past-analysis",text:"private fixture"}])));
+});
 app.on("browser-window-created", (_event, window) => {
   window.webContents.once("did-finish-load", async () => {
     const js = (fn, ...args) =>
@@ -139,6 +144,8 @@ app.on("browser-window-created", (_event, window) => {
         async () => (await state()).sessions.length === 0,
         "confirmed history deletion",
       );
+      assert.equal(fs.existsSync(resultsFile), false, "clears persisted AI results before opening the AI screen");
+      assert.equal((await js(() => window.assist.call("ai-job-status", {id:"past-analysis"}))).ok, false);
       assert.equal(
         new RecordStore(profile, safeStorage).load().sessions.length,
         0,

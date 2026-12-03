@@ -159,6 +159,14 @@ app.on("browser-window-created", (_event, window) => {
         main.webContents.send("assist:ai-state", await call(main, "ai-state"));
       };
       await publishJob({ ...job, id: "active-analysis", status: "running", text: "진행 중인 분석" });
+      await waitFor(() => js(main, id => {
+        const picker = document.querySelector('[aria-label="저장된 AI 분석"]');
+        return picker?.value === id && [...picker.options].some(option => option.value === "active-analysis") && document.querySelector(".ai-job-status")?.textContent === "분석 완료";
+      }, job.id), "a new background analysis retains the saved result being read");
+      await js(main, () => {
+        const picker = document.querySelector('[aria-label="저장된 AI 분석"]');
+        picker.value = "active-analysis"; picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
       await waitFor(() => js(main, () => document.querySelector(".ai-job-status")?.textContent === "분석 중"), "active analysis selected");
       await js(main, id => {
         const picker = document.querySelector('[aria-label="저장된 AI 분석"]');
@@ -179,8 +187,10 @@ app.on("browser-window-created", (_event, window) => {
       child.close(); await call(main,"demo"); await call(main,"stop");
       await call(main,'draw-animations-set',{enabled:false});
       engine.start("재시작 후 타이머 검증");
-      const restorePoll = engine.createPoll("저장한 숫자 투표", ["A", "B"], "demo", ["demo"], "!투표", 1);
-      const restoreDonation = engine.audience.startDonation({ question: "저장한 도네 투표", options: ["A", "B"], platforms: ["demo"], chatPrefix: "!투표", currency: "KRW", minimumMicros: 1000000000, plural: false, timerSeconds: 1 });
+      // Demo rounds intentionally stop immediately on restart. Use isolated
+      // chat-mode rounds to exercise persisted live deadlines instead.
+      const restorePoll = engine.createPoll("저장한 숫자 투표", ["A", "B"], "chat", ["chzzk"], "!투표", 1);
+      const restoreDonation = engine.audience.startDonation({ question: "저장한 도네 투표", options: ["A", "B"], platforms: ["chzzk"], chatPrefix: "!투표", currency: "KRW", minimumMicros: 1000000000, plural: false, timerSeconds: 1 });
       fs.writeFileSync(path.join(app.getPath("userData"), "poll-timers.json"), JSON.stringify({ pollId: restorePoll.id, pollEnd: restorePoll.endsAt, donationEnd: restoreDonation.endsAt }));
       await call(main, "state");
       console.log("PASS: stable slider at 95–150%, bounded layouts and keyboard reachability across tools/AI at 900x650 and 1280x800, enlarged AI pagination and multi-window synchronization");

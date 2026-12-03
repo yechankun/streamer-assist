@@ -57,6 +57,17 @@ test("Twitch device login rejects untrusted browser URLs before opening them", a
   await assert.rejects(deviceLogin({ clientId: "public-client", openBrowser: async () => { opened = true; }, progress: () => {}, signal: new AbortController().signal, fetcher: async () => reply({ ...device, verification_uri: "https://example.com/activate" }) }), /로그인 정보/);
   assert.equal(opened, false);
 });
+
+test('confirmed invalid grants notify the app after durable account removal, including profile/API validation',async t=>{
+  const manager=fixture(t,async()=>reply({error:'invalid_grant'},400)),invalidated=[];manager.saveAccount('twitch',account());manager.profileImages.set('twitch',{avatar:'old'});
+  manager.onTwitchInvalidated=id=>{const restored=new CredentialVault(manager.vault.file,storage);restored.load();assert.equal(restored.accounts.twitch,undefined);invalidated.push(id);};
+  await assert.rejects(manager.getAccess('twitch'),error=>error.code==='authorization_invalid');assert.deepEqual(invalidated,['123']);assert.equal(manager.profileImages.has('twitch'),false);manager.revokeTwitch('123');manager.revokeTwitch(undefined);assert.deepEqual(invalidated,['123'],'repeated revocation must not notify for an absent account');
+});
+
+test('an old revocation cannot remove another account and a failed credential save cannot retire its producer',t=>{
+  const manager=fixture(t,async()=>reply(validation)),invalidated=[];manager.saveAccount('twitch',account());manager.onTwitchInvalidated=id=>invalidated.push(id);manager.revokeTwitch('different');assert.equal(manager.vault.accounts.twitch.userId,'123');assert.deepEqual(invalidated,[]);
+  const save=manager.vault.save;manager.vault.save=()=>{throw Error('fixture credential save failure');};assert.throws(()=>manager.revokeTwitch('123'),/credential save/);manager.vault.save=save;assert.equal(manager.vault.accounts.twitch.userId,'123');assert.deepEqual(invalidated,[]);manager.revokeTwitch('123');assert.deepEqual(invalidated,['123']);
+});
 test("canceling a pending Twitch login stops polling and cannot save an account", async (t) => {
   let reached;
   const sleeping = new Promise((r) => { reached = r; });

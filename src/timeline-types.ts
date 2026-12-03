@@ -1,4 +1,5 @@
 import type { ParticipationPlatform } from "./platforms";
+export type TimelineView = "overview" | "records" | "analysis" | "ai" | "replay";
 export type TimelineMarker = {
   id: string;
   at: number;
@@ -9,7 +10,7 @@ export type TimelineMarker = {
     messages: number;
     unique: number;
     ratio: number;
-    samples: string[];
+    samples?: string[];
   };
 };
 export type TimelineSession = {
@@ -56,11 +57,18 @@ export type TimelineEvent = {
   roles: string[];
   currency?: string;
   amountMicros?: number;
+  providerType?: string;
   historical?: boolean;
+  replayBitsEstimate?: number;
+  replayDonationText?: string;
 };
 export type HistoryCursor = { timestamp: number; sessionId: string; seq: number };
-export type HistoryRecordsResult = { events: TimelineEvent[]; hasMore: boolean; nextCursor: HistoryCursor | null };
+export type HistoryEvent = TimelineEvent & { sessionId: string };
+export type HistoryWatermark = { sessionId: string; seq: number };
+export type HistoryUnavailableSession = { id: string; title: string };
+export type HistoryRecordsResult = { events: HistoryEvent[]; hasMore: boolean; nextCursor: HistoryCursor | null; watermark?: HistoryWatermark; unavailableSessions?: HistoryUnavailableSession[] };
 export type ViewerPoint = {
+  seq?: number;
   timestamp: number;
   at: number;
   sources: {
@@ -72,6 +80,7 @@ export type ViewerPoint = {
 };
 export type TimelineAnalysis = {
   method: string;
+  analysisDeferred?: boolean;
   chats: number;
   donations: number;
   uniqueParticipants: number;
@@ -100,5 +109,5 @@ export type TimelineAnalysis = {
   limited: boolean;
 };
 
-export type HistoryDay = { date: string; chats: number; donations: number; bytes: number; sessions: string[]; protected: boolean };
-export type HistoryCalendar = { days: HistoryDay[]; totalBytes: number; selectedBytes: number; sharedBytes: number; timeZone: string; token: string; selectedDates: string[] };
+export type HistoryDay = { date: string; chats: number; donations: number; bytes: number; files?: { id: string; bytes: number }[]; sessions: string[]; protected: boolean };
+export type HistoryCalendar = { days: HistoryDay[]; totalBytes: number; selectedBytes: number; sharedBytes: number; timeZone: string; token: string; selectedDates: string[]; unavailableSessions?: HistoryUnavailableSession[] };

@@ -15,3 +15,17 @@ test("trailers-only gRPC errors and unexpected disconnects reject for transport 
   const {YouTubeStream}=require("../electron/youtube-stream.cjs");let fixture=fakeConnection(),transport=new YouTubeStream({token:"fixture",liveChatId:"chat",connect:()=>fixture.client,onPage:async()=>{}}),done=transport.start();fixture.stream.emit("response",{":status":200,"grpc-status":"16","grpc-message":"bad%20token"});fixture.stream.emit("end");await assert.rejects(done,e=>e.grpcStatus===16&&e.message==="bad token");
   fixture=fakeConnection();transport=new YouTubeStream({token:"fixture",liveChatId:"chat",connect:()=>fixture.client,onPage:async()=>{}});done=transport.start();fixture.stream.emit("close");await assert.rejects(done,/끊겼/);
 });
+
+test('an HTTP handshake failure keeps its typed status when closing emits a synchronous close event',async()=>{
+  const {YouTubeStream}=require('../electron/youtube-stream.cjs'),{client,stream}=fakeConnection();
+  const transport=new YouTubeStream({token:'fixture',liveChatId:'chat',pageToken:'cursor',connect:()=>client,onPage:async()=>{}}),done=transport.start();
+  stream.emit('response',{':status':400});await assert.rejects(done,error=>error.status===400&&/HTTP 400/.test(error.message));
+});
+
+test('an unexpected stream error drains an accepted page before rejecting and keeps its committed cursor',async()=>{
+  const {YouTubeStream}=require('../electron/youtube-stream.cjs'),{client,stream}=fakeConnection(),entered=Promise.withResolvers(),commit=Promise.withResolvers();
+  const transport=new YouTubeStream({token:'fixture',liveChatId:'chat',connect:()=>client,onPage:async()=>{entered.resolve();await commit.promise;}}),done=transport.start();let settled=false;
+  done.then(()=>{settled=true;},()=>{settled=true;});stream.emit('response',{':status':200});const bytes=stringField(100602,'committed'),header=Buffer.alloc(5);header.writeUInt32BE(bytes.length,1);stream.emit('data',Buffer.concat([header,bytes]));await entered.promise;
+  stream.emit('error',Error('fixture unexpected stream error'));await new Promise(setImmediate);assert.equal(settled,false,'already received pages must finish committing before retry starts');
+  commit.resolve();await assert.rejects(done,/fixture unexpected stream error/);assert.equal(transport.pageToken,'committed');
+});

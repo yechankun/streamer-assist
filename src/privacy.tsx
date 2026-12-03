@@ -118,9 +118,6 @@ export function InformationSettings({
         <details className="review-details"><summary>체험 방법</summary>
         <ol>
           <li>
-            <b>방송 타임라인</b>에서 기록을 시작합니다.
-          </li>
-          <li>
             <b>설정 → 일반 → 테스트 채팅</b>을 켭니다.
           </li>
           <li>

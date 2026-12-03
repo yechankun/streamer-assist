@@ -1,4 +1,4 @@
-import {useMemo} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {characterKey,selectCharacter,type CharacterLook} from "./character-look";
 import {LayeredCharacterSprite} from "./layered-character";
 import {usePageActive} from "./activity";
@@ -13,8 +13,14 @@ export function CharacterToggle({enabled,disabled,onChange}:{enabled:boolean;dis
 }
 export function WinnerCharacter({seed,messageCount,active}:{seed:string;messageCount:number;active:boolean}){
  const look:CharacterLook=useMemo(()=>selectCharacter(seed),[seed]),pageActive=usePageActive();
+ const previous=useRef(messageCount),[response,setResponse]=useState(0);
+ useEffect(()=>{
+  const fresh=messageCount>previous.current;previous.current=messageCount;
+  if(!active||!pageActive){setResponse(0);return;}
+  if(fresh)setResponse(value=>value+1);
+ },[messageCount,active,pageActive]);
  return <div className="winner-character-stage" aria-hidden="true" data-outfit={characterKey(look)} data-active={active&&pageActive} data-composite="retro-v9-artwork">
   <div className="character-halo"/><div className="character-shadow"/><div className="character-portrait"><CharacterSprite look={look} idle/></div>
-  {active&&messageCount>0&&<span key={messageCount} className="character-chat-response"/>}
+  {response>0&&<span key={response} className="character-chat-response"/>}
  </div>;
 }

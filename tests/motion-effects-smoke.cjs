@@ -16,6 +16,10 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
   const tab=async name=>{await js(name=>[...document.querySelectorAll('nav button')].find(b=>b.textContent.includes(name)).click(),name);await settleUI(window);};
   try {
     web.setBackgroundThrottling(false);web.debugger.attach('1.3');window.setContentSize(1280,850);
+    // An actually hidden native window can have a one-frame-per-second
+    // compositor even when Page Visibility is emulated as visible. This
+    // checks foreground animation, so use a real visible, unfocused window.
+    window.showInactive();await waitFor(()=>window.isVisible(),'visible animation surface');
     await tab('설정');await js(()=>[...document.querySelectorAll('.settings-tabs button')].find(b=>b.textContent.includes('AI 연결')).click());
     await waitFor(()=>js(()=>!!document.querySelector('.ai-settings')),'AI styles loaded');await settleUI(window);
     await call('start',{title:'전체 연출 검사'});await call('draw-animations-set',{enabled:true});
@@ -25,9 +29,11 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
       assert.equal(await js(()=>matchMedia('(prefers-reduced-motion: reduce)').matches),preference==='reduce');
       const css=await js(async()=>{
         const root=document.createElement('div');root.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;overflow:hidden;pointer-events:none;z-index:-1';
-        root.innerHTML='<div data-probe="page" class="screen-enter"></div><div data-probe="winner" class="winner-panel"></div>'+
+        // Winner entrance is a one-time React/WAAPI effect, covered by the
+        // actual dialog in roulette-motion and winner-effects, not a CSS probe.
+        root.innerHTML='<div data-probe="page" class="screen-enter"></div>'+
           '<div class="winner-pixel-character" data-character-idle="true"><div data-probe="breathing" class="character-idle-breath"></div></div>'+
-          '<div data-probe="response" class="character-chat-response"></div><div class="winner-character-mode"><div data-probe="chat" class="winner-chat-current"></div></div>'+
+          '<div data-probe="response" class="character-chat-response"></div><div class="raffle-winner-dialog" style="position:static;width:auto;height:auto"><div class="winner-character-mode"><div data-probe="chat" class="winner-chat-current"></div></div></div>'+
           '<div data-probe="login" class="ai-login-spinner"></div><div class="ai-working"><i data-probe="working"></i></div>'+
           '<div class="speech-voice-wave"><i data-probe="speech"></i></div><div class="speech-voice-card"></div>'+
           '<div class="workspace-layout" data-topbar-hidden="true"><header class="app-header"></header></div>';
@@ -43,7 +49,7 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
         const transitions=['.speech-voice-card','.app-header'].map(selector=>({selector,animated:getComputedStyle(root.querySelector(selector)).transitionDuration.split(',').some(time=>parseFloat(time)>0)}));
         root.remove();return {progress,transitions};
       });
-      assert.equal(css.progress.length,8);assert.ok(css.progress.every(row=>row.animated),preference+': CSS effects advance '+JSON.stringify(css));
+      assert.equal(css.progress.length,7);assert.ok(css.progress.every(row=>row.animated),preference+': CSS effects advance '+JSON.stringify(css));
       assert.ok(css.transitions.every(row=>row.animated),preference+': voice cards and top bar retain transitions');
       if(engine.poll?.active)engine.endPoll();
       engine.createPoll('움직이는 득표수와 그래프',['첫 번째','두 번째'],'chat',['chzzk'],'!투표');engine.revision++;
@@ -57,6 +63,8 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
       engine.poll.counts=[4500,500];engine.revision++;await call('state');
       await waitFor(()=>js(()=>window.__motionSamplesDone),'counter and graph samples');
       const samples=await js(()=>window.__motionSamples);
+      console.log('Motion samples: '+JSON.stringify({preference,nativeVisible:window.isVisible(),frames:samples.length,intermediate:samples.some(row=>row.total>0&&row.total<5000)}));
+      if(!samples.some(row=>row.total>0&&row.total<5000))console.log('Counter observation: '+JSON.stringify({preference,samples,screen:await js(()=>({hidden:document.hidden,active:[...document.querySelectorAll('nav [aria-current="page"]')].map(e=>e.textContent),counter:document.querySelector('.broadcast-stats .animated-number')?.textContent}))}));
       assert.equal(samples[0].total,0);assert.equal(samples.at(-1).total,5000);
       assert.ok(samples.some(row=>row.total>0&&row.total<5000),preference+': counter renders intermediate values');
       const finalWidth=samples.at(-1).width;

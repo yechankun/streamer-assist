@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTabState } from "./workspace-state";
 import { Icon, PlatformIcon } from "./icons";
 import { HelpTip } from "./help-tip";
@@ -8,18 +8,38 @@ import type {
   TimelineAnalysis,
   TimelineEvent,
   TimelineSession,
+  TimelineView,
   ViewerPoint,
 } from "./timeline-types";
 import "./timeline.css";
-import { HistoryWorkspace } from "./history";
+import { viewerCount, viewerPlatform as availableViewerPlatform, sampleViewerPoints, orderedViewerPoints, viewerGapStarts, viewerPlatforms, nearestViewerIndex, unavailableViewerText } from "./viewer-chart";
+import { visibleChatMinutes } from "./chat-volume";
+import { minuteOffset } from "./minute-offset.mjs";
+import {sessionLabel,sessionTimeLabel} from '../electron/session-label.mjs';
+import {TimelineParticipants} from './timeline-participants';
+import { HistoryWorkspace, type HistoryTarget } from "./history";
 import { lazy, Suspense } from "react";
-import { usePageActive, useActivityClock } from "./activity";
+import { PageActivityContext, usePageActive, useRoundActivityClock } from "./activity";
 const AiAnalysisWorkspace = lazy(() => import("./ai-analysis").then(module => ({default: module.AiAnalysisWorkspace})));
+
+function MarkerNote({text}:{text:string}) {
+  const element=useRef<HTMLElement>(null),[expandable,setExpandable]=useState(false),[expanded,setExpanded]=useState(false);
+  useLayoutEffect(()=>{if(expanded)element.current?.closest('.telemetry-markers')?.scrollIntoView({block:'nearest'});},[expanded]);
+  useLayoutEffect(()=>{
+    const node=element.current;if(!node)return;
+    const measure=()=>{if(node.scrollWidth>node.clientWidth)setExpandable(true);};
+    measure();const observer=new ResizeObserver(measure);observer.observe(node);
+    window.addEventListener(textScaleEvent,measure);
+    return()=>{observer.disconnect();window.removeEventListener(textScaleEvent,measure);};
+  },[text,expandable]);
+  const label=<strong ref={element} title={text}>{text}</strong>;
+  return expandable?<button className="marker-note" aria-expanded={expanded} aria-label={(expanded?'마커 메모 접기: ':'마커 메모 펼치기: ')+text} onClick={()=>setExpanded(value=>!value)}>{label}</button>:label;
+}
 const ReplayWorkspace = lazy(() => import("./replay").then(module => ({default: module.ReplayWorkspace})));
-import type {ReplayState} from "./replay";
-const timecode = (ms: number) => {
-  const s = Math.floor(Math.max(0, ms) / 1000);
-  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
+import type {ReplayState,ReplayDrafts} from "./replay";
+const timecode = (ms: number, signed = false) => {
+  const s = Math.floor(Math.max(0, signed ? Math.abs(ms) : ms) / 1000);
+  return (signed && ms < 0 ? "-" : "") + [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
 };
@@ -54,67 +74,61 @@ function useRows(ref: React.RefObject<HTMLDivElement | null>, rowHeight: number,
   return rows;
 }
 function ViewerChart({
-  points,
+  points: originalPoints,
+  duration,
   platform,
   onPlatform,
 }: {
   points: ViewerPoint[];
+  duration: number;
   platform: string;
   onPlatform: (s: string) => void;
 }) {
-  const value = (point: ViewerPoint) => {
-    const sources = platform
-      ? point.sources.filter((s) => s.platform === platform)
-      : point.sources;
-    return !sources.length ||
-      sources.some((s) => !s.available || s.count === null)
-      ? null
-      : sources.reduce((sum, s) => sum + (s.count || 0), 0);
-  };
+  const points=useMemo(()=>orderedViewerPoints(originalPoints),[originalPoints]);
+  const selected = availableViewerPlatform(points, platform);
+  const value = (point: ViewerPoint) => viewerCount(point, selected);
   const known = points.map(value).filter((v): v is number => v !== null);
-  const peak = known.length ? Math.max(...known) : null;
+  const peak = known.length ? known.reduce((highest, count) => Math.max(highest, count), 0) : null;
   const latest = points.length ? value(points.at(-1)!) : null;
   const mean = known.length
     ? Math.round(known.reduce((a, b) => a + b, 0) / known.length)
     : null;
-  const max = Math.max(10, peak || 0),
-    end = Math.max(60000, points.at(-1)?.at || 0);
-  const visible = points.filter(
-    (_, i) =>
-      i === points.length - 1 ||
-      i % Math.max(1, Math.ceil(points.length / 300)) === 0,
-  );
-  const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
-  const index = Math.min(inspectedIndex ?? 0, visible.length - 1);
-  const sample = inspectedIndex === null ? undefined : visible[index];
+  const max = Math.max(10, Math.ceil((peak || 0) / 2) * 2),
+    end = Math.max(1, duration, points.at(-1)?.at || 0);
+  const visible = useMemo(()=>sampleViewerPoints(points, selected),[points,selected]);
+  const gapStarts=useMemo(()=>viewerGapStarts(points),[points]);
+  const [inspected, setInspected] = useState<{timestamp:number;seq?:number}|null>(null);
+  const index = inspected?nearestViewerIndex(points,inspected.timestamp,inspected.seq):0;
+  const sample = inspected === null ? undefined : points[index];
   const sampleCount = sample && value(sample);
-  const sampleText = sample ? timecode(sample.at) + " · " + (sampleCount == null ? "조회 불가" : sampleCount.toLocaleString() + "명") : "";
+  const sampleText = sample ? timecode(sample.at) + " · " + (sampleCount == null ? unavailableViewerText(sample,selected) : sampleCount.toLocaleString() + "명") : "";
   let path = "",
     gap = true;
-  for (const point of visible) {
+  const isolated: {x:number;y:number}[] = [];
+  for (const [i, point] of visible.entries()) {
     const count = value(point);
+    if(gapStarts.has(point))gap=true;
     if (count === null) {
       gap = true;
       continue;
     }
     const x = 38 + (point.at / end) * 510,
       y = 148 - (count / max) * 120;
+    if (gap && (i === visible.length - 1 || value(visible[i + 1]) === null||gapStarts.has(visible[i+1]))) isolated.push({x,y});
     path += (gap ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1) + " ";
     gap = false;
   }
-  const choices = [
-    ...new Set(points.flatMap((p) => p.sources.map((s) => s.platform))),
-  ];
+  const choices = viewerPlatforms(points);
   return (
     <section className="panel viewer-panel">
       <div className="panel-heading">
         <h2>
           <Icon name="activity" size={17} /> 동시 시청자 수
-          <HelpTip label="시청자 수 집계 안내">플랫폼이 제공한 동시 시청자 수입니다. 조회할 수 없는 값은 0명으로 추정하지 않으며, 해당 구간은 그래프를 끊어 표시합니다.</HelpTip>
+          <HelpTip label="시청자 수 집계 안내">플랫폼이 제공한 동시 시청자 수입니다. 조회 실패·방송 대기·90초 넘게 표본이 없는 구간은 선을 끊어 표시합니다. 플랫폼 평균은 방송 중 조회된 값으로 계산하며 실제 0명은 포함합니다.</HelpTip>
         </h2>
         <select
           aria-label="시청자 그래프 플랫폼"
-          value={platform}
+          value={selected}
           onChange={(e) => onPlatform(e.target.value)}
         >
           <option value="">전체 합계</option>
@@ -150,21 +164,20 @@ function ViewerChart({
             viewBox="38 28 510 120"
             preserveAspectRatio="none"
             role="slider" tabIndex={0}
-            aria-label="동시 시청자 수 · 시점 탐색" aria-valuemin={0} aria-valuemax={visible.length - 1}
-            aria-valuenow={index} aria-valuetext={sampleText || timecode(visible[index]?.at ?? 0)}
-            onFocus={() => setInspectedIndex(previous => previous ?? 0)} onBlur={() => setInspectedIndex(null)}
+            aria-label="동시 시청자 수 · 시점 탐색" aria-valuemin={0} aria-valuemax={points.length - 1}
+            aria-valuenow={index} aria-valuetext={sampleText || timecode(points[index]?.at ?? 0)}
+            onFocus={() => setInspected(previous => previous ?? points[0])} onBlur={() => setInspected(null)}
             onPointerMove={event => {
               const box = event.currentTarget.getBoundingClientRect();
               const at = (event.clientX - box.left) / box.width * end;
-              setInspectedIndex(visible.reduce((nearest, point, i) =>
-                Math.abs(point.at - at) < Math.abs(visible[nearest].at - at) ? i : nearest, 0));
+              setInspected(points[nearestViewerIndex(points,points[0].timestamp+at-points[0].at)]);
             }}
-            onPointerLeave={event => { if (!event.currentTarget.matches(":focus-visible")) setInspectedIndex(null); }}
+            onPointerLeave={event => { if (!event.currentTarget.matches(":focus-visible")) setInspected(null); }}
             onKeyDown={event => {
-              const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: visible.length - 1 }[event.key];
+              const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: points.length - 1 }[event.key];
               if (next === undefined) return;
               event.preventDefault();
-              setInspectedIndex(Math.max(0, Math.min(visible.length - 1, next)));
+              setInspected(points[Math.max(0, Math.min(points.length - 1, next))]);
             }}
           >
             {[0, 0.5, 1].map((f) => (
@@ -178,7 +191,8 @@ function ViewerChart({
                 />
               </g>
             ))}
-            <path d={path} className={"viewer-line " + platform} />
+            <path d={path} className={"viewer-line " + selected} />
+            {isolated.map((point,i) => <line key={i} className={"viewer-line viewer-sample " + selected} x1={point.x} x2={point.x} y1={point.y} y2={point.y} />)}
             {sample && <line className="chart-cursor" x1={38 + sample.at / end * 510} x2={38 + sample.at / end * 510} y1="28" y2="148" />}
           </svg>
             {sample && <output className="chart-readout" aria-hidden="true">{sampleText}</output>}
@@ -214,6 +228,7 @@ export function TimelineWorkspace({
   shortcut,
   selected,
   onSelect,
+  view, setView, historyScope, setHistoryScope,
   onAction,
   demo,
   onAiSettings,
@@ -229,12 +244,16 @@ export function TimelineWorkspace({
     error?: string;
     platforms: Record<string, { live: boolean | null; error?: string }>;
   };
-  recordStorage?: { pending: number; error: string; encrypted: boolean };
+  recordStorage?: { pending: number; error: string; encrypted: boolean; contentRevision?: number };
   replayState?: ReplayState;
   busy: boolean;
   shortcut: string;
   selected: string;
   onSelect: (id: string) => void;
+  view: TimelineView;
+  setView: (view: TimelineView) => void;
+  historyScope: string;
+  setHistoryScope: (id: string) => void;
   onAction: (action: string, payload?: unknown) => Promise<boolean>;
   demo: boolean;
   onAiSettings?: (functionId?: string) => void;
@@ -242,11 +261,21 @@ export function TimelineWorkspace({
   const [title, setTitle] = useTabState("timeline.title", ""),
     [offset, setOffset] = useTabState("timeline.offset", 0),
     [marker, setMarker] = useTabState("timeline.marker", "");
-  const [view, setView] = useTabState<"overview" | "records" | "analysis" | "ai" | "replay">("timeline.view",
-    "overview",
-  );
+  const [markerSession, setMarkerSession] = useTabState("timeline.markerSession", session?.id ?? "");
+  const viewedSession = useRef(session?.id);
+  viewedSession.current = session?.id;
+  useLayoutEffect(() => {
+    const id = session?.id ?? "";
+    if (markerSession !== id) { setMarker(""); setMarkerSession(id); setMarkerPage(0); }
+  }, [session?.id, markerSession]);
+  const [historyTarget, setHistoryTarget] = useState<HistoryTarget | null>(null);
+  const [aiChosenId,setAiChosenId]=useTabState('analysis.resultId','');
+  const [aiResultAnchor,setAiResultAnchor]=useTabState('analysis.resultAnchor',{id:'',offset:0});
+  const historyVisited=useRef(false);
+  if(view==="records")historyVisited.current=true;
   const [analysis, setAnalysis] = useState<TimelineAnalysis>(blank),
     [events, setEvents] = useState<TimelineEvent[]>([]);
+  const [analysisScope,setAnalysisScope]=useState(""),[errorScope,setErrorScope]=useState("");
   const [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const [kind, setKind] = useTabState("timeline.kind", "all"),
@@ -258,37 +287,54 @@ export function TimelineWorkspace({
   const [page, setPage] = useTabState("timeline.page", 0),
     [hasMore, setHasMore] = useState(false),
     [markerPage, setMarkerPage] = useTabState("timeline.markerPage", 0);
+  const [participantCursor,setParticipantCursor]=useTabState('timeline.participantCursor',{scope:'',offset:0});
+  const [replayDrafts,setReplayDrafts]=useTabState<ReplayDrafts>('replay.drafts',{});
   const [viewerPlatform, setViewerPlatform] = useTabState("timeline.viewerPlatform", ""),
     [includeIdentity, setIncludeIdentity] = useTabState("timeline.includeIdentity", false);
-  const clock = useActivityClock(!!current && current.id === session?.id), pageActive = usePageActive();
+  const clock = useRoundActivityClock(current?.id,!!current && current.id === session?.id), pageActive = usePageActive();
   const [refresh, setRefresh] = useState(0);
   const recordArea = useRef<HTMLDivElement>(null),
-    markerArea = useRef<HTMLDivElement>(null),
-    participantArea = useRef<HTMLDivElement>(null);
+    markerArea = useRef<HTMLDivElement>(null);
   const preparing = view === "overview" && !current && (!selected || !session);
   const recordRows = useRows(recordArea, 51, 10, view),
-    markerRows = useRows(markerArea, 64, 8, preparing ? "prepare" : view),
-    participantRows = useRows(participantArea, 42, 10, view);
+    markerRows = useRows(markerArea, 64, 8, preparing ? "prepare" : view);
   const request = useRef(0);
+  const requestedScope=JSON.stringify([session?.id,session?.startedAt,view,kind,platform,query,from,to,participant,recordStorage?.contentRevision]);
+  const analysisReady=analysisScope===requestedScope;
   const active = !!current && current.id === session?.id;
+  const statisticsPending=analysisReady ? analysis.analysisDeferred===true : active&&(session?.chatCaptureMode==="deferred"||session?.chatCaptureMode==="replay");
+  function saveMarker() {
+    if (!active || busy || !session) return;
+    const id = session.id, label = marker;
+    void onAction("mark", { sessionId: id, label: label || "하이라이트" }).then(success => {
+      if (success && viewedSession.current === id) setMarker(previous => previous === label ? "" : previous);
+    });
+  }
+  function openHistory(participantKey: string, search: string, keyword = "",participantName="") {
+    if (!session || !analysisReady) return;
+    setHistoryScope(session.id);
+    setHistoryTarget({ participant: participantKey,participantName, query: search, platform, from, to, kind: keyword ? "chat" : kind, keyword });
+    setView("records");
+  }
   useEffect(() => {
     setPage(0);
   }, [kind, platform, query, from, to, participant, session?.id, recordRows]);
   useEffect(() => {
-    setMarkerPage(0);
     setAnalysis(blank);
     setEvents([]);
   }, [session?.id]);
   useEffect(() => {
     if (!pageActive || preparing || !session || !window.assist || (view === "records" || view === "ai" || view === "replay")) return;
-    let disposed = false;
+    let disposed = false, running = false;
     const update = async () => {
+      if (disposed || running) return;
+      running = true;
       const generation = ++request.current;
       setLoading(true);
-      const filters = {
+      const filters = view === "overview" ? { sessionId: session.id } : {
         sessionId: session.id,
-        from: from ? Number(from) * 60000 : 0,
-        to: to ? Number(to) * 60000 : undefined,
+        from: minuteOffset(from),
+        to: minuteOffset(to),
         platform,
         participantKey: participant || undefined,
         text: query,
@@ -297,15 +343,19 @@ export function TimelineWorkspace({
         limit: recordRows,
       };
       try {
-        const summary = await window.assist!.call("timeline-analysis", filters);
+        const summary = await window.assist!.call(view==="overview"?"timeline-viewers":"timeline-analysis", filters);
         if (disposed || generation !== request.current) return;
         if (!summary.ok) throw new Error(summary.error);
         setAnalysis(summary.data as TimelineAnalysis);
+        setAnalysisScope(requestedScope);
         setError("");
       } catch (err) {
-        if (!disposed)
+        if (!disposed){
           setError(err instanceof Error ? err.message : "기록 조회 실패");
+          setErrorScope(requestedScope);
+        }
       } finally {
+        running = false;
         if (!disposed) setLoading(false);
       }
     };
@@ -319,6 +369,8 @@ export function TimelineWorkspace({
     pageActive,
     preparing,
     session?.id,
+    session?.startedAt,
+    recordStorage?.contentRevision,
     active,
     view,
     kind,
@@ -332,9 +384,11 @@ export function TimelineWorkspace({
     refresh,
   ]);
   const duration = session ? (session.endedAt || clock) - session.startedAt : 0;
+  const chatMinutes = analysisReady?visibleChatMinutes(analysis.bins, duration, from ? Number(from) : undefined, to ? Number(to) : undefined):[];
   const markers = [...(session?.markers || [])].reverse();
   const markerPages = Math.max(1, Math.ceil(markers.length / markerRows));
   const markerIndex = Math.min(markerPage, markerPages - 1);
+  useEffect(()=>{if(markerPage!==markerIndex)setMarkerPage(markerIndex);},[markerPage,markerIndex,setMarkerPage]);
   const totals = session?.telemetry;
   const status = !autoRecord
     ? "수동 기록"
@@ -361,6 +415,7 @@ export function TimelineWorkspace({
         <input
           aria-label="분석 시작 분"
           type="number"
+          step="any"
           min="0"
           value={from}
           onChange={(e) => setFrom(e.target.value)}
@@ -370,6 +425,7 @@ export function TimelineWorkspace({
         <input
           aria-label="분석 종료 분"
           type="number"
+          step="any"
           min="0"
           value={to}
           onChange={(e) => setTo(e.target.value)}
@@ -423,7 +479,7 @@ export function TimelineWorkspace({
       </span>
     </label>
   </>;
-  const timelineError = (!preparing && error) || monitoring?.error || ((preparing || view !== "overview") && recordStorage?.error);
+  const timelineError = (!preparing && errorScope===requestedScope && error) || monitoring?.error || ((preparing || view !== "overview") && recordStorage?.error);
   return (
     <div className="timeline-workspace page-body">
       <div className="telemetry-toolbar">
@@ -458,8 +514,8 @@ export function TimelineWorkspace({
         >
           <option value="">{view === "overview" && !current ? "방송 준비" : "현재 / 최근 방송"}</option>
           {sessions.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.title}
+            <option key={s.id} value={s.id} title={sessionLabel(s)}>
+              {sessionLabel(s)}
             </option>
           ))}
         </select>
@@ -475,6 +531,7 @@ export function TimelineWorkspace({
                   ? "방송 기록"
                   : "방송 세션"}
               {demo && " · 테스트"}
+              {session && <> · <time dateTime={new Date(session.startedAt).toISOString()}>{sessionTimeLabel(session)}</time></>}
             </span>}
             <h2 title={preparing ? undefined : session?.title}>
               {preparing ? "방송 기록 준비" : session?.title || "방송 기록"}
@@ -516,7 +573,7 @@ export function TimelineWorkspace({
               <Icon name="play" size={15} /> 방송 기록 시작
             </button>
           </div>
-        ) : (
+        ) : active ? (
           <div className="telemetry-live-row">
             <span>
               {current.recordingMode === "automatic" ? "자동 기록" : "수동 기록"}
@@ -525,12 +582,12 @@ export function TimelineWorkspace({
             <button
               className="secondary"
               disabled={busy}
-              onClick={() => void onAction("stop")}
+              onClick={() => void onAction("stop", { sessionId: current.id })}
             >
               <Icon name="stop" size={15} /> 기록 종료
             </button>
           </div>
-        )}
+        ) : <button className="text-button" onClick={() => onSelect(current.id)}>현재 기록으로 이동</button>}
         {preparing && session && <button className="recent-record" onClick={() => onSelect(session.id)}>
           <span>최근 방송</span><strong>{session.title}</strong><span aria-hidden="true">→</span>
         </button>}
@@ -573,7 +630,9 @@ export function TimelineWorkspace({
       {view === "overview" && !preparing && (
         <div className="telemetry-overview">
           <ViewerChart
+            key={session?.id}
             points={analysis.viewers}
+            duration={duration}
             platform={viewerPlatform}
             onPlatform={setViewerPlatform}
           />
@@ -583,7 +642,7 @@ export function TimelineWorkspace({
                 <Icon name="bookmark" size={16} /> 기억할 순간{" "}
                 <span className="count">{markers.length}</span>
               </h2>
-              <span className="tag">{recentCount}개 / 10초</span>
+              {active && <span className="tag">{recentCount}개 / 10초</span>}
             </div>
             <div className="marker-form">
               <input
@@ -593,19 +652,16 @@ export function TimelineWorkspace({
                 placeholder="이 순간의 메모"
                 maxLength={300}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && active) {
-                    void onAction("mark", { label: marker || "하이라이트" });
-                    setMarker("");
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat && active && !busy) {
+                    e.preventDefault();
+                    saveMarker();
                   }
                 }}
               />
               <button
                 className="primary"
                 disabled={busy || !active}
-                onClick={() => {
-                  void onAction("mark", { label: marker || "하이라이트" });
-                  setMarker("");
-                }}
+                onClick={saveMarker}
               >
                 <Icon name="plus" size={15} /> 마커
               </button>
@@ -621,9 +677,9 @@ export function TimelineWorkspace({
                     <article className="telemetry-marker" key={m.id}>
                       <time>{m.timecode}</time>
                       <div>
-                        <strong title={m.label}>{m.label}</strong>
+                        <MarkerNote text={m.label}/>
                         <span>
-                          {m.kind === "auto" ? "반응 자동 감지" : "직접 기록"}
+                          {m.kind === "auto" || m.kind === "replay-auto" ? "반응 자동 감지" : "직접 기록"}
                           {m.evidence &&
                             ` · ${m.evidence.messages}개 / ${m.evidence.unique}명`}
                         </span>
@@ -640,7 +696,7 @@ export function TimelineWorkspace({
               <div className="telemetry-pagination">
                 <button
                   disabled={markerIndex === 0}
-                  onClick={() => setMarkerPage((n) => n - 1)}
+                  onClick={() => setMarkerPage(markerIndex - 1)}
                 >
                   이전
                 </button>
@@ -649,7 +705,7 @@ export function TimelineWorkspace({
                 </span>
                 <button
                   disabled={markerIndex + 1 >= markerPages}
-                  onClick={() => setMarkerPage((n) => n + 1)}
+                  onClick={() => setMarkerPage(markerIndex + 1)}
                 >
                   다음
                 </button>
@@ -658,9 +714,12 @@ export function TimelineWorkspace({
           </section>
         </div>
       )}
-      {view === "records" && <HistoryWorkspace sessions={sessions} current={current} initialText={query} initialParticipant={participant} onDeleted={()=>setRefresh(n=>n+1)}/>}
-      {view === "replay" && <Suspense fallback={<div className="empty-state" role="status">다시보기 화면을 준비하고 있습니다.</div>}><ReplayWorkspace session={session} state={replayState} onChanged={()=>setRefresh(n=>n+1)}/></Suspense>}
-      {view === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 분석 화면을 준비하고 있습니다.</div>}><AiAnalysisWorkspace session={session} sessions={sessions} onSettings={onAiSettings} /></Suspense>}
+      {historyVisited.current && <PageActivityContext.Provider value={pageActive&&view==="records"}><div style={{display:view==="records"?"contents":"none"}}>
+        <HistoryWorkspace sessions={sessions} current={current} scope={historyScope} setScope={setHistoryScope} contentRevision={recordStorage?.contentRevision||0}
+          target={historyTarget} onTargetApplied={()=>setHistoryTarget(null)} onDeleted={()=>setRefresh(n=>n+1)}/>
+      </div></PageActivityContext.Provider>}
+      {view === "replay" && <Suspense fallback={<div className="empty-state" role="status">다시보기 화면을 준비하고 있습니다.</div>}><ReplayWorkspace session={session} state={replayState} drafts={replayDrafts} setDrafts={setReplayDrafts} onChanged={()=>setRefresh(n=>n+1)}/></Suspense>}
+      {view === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 분석 화면을 준비하고 있습니다.</div>}><AiAnalysisWorkspace session={session} sessions={sessions} recordsRevision={recordStorage?.contentRevision || 0} onSettings={onAiSettings} chosenId={aiChosenId} onChosenIdChange={setAiChosenId} resultAnchor={aiResultAnchor} onResultAnchorChange={setAiResultAnchor} /></Suspense>}
       {view === "analysis" && (
         <div className="telemetry-analysis">
           {filters}
@@ -670,7 +729,7 @@ export function TimelineWorkspace({
                 <h2>
                   <Icon name="activity" size={17} /> 채팅 반응 분석
                 </h2>
-                <span className="tag">문구 기반 통계</span>
+                <span className="tag">{!analysisReady?"조회 중":statisticsPending ? "분석 대기" : "문구 기반 통계"}</span>
               </div>
               <div className="reaction-grid">
                 {[
@@ -682,7 +741,7 @@ export function TimelineWorkspace({
                   <div key={key}>
                     <span>{name}</span>
                     <strong>
-                      {(analysis.reactions[key] || 0).toLocaleString()}
+                      {!analysisReady||statisticsPending ? "—" : (analysis.reactions[key] || 0).toLocaleString()}
                     </strong>
                   </div>
                 ))}
@@ -693,39 +752,28 @@ export function TimelineWorkspace({
                 aria-label="분 단위 채팅량"
               >
                 <div>
-                  {analysis.bins.slice(-100).map((bin) => (
+                  {chatMinutes.map((bin) => (
                     <i
                       key={bin.minute}
-                      title={`${timecode(bin.minute * 60000)} · ${bin.chats}개`}
+                      title={`${timecode(bin.minute * 60000, true)} · ${bin.chats}개`}
                       style={{
-                        height:
-                          Math.max(
-                            3,
-                            (bin.chats /
-                              Math.max(
-                                1,
-                                ...analysis.bins.map((b) => b.chats),
-                              )) *
-                              100,
-                          ) + "%",
+                        height: bin.height + "%",
                       }}
                     />
                   ))}
                 </div>
                 <small>
-                  분 단위 채팅량 · {analysis.chats.toLocaleString()}개 분석
+                  {analysisReady?<>분 단위 채팅량 · {analysis.chats.toLocaleString()}개 {statisticsPending ? "저장" : "분석"}</>:"조회 중"}
                 </small>
               </div>
-              <h3>자주 등장한 표현</h3>
+              {analysisReady&&!statisticsPending && <><h3>자주 등장한 표현</h3>
               <div className="keyword-cloud">
                 {analysis.keywords.slice(0, 10).map((word) => (
                   <button
                     key={word.text}
                     title={word.text + " · " + word.count + "회"}
-                    onClick={() => {
-                      setQuery(word.text);
-                      setView("records");
-                    }}
+                    disabled={!analysisReady}
+                    onClick={() => openHistory(participant, query, word.text)}
                   >
                     <span>{word.text}</span>
                     <b>{word.count}</b>
@@ -734,56 +782,20 @@ export function TimelineWorkspace({
                 {!analysis.keywords.length && (
                   <small>기록이 쌓이면 키워드가 표시됩니다.</small>
                 )}
-              </div>
+              </div></>}
               {analysis.limited && <p className="analysis-caption">일부 통계의 표시 범위가 제한됩니다. 원본 기록은 유지됩니다.</p>}
             </section>
             <div className="analysis-right">
-              <section className="panel participant-panel">
-                <div className="panel-heading">
-                  <h2>
-                    참여 시청자{" "}
-                    <span className="count">{analysis.uniqueParticipants}</span>
-                  </h2>
-                  <HelpTip label="참여 시청자 ID 안내">같은 플랫폼 계정에는 같은 분석 ID를 사용합니다. 닉네임을 클릭하면 해당 시청자의 기록을 조회합니다.</HelpTip>
-                </div>
-                <div className="participant-area" ref={participantArea}>
-                  {analysis.participants
-                    .slice(0, participantRows)
-                    .map((person) => (
-                      <button
-                        key={person.key}
-                        className="participant-row"
-                        title={"분석용 ID: " + person.key}
-                        onClick={() => {
-                          setParticipant(person.key);
-                          setView("records");
-                        }}
-                      >
-                        <span>
-                          {person.platform === "demo" ? (
-                            <Icon name="message" size={15} />
-                          ) : (
-                            <PlatformIcon
-                              platform={person.platform}
-                              size={15}
-                            />
-                          )}{" "}
-                          {person.displayName || "시청자"}
-                        </span>
-                        <small>
-                          {person.subscriber
-                            ? "구독/멤버"
-                            : person.roles.join(" · ")}
-                        </small>
-                        <b>{person.chats}개</b>
-                      </button>
-                    ))}
-                </div>
-              </section>
+              <TimelineParticipants sessionId={session?.id} startedAt={session?.startedAt}
+                filters={{from:minuteOffset(from),to:minuteOffset(to),platform,text:query,kind,participantKey:participant||undefined}}
+                total={analysis.uniqueParticipants} ready={analysisReady} active={active} revision={recordStorage?.contentRevision||0}
+                cursor={participantCursor} setCursor={setParticipantCursor}
+                onSelect={(key,name)=>openHistory(key,query,'',name)}/>
               <section className="panel ai-data-panel">
                 <h2>
                   <Icon name="export" size={17} /> AI용 데이터 내보내기
                 </h2>
+                <small className="export-scope">{[from||to?`${from||0}~${to||"끝"}분`:"전체 시간",platform?label(platform):"모든 플랫폼",participant?"선택한 시청자":"",query?`검색: ${query}`:"",kind!=="all"?kind==="chat"?"채팅":"후원":""].filter(Boolean).join(" · ")}</small>
                 <p>시점·채팅·후원·통계를 JSONL로 내보냅니다. <HelpTip label="분석 데이터 구성">화자 ID·역할·시청자 수·마커도 포함합니다. 공개 닉네임과 플랫폼 ID 포함 여부는 아래 옵션으로 선택합니다.</HelpTip></p>
                 <label className="identity-option">
                   <input
@@ -805,6 +817,7 @@ export function TimelineWorkspace({
                     void onAction("timeline-export", {
                       sessionId: session?.id,
                       includeIdentity,
+                      from:minuteOffset(from),to:minuteOffset(to),platform,participantKey:participant||undefined,text:query,kind,
                     })
                   }
                 >

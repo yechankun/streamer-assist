@@ -44,6 +44,24 @@ function fixture(
   return { manager, cleanup: () => removeFixture(directory) };
 }
 
+for(const heldStage of ['token-fetch','token-json','profile-fetch','profile-json'])test('YouTube cancellation releases '+heldStage+' immediately and an old completion cannot clear the retry',async t=>{
+  const held=Promise.withResolvers(),entered=Promise.withResolvers(),retryOpened=Promise.withResolvers();let tokenCount=0,heldSignal,secondAuthorization,first,retry;
+  const callback=async authorization=>{const url=new URL(authorization.searchParams.get('redirect_uri'));url.searchParams.set('state',authorization.searchParams.get('state'));url.searchParams.set('code','fixture-code');const response=await fetch(url);assert.equal(response.status,200);};
+  const {manager,cleanup}=fixture(undefined,async(url,options)=>{
+    const endpoint=url.includes('/token')?'token':'profile',index=endpoint==='token'?++tokenCount:Number(options.headers.Authorization.endsWith('-1')?1:2);
+    const data=endpoint==='token'?{access_token:'fixture-access-'+index,refresh_token:'fixture-refresh-'+index,expires_in:3600}:{items:[{id:'channel-'+index,snippet:{title:'Fixture channel '+index}}]};
+    if(index===1&&heldStage===endpoint+'-fetch'){heldSignal=options.signal;entered.resolve();await held.promise;}
+    return{ok:true,json:async()=>{if(index===1&&heldStage===endpoint+'-json'){heldSignal=options.signal;entered.resolve();await held.promise;}return data;}};
+  },async url=>{const authorization=new URL(url);if(!secondAuthorization&&tokenCount===0)await callback(authorization);else{secondAuthorization=authorization;retryOpened.resolve();}});
+  t.after(async()=>{manager.cancel();held.resolve();await Promise.allSettled([first,retry].filter(Boolean));cleanup();});
+  first=manager.login('youtube');const cancelled=first.then(()=>null,error=>error);await entered.promise;manager.cancel();
+  assert.equal(manager.snapshot().pending,null,'cancel must release the login slot before the service replies');assert.equal(heldSignal.aborted,true,'cancel must reach the outstanding HTTP request');
+  retry=manager.login('youtube');const retryResult=retry.catch(error=>error);await retryOpened.promise;
+  const cancelledError=await Promise.race([cancelled,new Promise(resolve=>setTimeout(()=>resolve(null),500))]);assert.match(cancelledError?.message||'',/취소/,'cancelled login must settle without waiting for the old service response');assert.equal(manager.snapshot().pending,'youtube','old finally must not clear the new login');
+  held.resolve();await new Promise(setImmediate);assert.equal(manager.snapshot().pending,'youtube');assert.ok(!manager.vault.accounts.youtube,'late old response must not save an account');
+  await callback(secondAuthorization);assert.equal(await retryResult,undefined);assert.equal(manager.snapshot().pending,null);assert.equal(manager.vault.accounts.youtube.channelId,'channel-2');assert.equal(manager.snapshot().accounts.youtube.name,'Fixture channel 2');
+});
+
 test('broadcast avatars refresh once, stay in memory and disappear on disconnect',async()=>{
   let channelCalls=0,imageCalls=0;
   const png=Buffer.from([137,80,78,71,13,10,26,10]);
@@ -63,6 +81,127 @@ test('broadcast avatars refresh once, stay in memory and disappear on disconnect
     manager.beginYoutubeRemoval(true);assert.equal(manager.snapshot().accounts.youtube.avatar,'');
     await manager.refreshProfiles();assert.equal(channelCalls,1);
   } finally {cleanup();}
+});
+
+test('profile refresh never substitutes a different YouTube channel when the saved channel is missing',async()=>{
+  let correct=false,imageCalls=0;
+  const png=Buffer.from([137,80,78,71,13,10,26,10]);
+  const {manager,cleanup}=fixture(undefined,async url=>{
+    if(url.includes('/channels?'))return {ok:true,json:async()=>({items:[{id:correct?'my-channel':'another-channel',snippet:{title:correct?'自分のチャンネル':'Another channel',thumbnails:{default:{url:'https://yt3.ggpht.com/avatar'}}}}]})};
+    if(url.startsWith('https://yt3.ggpht.com/')){imageCalls++;return new Response(png,{headers:{'Content-Type':'image/png'}});}
+    throw Error('Unexpected profile request');
+  });
+  try{
+    manager.saveYoutube({channelId:'my-channel',name:'Saved channel',accessToken:'fixture',expiresAt:Date.now()+3600000});
+    await manager.refreshProfiles();
+    assert.equal(manager.snapshot().accounts.youtube.name,'Saved channel');
+    assert.equal(manager.snapshot().accounts.youtube.avatar,'');assert.equal(imageCalls,0);
+    correct=true;await manager.refreshProfiles();
+    assert.equal(manager.snapshot().accounts.youtube.name,'自分のチャンネル');assert.equal(imageCalls,1);
+    assert.equal(manager.vault.accounts.youtube.channelId,'my-channel');
+  }finally{cleanup();}
+});
+
+test('profile refresh persists a renamed CHZZK channel for a fresh AuthManager',async()=>{
+  const id='e'.repeat(32);let name='Old name';
+  const {manager,cleanup}=fixture(undefined,async()=>({ok:true,json:async()=>({code:200,content:{channelId:id,channelName:name}})}));
+  try{
+    await manager.selectChzzkChannel(id);name='New name';manager.profileImages.clear();await manager.refreshProfiles();
+    assert.equal(manager.snapshot().accounts.chzzk.name,'New name');
+    const restored=new AuthManager({file:manager.vault.file,storage:storage(),fetcher:async()=>{throw Error('A restart must use the stored profile');},openBrowser:async()=>{},notify:()=>{},config:manager.config});
+    assert.equal(restored.snapshot().accounts.chzzk.name,'New name');
+    assert.equal(restored.snapshot().accounts.chzzk.channelId,id);
+  }finally{cleanup();}
+});
+
+test('profile refresh retries a CHZZK rename after an atomic storage failure',async()=>{
+  const id='e'.repeat(32);let name='Old name';const rename=fs.renameSync;
+  const {manager,cleanup}=fixture(undefined,async()=>({ok:true,json:async()=>({code:200,content:{channelId:id,channelName:name}})}));
+  try{
+    await manager.selectChzzkChannel(id);name='New name';manager.profileImages.clear();
+    fs.renameSync=(from,to)=>{if(to===manager.channelFile)throw Object.assign(Error('fixture storage unavailable'),{code:'EACCES'});return rename(from,to);};
+    await manager.refreshProfiles();assert.equal(manager.snapshot().accounts.chzzk.name,'Old name');
+    assert.equal(JSON.parse(fs.readFileSync(manager.channelFile,'utf8')).chzzk.name,'Old name');assert.equal(manager.profileImages.has('chzzk'),false);
+    fs.renameSync=rename;await manager.refreshProfiles();assert.equal(manager.snapshot().accounts.chzzk.name,'New name');
+    assert.equal(JSON.parse(fs.readFileSync(manager.channelFile,'utf8')).chzzk.name,'New name');
+  }finally{fs.renameSync=rename;cleanup();}
+});
+
+test('profile refresh loads a newly connected Twitch picture while a CHZZK request is still pending',async()=>{
+  const held=Promise.withResolvers(),entered=Promise.withResolvers(),visible=Promise.withResolvers();
+  const png=Buffer.from([137,80,78,71,13,10,26,10]);let reads=0,timer,first,second;
+  const {manager,cleanup}=fixture({twitchClientId:'fixture-client'},async url=>{
+    if(url.startsWith('https://api.chzzk.naver.com/')){entered.resolve();await held.promise;return {ok:true,json:async()=>({code:200,content:{channelId:'f'.repeat(32),channelName:'CHZZK'}})};}
+    if(url==='https://api.twitch.tv/helix/users'){reads++;return {ok:true,json:async()=>({data:[{id:'fixture-user',display_name:'New Twitch',profile_image_url:'https://static-cdn.jtvnw.net/avatar.png'}]})};}
+    if(url==='https://static-cdn.jtvnw.net/avatar.png')return new Response(png,{headers:{'Content-Type':'image/png'}});
+    throw Error('Unexpected profile request');
+  });
+  try{
+    manager.chzzk={channelId:'f'.repeat(32),name:'CHZZK'};
+    first=manager.refreshProfiles();await entered.promise;
+    const account={userId:'fixture-user',name:'Twitch',clientId:'fixture-client',accessToken:'fixture',expiresAt:Date.now()+3600000};
+    manager.saveAccount('twitch',account);manager.twitchValidation={account,at:Date.now()};
+    manager.notify=()=>{if(manager.snapshot().accounts.twitch.avatar)visible.resolve();};
+    second=manager.refreshProfiles();
+    await Promise.race([visible.promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('new Twitch profile was blocked by the in-flight CHZZK refresh')),1200);})]);
+    assert.equal(reads,1);assert.equal(manager.snapshot().accounts.twitch.name,'New Twitch');
+    assert.ok(manager.snapshot().accounts.twitch.avatar.startsWith('data:image/png;base64,'));
+  }finally{clearTimeout(timer);held.resolve();await Promise.allSettled([first,second]);cleanup();}
+});
+
+test('a delayed CHZZK selection cannot replace a newer selection or undo logout',async()=>{
+  const a='a'.repeat(32),b='b'.repeat(32);
+  for(const logout of [false,true]){
+    let release,started;
+    const waiting=new Promise(resolve=>{started=resolve;});
+    const {manager,cleanup}=fixture(undefined,async url=>{
+      const id=new URL(url).pathname.split('/').at(-1);
+      if(id===a){started();await new Promise(resolve=>{release=resolve;});}
+      return {ok:true,json:async()=>({code:200,content:{channelId:id,channelName:id}})};
+    });
+    try{
+      await manager.selectChzzkChannel(b);
+      const earlier=manager.selectChzzkChannel(a);await waiting;
+      if(logout)await manager.logout('chzzk');else await manager.selectChzzkChannel(b);
+      release();await earlier;
+      assert.equal(manager.chzzk?.channelId||'',logout?'':b);
+      const disk=JSON.parse(fs.readFileSync(manager.channelFile,'utf8'));
+      assert.equal(disk.chzzk?.channelId||'',logout?'':b);
+      assert.equal((await manager.chatConfig()).chzzkChannelId,logout?'':b);
+    }finally{cleanup();}
+  }
+});
+
+test('failed CHZZK avatar downloads retry on the next profile refresh',async()=>{
+  const id='c'.repeat(32),png=Buffer.from([137,80,78,71,13,10,26,10]);
+  let available=false,images=0;
+  const {manager,cleanup}=fixture(undefined,async url=>{
+    if(url.startsWith('https://api.chzzk.naver.com/'))return {ok:true,json:async()=>({code:200,content:{channelId:id,channelName:'테스트',channelImageUrl:'https://nng-phinf.pstatic.net/avatar'}})};
+    images++;return available?new Response(png,{headers:{'Content-Type':'image/png'}}):new Response('',{status:503});
+  });
+  try{
+    await manager.selectChzzkChannel(id);await manager.profileImages.get('chzzk').loading;
+    assert.equal(images,2);assert.equal(manager.snapshot().accounts.chzzk.avatar,'');
+    available=true;await manager.refreshProfiles();
+    assert.equal(images,3);assert.ok(manager.snapshot().accounts.chzzk.avatar.startsWith('data:image/png;'));
+  }finally{cleanup();}
+});
+
+test('a failed CHZZK logout or credential save preserves the selected profile image',async()=>{
+  const id='d'.repeat(32),{manager,cleanup}=fixture(undefined,async()=>({ok:true,json:async()=>({code:200,content:{channelId:id,channelName:'채널'}})}));
+  try{
+    await manager.selectChzzkChannel(id);
+    const avatar='data:image/png;base64,fixture';manager.profileImages.set('chzzk',{identity:id,at:Date.now(),avatar});
+    fs.mkdirSync(manager.channelFile+'.tmp');
+    await assert.rejects(manager.logout('chzzk'));
+    assert.equal(manager.snapshot().accounts.chzzk.avatar,avatar);
+    assert.equal(manager.snapshot().accounts.chzzk.channelId,id);
+    const previous=manager.vault.save;manager.profileImages.set('twitch',{identity:'123',at:Date.now(),avatar});
+    manager.vault.accounts.twitch={userId:'123',name:'트위치'};
+    manager.vault.save=()=>{throw Error('test save failure');};
+    assert.throws(()=>manager.saveAccount('twitch',null));manager.vault.save=previous;
+    assert.equal(manager.profileImages.get('twitch').avatar,avatar);
+  }finally{cleanup();}
 });
 test('a profile fetch completing after revocation cannot restore the avatar or account',async()=>{
   let release,started;

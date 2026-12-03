@@ -24,6 +24,7 @@ export async function aiOperation<T>(action: string, payload?: unknown): Promise
 }
 let aiSnapshot = { state: { providers: [], job: null, results: [], encrypted: false } as AiState, error: "" };
 let aiRequest: Promise<void> | null = null, aiTimer: ReturnType<typeof setTimeout> | null = null, aiUnsubscribe: (() => void) | undefined;
+let aiRevision = 0;
 const aiListeners = new Set<() => void>(), noSubscription = () => () => {};
 const getAiSnapshot = () => aiSnapshot;
 const emitAi = () => { for (const listener of aiListeners) listener(); };
@@ -33,9 +34,10 @@ const scheduleAiRefresh = () => {
 };
 async function refreshAi() {
   if (aiRequest) return aiRequest;
+  const revision = aiRevision;
   aiRequest = (async () => {
-    try { aiSnapshot = {state: await aiCall<AiState>("ai-state"), error: ""}; }
-    catch (error) { aiSnapshot = {...aiSnapshot, error: (error as Error).message}; }
+    try { const state = await aiCall<AiState>("ai-state"); if (revision === aiRevision) aiSnapshot = {state, error: ""}; }
+    catch (error) { if (revision === aiRevision) aiSnapshot = {...aiSnapshot, error: (error as Error).message}; }
     emitAi(); scheduleAiRefresh();
   })().finally(() => { aiRequest = null; });
   return aiRequest;
@@ -43,7 +45,7 @@ async function refreshAi() {
 function subscribeAi(listener: () => void) {
   aiListeners.add(listener);
   if (aiListeners.size === 1) {
-    aiUnsubscribe = window.assist?.subscribeAiState?.(state => { aiSnapshot = {state, error: ""}; emitAi(); scheduleAiRefresh(); });
+    aiUnsubscribe = window.assist?.subscribeAiState?.(state => { aiRevision++; aiSnapshot = {state, error: ""}; emitAi(); scheduleAiRefresh(); });
     void refreshAi();
   }
   return () => {
@@ -95,5 +97,5 @@ export function UsageDisplay({ job }: { job: AiJob }) {
   const number = (value?: number | null) => typeof value === "number" ? value.toLocaleString("ko-KR") : "미제공";
   const cost = job.cost;
   const basis = [cost?.source || cost?.reason, cost?.checkedAt ? "기준일: " + new Date(cost.checkedAt).toLocaleDateString("ko-KR") : ""].filter(Boolean).join(" · ");
-  return <div className="ai-usage-strip"><div><small>입력 / 출력 토큰</small><strong>{number(job.usage?.inputTokens)} / {number(job.usage?.outputTokens)}</strong></div><div><small>캐시 / 추론 토큰</small><strong>{number(job.usage?.cachedInputTokens)} / {number(job.usage?.reasoningTokens)}</strong></div><div title={basis}><small>{job.mode === "cli" && job.providerId !== "deepseek" ? "CLI 이용 요금" : cost?.estimated ? "추정 비용" : "비용"}</small><strong>{jobCostLabel(job)}</strong></div></div>;
+  return <div className="ai-usage-strip"><div><small>입력 / 출력 토큰</small><strong>{number(job.usage?.inputTokens)} / {number(job.usage?.outputTokens)}</strong></div><div><small>캐시 / 추론 토큰</small><strong>{number(job.usage?.cachedInputTokens)} / {number(job.usage?.thinkingTokens ?? job.usage?.reasoningTokens)}</strong></div><div title={basis}><small>{job.mode === "cli" && job.providerId !== "deepseek" ? "CLI 이용 요금" : cost?.estimated ? "추정 비용" : "비용"}</small><strong>{jobCostLabel(job)}</strong></div></div>;
 }

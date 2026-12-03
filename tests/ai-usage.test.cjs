@@ -20,6 +20,20 @@ function normalize(providerId, raw, source = "api") {
   return adapter.api.normalizeUsage({ raw, source });
 }
 
+test('Gemini bills visible and thinking output exactly once and prices cache hits at each verified period', () => {
+  const usage = normalize('google', { promptTokenCount: 100, cachedContentTokenCount: 40, candidatesTokenCount: 10, thoughtsTokenCount: 6, totalTokenCount: 116 });
+  assert.equal(usage.outputTokens, 16); assert.equal(usage.thinkingTokens, 6); assert.equal(usage.totalTokens, 116);
+  const pricing = adapterPrice('google', 'gemini-3.8-flash');
+  const current = estimateCost({ providerId: 'google', modelId: pricing.modelId, usage, pricing, at: '2026-11-28T12:00:00Z' });
+  const next = estimateCost({ providerId: 'google', modelId: pricing.modelId, usage, pricing, at: '2027-01-01T00:00:00Z' });
+  assert.equal(current.amount, .000108); assert.deepEqual(current.breakdown, { input: .000048, output: .00006 });
+  assert.equal(next.amount, .000216);
+  const withoutTotal = normalize('google', { promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 6 });
+  assert.equal(withoutTotal.totalTokens, 116);
+  const openai = normalize('openai', { input_tokens: 100, output_tokens: 16, output_tokens_details: { reasoning_tokens: 6 } });
+  assert.equal(openai.outputTokens, 16, 'providers that include thinking in output are not charged twice');
+});
+
 test("provider modules normalize input, cache, output, and reasoning token counts", () => {
   const responses = normalize("openai", {
     input_tokens: 100,
@@ -77,13 +91,13 @@ test("provider modules normalize input, cache, output, and reasoning token count
     promptTokensDetails: { cachedContentTokenCount: 10 },
     candidatesTokenCount: 8,
     thoughtsTokenCount: 6,
-    totalTokenCount: 48,
+    totalTokenCount: 54,
   });
   assert.equal(gemini.inputTokens, 40);
   assert.equal(gemini.uncachedInputTokens, 30);
   assert.equal(gemini.cachedInputTokens, 10);
   assert.equal(gemini.thinkingTokens, 6);
-  assert.equal(gemini.totalTokens, 48);
+  assert.equal(gemini.totalTokens, 54);
 });
 
 test("estimates cached and uncached usage once from an exact imported model price", () => {
@@ -180,8 +194,7 @@ test("Gemini date-based introductory rate expires at its published period bounda
 
   const cachedUsage = normalize("google", { promptTokenCount: 100, cachedContentTokenCount: 40, candidatesTokenCount: 10 });
   const cached = estimateCost({ providerId: "google", modelId: row.modelId, usage: cachedUsage, pricing: [row], at: "2026-10-06T12:00:00Z" });
-  assert.equal(cached.amount, null);
-  assert.match(cached.reason, /cached-input price/);
+  assert.equal(cached.amount, .0000855);
 });
 
 test("unknown cache prices and unlisted exact model IDs remain unpriced", () => {

@@ -16,12 +16,14 @@ export type RaffleDraw = {
   endsAt: number;
 };
 export type WinnerChatMessage = {
+  token?: string;
   id: string | null;
   text: string;
   timestamp: number;
   receivedAt: number;
 };
 export type WinnerChat = {
+  loading?:boolean;
   drawId: string;
   lastMessage: WinnerChatMessage | null;
   messages: WinnerChatMessage[];
@@ -34,6 +36,8 @@ export type RaffleState = {
   title: string;
   active: boolean;
   openedAt: number;
+  resumedAt?: number;
+  elapsedMs?: number;
   endsAt: number | null;
   closedAt?: number;
   reason?: string;
@@ -48,6 +52,7 @@ export type RaffleState = {
   candidates: Participant[];
   candidateCount: number;
   rosterRevision?: number;
+  eligibilityRevision?: number;
   eligibleCount: number;
   draws: RaffleDraw[];
   latestDraw: RaffleDraw | null;
@@ -55,6 +60,8 @@ export type RaffleState = {
 };
 export type DonationPoll = {
   id: string;
+  dataPlatforms?: AudiencePlatform[];
+  resultsHidden?: boolean;
   settingsRevision?: number;
   timerDurationSeconds?: number|null;
   question: string;

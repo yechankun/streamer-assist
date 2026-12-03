@@ -1,0 +1,194 @@
+{
+  "provenance": "Pre-fix replay-parsers.cjs in the audited worktree; synthetic inputs only",
+  "source": {
+    "platform": "chzzk",
+    "videoId": "123",
+    "startedAt": 1793491200000
+  },
+  "duplicate": {
+    "raw": [
+      {
+        "userIdHash": "viewer",
+        "content": "same donation",
+        "messageTypeCode": 10,
+        "playerMessageTime": 1000,
+        "messageTime": 1793491201000,
+        "profile": "{\"nickname\":\"Viewer\"}",
+        "extras": {
+          "payAmount": 5000
+        }
+      },
+      {
+        "userIdHash": "viewer",
+        "content": "same donation",
+        "messageTypeCode": 10,
+        "playerMessageTime": 1000,
+        "messageTime": 1793491201000,
+        "profile": "{\"nickname\":\"Viewer\"}",
+        "extras": "{\"payAmount\":5000}"
+      }
+    ],
+    "parsed": [
+      {
+        "platform": "chzzk",
+        "id": "fd0b18a6f7ddccb26aa6dc4a7fde37bb32871854423c90be28415e5e5d95b014",
+        "userId": "viewer",
+        "name": "Viewer",
+        "text": "same donation",
+        "timestamp": 1793491201000,
+        "replayTimeBasis": "platform",
+        "subscriber": false,
+        "replay": true,
+        "videoId": "123",
+        "offsetMs": 1000,
+        "kind": "donation",
+        "currency": "KRW",
+        "amountMicros": 5000000000,
+        "providerType": "replay"
+      },
+      {
+        "platform": "chzzk",
+        "id": "11d71b35f0bdc66ddf5f239ec02e8f2e9c072404c814cbda2922f349f1b5d0ff",
+        "userId": "viewer",
+        "name": "Viewer",
+        "text": "same donation",
+        "timestamp": 1793491201000,
+        "replayTimeBasis": "platform",
+        "subscriber": false,
+        "replay": true,
+        "videoId": "123",
+        "offsetMs": 1000,
+        "kind": "donation",
+        "currency": "KRW",
+        "amountMicros": 5000000000,
+        "providerType": "replay"
+      }
+    ]
+  },
+  "hidden": {
+    "raw": [
+      {
+        "userIdHash": "viewer",
+        "content": "public",
+        "messageTypeCode": 10,
+        "playerMessageTime": 1000,
+        "messageTime": 1793491201000,
+        "profile": "{\"nickname\":\"Viewer\"}",
+        "extras": {},
+        "messageId": "public-chat"
+      },
+      {
+        "userIdHash": "viewer",
+        "content": "hidden",
+        "messageTypeCode": 10,
+        "playerMessageTime": 1000,
+        "messageTime": 1793491201000,
+        "profile": "{\"nickname\":\"Viewer\"}",
+        "extras": {},
+        "messageId": "hidden-chat",
+        "messageStatusType": "HIDDEN"
+      },
+      {
+        "userIdHash": "viewer",
+        "content": "same donation",
+        "messageTypeCode": 10,
+        "playerMessageTime": 1000,
+        "messageTime": 1793491201000,
+        "profile": "{\"nickname\":\"Viewer\"}",
+        "extras": {
+          "payAmount": 1000
+        },
+        "messageId": "public-tip"
+      },
+      {
+        "userIdHash": "viewer",
+        "content": "same donation",
+        "messageTypeCode": 10,
+        "playerMessageTime": 1000,
+        "messageTime": 1793491201000,
+        "profile": "{\"nickname\":\"Viewer\"}",
+        "extras": {
+          "payAmount": 5000
+        },
+        "messageId": "hidden-tip",
+        "messageStatusType": "HIDDEN"
+      }
+    ],
+    "parsed": [
+      {
+        "platform": "chzzk",
+        "id": "public-chat",
+        "userId": "viewer",
+        "name": "Viewer",
+        "text": "public",
+        "timestamp": 1793491201000,
+        "replayTimeBasis": "platform",
+        "subscriber": false,
+        "replay": true,
+        "videoId": "123",
+        "offsetMs": 1000
+      },
+      {
+        "platform": "chzzk",
+        "id": "hidden-chat",
+        "userId": "viewer",
+        "name": "Viewer",
+        "text": "hidden",
+        "timestamp": 1793491201000,
+        "replayTimeBasis": "platform",
+        "subscriber": false,
+        "replay": true,
+        "videoId": "123",
+        "offsetMs": 1000
+      },
+      {
+        "platform": "chzzk",
+        "id": "public-tip",
+        "userId": "viewer",
+        "name": "Viewer",
+        "text": "same donation",
+        "timestamp": 1793491201000,
+        "replayTimeBasis": "platform",
+        "subscriber": false,
+        "replay": true,
+        "videoId": "123",
+        "offsetMs": 1000,
+        "kind": "donation",
+        "currency": "KRW",
+        "amountMicros": 1000000000,
+        "providerType": "replay"
+      },
+      {
+        "platform": "chzzk",
+        "id": "hidden-tip",
+        "userId": "viewer",
+        "name": "Viewer",
+        "text": "same donation",
+        "timestamp": 1793491201000,
+        "replayTimeBasis": "platform",
+        "subscriber": false,
+        "replay": true,
+        "videoId": "123",
+        "offsetMs": 1000,
+        "kind": "donation",
+        "currency": "KRW",
+        "amountMicros": 5000000000,
+        "providerType": "replay"
+      }
+    ]
+  },
+  "bits": {
+    "platform": "twitch",
+    "id": "cheer-estimate",
+    "userId": null,
+    "name": "",
+    "text": "Cheer100",
+    "timestamp": 1793491201000,
+    "replayTimeBasis": "platform",
+    "subscriber": false,
+    "roles": [],
+    "replay": true,
+    "videoId": "123",
+    "offsetMs": 1000
+  }
+}

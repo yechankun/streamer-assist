@@ -2,6 +2,10 @@
 
 [English](performance.md) · [개발 가이드](development.ko.md)
 
+## 늦게 도착한 닉네임 관측 색인 — 2026-12-03
+
+Node.js 24의 별도 SQLite 파일에 같은 시청자의 이름 관측 20,000건과 원문 중간 시각으로 지연 삽입한 1,000건을 기록했다. 한 번의 로컬 합성 실행은 207ms였고, 전체 원문 시각 정렬의 대조 계산과 동일한 변경 20,999회를 얻었다. 앞뒤 이름은 복합 기본 키의 범위 조회로 찾으며 SQLite 페이지 캐시는 512KiB로 설정했다. 디스크 색인의 관측 수는 기록과 함께 증가한다. 파일·WAL에서 합성 평문 닉네임 문자열이 없음을 확인했다. 이는 이름 HMAC·색인·커밋만의 측정으로 암호화 원문 저장·화면·플랫폼 수신을 포함한 앱 처리량이 아니다. 재현 파일은 `release/bug-fix-participant-history-benchmark.cjs`, 결과는 같은 이름의 `.log`다.
+
 ## 처리 경로 추가 최적화 — 2026-10-08
 
 `84aa93f`의 처리 코드와 비교했습니다. 오래된 중복 ID·프로필을 찾는 반복 탐색을 FIFO 링 큐로 바꾸고, 하이라이트 대기 구간의 계산과 불필요한 증거 배열 생성을 제거했습니다. 키워드·반복 문구 순위는 필요한 상위 항목만 유지하며 동률의 기존 순서를 보존합니다. 미저장 이벤트 수는 수용·확정 시 갱신하고, 스크롤 기록의 중복 ID 집합도 이어 사용합니다. 큰 반응 버퍼는 채팅이 완전히 끊기지 않아도 사용량이 줄면 축소합니다.
@@ -95,7 +99,7 @@ AES-GCM 테스트 저장소를 사용하므로 Windows DPAPI 실제 시간과는
 - `npm run benchmark:timeline`은 임시 합성 데이터를 만들고 정리합니다. 새 체크아웃은 현재 결과를 출력하며 이전 비교에는 로컬로 보관한 이전 코드가 필요합니다.
 - `npm run benchmark:idle`은 검증된 화면을 빌드하고 빈 임시 프로필을 측정합니다. `node scripts/benchmark-idle.cjs --sample-ms 15000 --output release/idle-performance-optimized.json`으로 위 측정 구간을 재현합니다. `--root <이전 체크아웃>`은 별도로 빌드한 이전 버전을 동일한 도구로 측정합니다. 보고서는 CPU·private memory 합계, 화면 힙·스크립트 시간, 스냅샷·IPC 횟수를 담고 개발 프로필은 사용하지 않습니다. 로컬 비교 파일은 `release/idle-performance-baseline.json`·`release/idle-performance-optimized.json`입니다.
 - `npm run build`는 `release/renderer-build-timings.json`을 기록합니다. 새 번들은 `node scripts/build.cjs --force`, 증분 타입 상태 초기화는 `.build-cache/typescript.tsbuildinfo`만 제거합니다.
-- `npm run test:desktop`은 `release/desktop-test-results.json`에 검사별 시간을 남깁니다. 선택 실행은 별도 보고서를 사용합니다.
+- `npm run test:desktop`은 `release/desktop-test-results.json`에 검사별 시간을 남깁니다. 선택 실행은 별도 보고서를 사용합니다. 선택한 묶음이 많으면 앞 두 이름·개수·해시로 파일명을 줄여 Windows 길이 제한을 피하며, JSON에는 전체 묶음 이름과 시간을 유지합니다.
 - `npm run dist:all`은 `release/build-timings.json`을 기록합니다. 겹쳐 실행되는 단계 시간을 더한 값은 전체 시간과 다릅니다.
 - 로컬 비교 보고서는 `release/build-performance-report.json`·`release/test-performance-report.json`입니다. 생성 결과는 Git에서 제외합니다.
 

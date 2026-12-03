@@ -1,0 +1,23 @@
+// Actual marker/stop IPC, encrypted checkpoints and a real forced process exit.
+// The replacement lock affects only this runner's temporary profile.
+const {app,safeStorage}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {waitFor}=require('./layout-check.cjs'),{RecordStore}=require('../electron/record-store.cjs');
+const profile=process.env.STREAMER_ASSIST_TEST_PROFILE,stage=process.env.STREAMER_ASSIST_WORKSPACE_RESTART,before=process.env.STREAMER_ASSIST_TEMP_RECOVERY_BEFORE==='1',second=stage.endsWith('-1'),kind=stage.replace(/-[01]$/,'');assert.ok(profile);fs.mkdirSync(profile,{recursive:true});app.setPath('userData',profile);fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRecord:false,trayEnabled:false,chatSpeechEnabled:false}));process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F21';global.fetch=async()=>{throw Error('External HTTP disabled in temporary recovery fixture');};require('../electron/oauth.cjs').AuthManager.prototype.monitoringChannels=()=>[];
+let engine,phase='startup',locked=second&&kind==='locked';const em=require('../electron/engine.cjs');em.Engine=class extends em.Engine{constructor(...args){super(...args);engine=this;}};const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(locked&&path.resolve(to)===path.join(profile,'records.enc'))throw Error('fixture primary replacement locked');return rename(from,to);};
+const proofFile=path.join(profile,'temporary-proof.json'),load=()=>new RecordStore(profile,safeStorage).load(),timer=setTimeout(()=>{console.error('Temporary recovery timeout '+stage+': '+phase);app.exit(1);},25000);
+app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load',async()=>{
+ const js=(fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')'),raw=(a,p={})=>js((a,p)=>window.assist.call(a,p),a,p),call=async(a,p={})=>{const result=await raw(a,p);assert.ok(result.ok,result.error);return result.data;};
+ try{
+  await waitFor(()=>js(()=>!!document.querySelector('[data-workspace-ready="true"]')),'workspace');
+  if(!second){
+   phase='accepted marker in complete encrypted temporary checkpoint';await call('start',{title:'Temporary marker '+kind});const id=engine.current.id;await call('mark',{sessionId:id,label:'First committed marker'});locked=true;const reply=await raw('mark',{sessionId:id,label:'Second pending marker'});assert.equal(reply.ok,true);assert.equal(engine.current.markers.length,2);assert.equal(load().current.markers.length,1);
+   const temporary=JSON.parse(safeStorage.decryptString(Buffer.from(fs.readFileSync(path.join(profile,'records.enc.tmp'),'utf8'),'base64')));assert.equal(temporary.current.markers.length,2);
+   if(kind==='stop'){const stopped=await raw('stop',{sessionId:id});assert.equal(stopped.ok,false);assert.equal(engine.current.id,id);}
+   if(kind==='corrupt')fs.writeFileSync(path.join(profile,'records.enc.tmp'),'fixture corrupt temporary');
+   if(kind==='legacy'){delete temporary.recordRecovery;temporary.current.title='Rejected old-format title';fs.writeFileSync(path.join(profile,'records.enc.tmp'),safeStorage.encryptString(JSON.stringify(temporary)).toString('base64'));const time=new Date(fs.statSync(path.join(profile,'records.enc')).mtimeMs+1000);fs.utimesSync(path.join(profile,'records.enc.tmp'),time,time);}
+   fs.writeFileSync(proofFile,JSON.stringify({id}));console.log('PASS #534 seed '+kind+': visible marker count 2, primary count 1, complete temporary count 2; forced exit without quit retries.');clearTimeout(timer);app.exit(0);
+  }else{
+   phase='restore active recording without applying rejected stop';const proof=JSON.parse(fs.readFileSync(proofFile,'utf8'));assert.equal(engine.current.id,proof.id);assert.equal(engine.current.endedAt,undefined);const expected=!before&&kind!=='corrupt'?2:1;assert.equal(engine.current.markers.length,expected);assert.equal(engine.current.title,'Temporary marker '+kind);assert.equal(load().current.markers.length,kind==='locked'?1:expected);assert.equal(engine.sessions.some(row=>row.id===proof.id),false);locked=false;await call('mark',{sessionId:proof.id,label:'New marker after restart'});assert.equal(load().current.markers.length,expected+1);console.log((before?'REPRODUCED':'PASS')+' #534 '+kind+': '+JSON.stringify({restored:expected,active:!!engine.current,afterNewMarker:load().current.markers.length}));await call('stop',{sessionId:proof.id});clearTimeout(timer);app.quit();
+  }
+ }catch(error){clearTimeout(timer);console.error('FAIL temporary recovery '+stage+' '+phase+': '+error.stack);app.exit(1);}
+}));require('../electron/main.cjs');

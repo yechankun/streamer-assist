@@ -10,16 +10,97 @@ const paid=(id,user,text,amount=1e9,extra={})=>chat(user,text,{id,kind:'donation
 function pollEngine(mode='chat') {
   const e=new Engine();e.start('방송',0,1000);e.createPoll('다음 게임',['A','B','C'],mode,['chzzk','youtube'],'!투표',600,1000);return e;
 }
+test('latest single ballots follow send time across redelivery, option reordering and restart',()=>{
+  const e = pollEngine();
+  const cast = (engine, choice, timestamp, now) => engine.ingest(chat('one', '!투표' + choice, { timestamp }), now);
+  cast(e, 2, 2100, 2150);
+  cast(e, 1, 2000, 2200);
+  assert.deepEqual(e.poll.counts, [0, 1, 0]);
+  cast(e, 2, 2400, 2500); // A repeated choice is still the newest instruction.
+  e.updatePoll(pollEdit(e.poll, { options: ['B','A','C'], optionIndices: [1,0,2] }), 2550);
+  const restored = new Engine(JSON.parse(JSON.stringify(e.persisted())));
+  cast(restored, 2, 2300, 2600);
+  assert.deepEqual(restored.poll.counts, [1, 0, 0]);
+  cast(restored, 3, undefined, 2700);
+  assert.deepEqual(restored.poll.counts, [0, 0, 1]);
+  const old = restored.persisted();
+  old.voters = old.voters.map(([account,index]) => [account,index]);
+  const legacy = new Engine(old);
+  cast(legacy, 1, 2800, 2900);
+  assert.deepEqual(legacy.poll.counts, [1, 0, 0]);
+});
+test('reordered single-vote donations cannot move a newer ballot but all valid payments are counted',()=>{
+  let a = new AudienceTools();
+  a.startDonation(donation, 1000);
+  a.ingest(paid('newer','one','!투표2',1e9,{timestamp:2100}),2200);
+  a = new AudienceTools(JSON.parse(JSON.stringify(a.persisted())));
+  a.ingest(paid('older','one','!투표1',1e9,{timestamp:2000}),2300);
+  assert.deepEqual(a.donationPoll.counts,[0,1,0]);
+  assert.equal(a.donationPoll.acceptedEvents,2);
+});
 const pollEdit=(p,extra={})=>({id:p.id,revision:p.settingsRevision||0,question:p.question,options:p.options.slice(),optionIndices:p.options.map((_,i)=>i),platforms:p.platforms.slice(),chatPrefix:p.chatPrefix,...extra});
 const raffleEdit=(p,extra={})=>{const {timerSeconds,...rules}=p.config;return {id:p.id,revision:p.settingsRevision||0,title:p.title,...rules,...extra};};
 const donorEdit=(p,extra={})=>({...pollEdit(p),...p.donation,...extra});
+
+test('messages received after edits use the current prices, prefix, platform and choices across restart', () => {
+  const e = pollEngine();
+  e.updatePoll(pollEdit(e.poll, { options: ['C','A','B'], optionIndices: [2,0,1], chatPrefix: '#', platforms: ['youtube'] }), 2000);
+  e.updatePoll(pollEdit(e.poll, { options: ['B','renamed A'], optionIndices: [2,1] }), 3000);
+  const restored = new Engine(JSON.parse(JSON.stringify(e.persisted())));
+  restored.ingest(chat('v','!투표1',{timestamp:1500}),4000);
+  restored.ingest(chat('removed','!투표3',{timestamp:1550}),4001);
+  restored.ingest(chat('other','#1',{timestamp:2500,platform:'youtube'}),4002);
+  assert.deepEqual(restored.poll.counts,[1,0]);
+  let a = new AudienceTools();
+  a.startDonation({...donation, plural:true},1000);
+  a.updateDonation(donorEdit(a.donationPoll, {currency:'USD',minimumMicros:2e9,plural:false,
+    options:['댄스','노래','게임'],optionIndices:[1,0,2],platforms:['youtube'],chatPrefix:'#'}),2000);
+  a = new AudienceTools(JSON.parse(JSON.stringify(a.persisted())));
+  const first = paid('one','v','!투표1',2e9,{timestamp:1999});
+  a.ingest(first,3000); a.ingest(first,3100);
+  a.ingest(paid('two','v','#1',2e9,{platform:'youtube',timestamp:2000,currency:'USD'}),3200);
+  assert.deepEqual(a.donationPoll.counts,[1,0,0]);
+  assert.equal(a.donationPoll.acceptedEvents,1);
+});
+
+test('platform clock skew cannot select an obsolete choice order, prefix or donation price', () => {
+  for (const skew of [0, -1500]) {
+    const e = pollEngine(), a = e.audience;
+    a.startDonation({ ...donation, plural: true }, 1000);
+    const changed = { options: ['B','A','C'], optionIndices: [1,0,2], chatPrefix: '#' };
+    e.updatePoll(pollEdit(e.poll, changed), 4000);
+    a.updateDonation(donorEdit(a.donationPoll, { ...changed, minimumMicros: 2e9 }), 4000);
+    const restored = new Engine(JSON.parse(JSON.stringify(e.persisted())));
+    restored.ingest(chat('obsolete', '!투표2', { timestamp: 3900 }), 4001);
+    restored.ingest(paid('old-price','old-price','#2',1e9,{timestamp:3900}),4001);
+    for (const [i, receivedAt] of [4050,4060].entries()) {
+      restored.ingest(chat('viewer-'+i,'#2',{timestamp:receivedAt+skew}),receivedAt);
+      restored.ingest(paid('paid-'+i,'donor-'+i,'#2',2e9,{timestamp:receivedAt+skew}),receivedAt);
+    }
+    assert.deepEqual(restored.poll.counts,[0,2,0]);
+    assert.deepEqual(restored.audience.donationPoll.counts,[0,2,0]);
+    assert.equal(restored.audience.donationPoll.acceptedEvents,2);
+  }
+});
+
+test('older profile observations cannot reverse raffle eligibility after restart', () => {
+  const a = new AudienceTools();
+  a.startRaffle({...raffle, subscribersOnly:true},1000);
+  a.ingest(chat('v','hi',{name:'new',subscriber:true,timestamp:1200}),1300);
+  a.ingest(chat('v','hi',{name:'new',subscriber:true,timestamp:1600}),1700);
+  const restored = new AudienceTools(JSON.parse(JSON.stringify(a.persisted())));
+  restored.ingest(chat('v','hello',{name:'old',subscriber:false,timestamp:1400}),1800);
+  assert.deepEqual(restored.eligible().map(p=>p.name), ['new']);
+  restored.ingest(chat('v','hello',{name:'old',subscriber:false,timestamp:1900}),2000);
+  assert.equal(restored.eligible().length,0);
+});
 
 test('live poll rename, empty-choice removal and addition preserve ballots and remap subsequent changes',()=>{
   const e=pollEngine();e.ingest(chat('one','!투표1'),1100);e.ingest(chat('two','!투표3'),1101);
   const id=e.poll.id, opened=e.poll.openedAt, deadline=e.poll.endsAt;
   e.updatePoll(pollEdit(e.poll,{question:'수정한 질문',options:['C 수정','A 수정','새 선택'],optionIndices:[2,0,null],chatPrefix:'!골라'}),2000);
   assert.equal(e.poll.id,id);assert.equal(e.poll.openedAt,opened);assert.equal(e.poll.endsAt,deadline);
-  assert.deepEqual(e.poll.counts,[1,1,0]);assert.deepEqual([...e.voters],[['chzzk:one',1],['chzzk:two',0]]);
+  assert.deepEqual(e.poll.counts,[1,1,0]);assert.deepEqual(e.persisted().voters,[['chzzk:one',1,1100],['chzzk:two',0,1101]]);
   e.ingest(chat('one','!투표3'),2100);assert.deepEqual(e.poll.counts,[1,1,0]);
   e.ingest(chat('one','!골라3'),2101);assert.deepEqual(e.poll.counts,[1,0,1]);
   const restored=new Engine(e.persisted());restored.ingest(chat('two','!골라3'),2200);
@@ -98,7 +179,7 @@ test('switching donation counting modes retains plural contributions and the lat
 test('YouTube deletion and retention remember data provenance after repeated platform changes',()=>{
   const e=pollEngine();e.ingest(chat('youtube','!투표1',{platform:'youtube'}),1100);
   e.updatePoll(pollEdit(e.poll,{platforms:['chzzk']}),1200);
-  for(let i=0;i<35;i++)e.updatePoll(pollEdit(e.poll),1300+i);
+  for(let i=0;i<35;i++)e.updatePoll(pollEdit(e.poll,{question:'수정 '+i}),1300+i);
   assert.equal(e.poll.settingsHistory.length,30);assert.ok(e.poll.dataPlatforms.includes('youtube'));
   const a=e.audience;a.startDonation(donation,1000);a.ingest(paid('yt','yt','!투표1',1e9,{platform:'youtube'}),1100);
   a.updateDonation(donorEdit(a.donationPoll,{platforms:['chzzk']}),1200);
@@ -110,4 +191,27 @@ test('YouTube deletion and retention remember data provenance after repeated pla
   assert.equal(clean.audience.raffle.candidates.length,1);assert.equal(clean.audience.raffle.candidates[0].userId,'keep');
   assert.equal(expireYoutubeRecords(saved,[],2000).poll,null);
   assert.equal(expireYoutubeRecords(saved,[],500).poll.id,e.poll.id,'new records remain until retention expires');
+});
+
+test('unchanged settings preserve live poll revisions and allow another open draft to apply', () => {
+  const e = pollEngine(), a = e.audience;
+  a.startDonation(donation, 1000);
+  a.startRaffle(raffle, 1000);
+  e.ingest(chat('viewer'), 1100);
+  const pollDraft = pollEdit(e.poll, { chatPrefix: '!새투표' });
+  const donorDraft = donorEdit(a.donationPoll, { minimumMicros: 2e9 });
+  const raffleDraft = raffleEdit(a.raffle, { title: '바꾼 제목' });
+  const before = JSON.stringify(e.persisted());
+  e.updatePoll(pollEdit(e.poll), 1200);
+  a.updateDonation(donorEdit(a.donationPoll), 1200);
+  a.updateRaffle(raffleEdit(a.raffle), 1200);
+  assert.equal(JSON.stringify(e.persisted()), before);
+  e.updatePoll(pollDraft, 1300);
+  a.updateDonation(donorDraft, 1300);
+  a.updateRaffle(raffleDraft, 1300);
+  assert.equal(e.poll.chatPrefix, '!새투표');
+  assert.equal(a.donationPoll.donation.minimumMicros, 2e9);
+  assert.equal(a.raffle.title, '바꾼 제목');
+  assert.throws(() => e.updatePoll(pollDraft, 1400), /다른 창/);
+  assert.throws(() => a.updateDonation(donorDraft, 1400), /다른 창/);
 });

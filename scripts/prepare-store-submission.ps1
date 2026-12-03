@@ -8,6 +8,7 @@ if ($UpdatePublished -and ($RecreateEmptyDraft -or $BackupOnly -or $CreateNewDra
 . (Join-Path $PSScriptRoot 'store-draft-backup.ps1')
 . (Join-Path $PSScriptRoot 'store-response-report.ps1')
 . (Join-Path $PSScriptRoot 'store-update-state.ps1')
+. (Join-Path $PSScriptRoot 'store-upload-assets.ps1')
 if ($RecoverUnchangedDraft -and !$UpdatePublished) { throw 'Published-draft recovery requires UpdatePublished.' }
 $backupPath = Join-Path $projectRoot 'release/store-draft-backup.json'
 if ($ReplaceNameFailureDraft -and ($CreateNewDraft -or $RecreateEmptyDraft -or $BackupOnly)) { throw 'Name failure replacement cannot use other draft creation modes.' }
@@ -58,6 +59,8 @@ try {
   if ($packageName -ne $metadata.file) { throw 'The package filename must be a simple filename.' }
   $packagePath = Join-Path $projectRoot ('release/' + $packageName)
   if (!(Test-Path -LiteralPath $packagePath)) { throw 'Validated MSIX package missing.' }
+  $expectedAppVersion = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json).version
+  & (Join-Path $PSScriptRoot 'verify-msix.ps1') -PackagePath $packagePath -MetadataPath (Join-Path $projectRoot 'release/store-package.json') -ExpectedAppVersion $expectedAppVersion
   # Validate all local submission assets before creating or deleting a Store draft.
   $preflightListing = Get-Content -LiteralPath (Join-Path $projectRoot 'docs/store-listing.json') -Raw | ConvertFrom-Json
   if (!$preflightListing.PSObject.Properties['ko-kr'] -or !$preflightListing.PSObject.Properties['en-us']) { throw 'Both Store locales are required.' }
@@ -65,8 +68,6 @@ try {
   $screenNames = @($screens | ForEach-Object { $_.name })
   if ($screens.Count -notin (1..10) -or @($screenNames | Sort-Object -Unique).Count -ne $screens.Count) { throw 'Expected 1–10 distinct desktop screenshots.' }
   if ($metadata.packageVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Invalid Store package version.' }
-  $imagePrefix = 'Images/' + $metadata.packageVersion + '-'
-  $screenshotFiles = @($screenNames | ForEach-Object { $imagePrefix + $_ + '.png' })
   foreach ($screen in $screens) {
     if ($screen.name -cnotmatch '^[a-z0-9-]+$' -or !$screen.'ko-kr' -or !$screen.'en-us') { throw 'Invalid screenshot name or missing caption.' }
   }
@@ -75,6 +76,9 @@ try {
       ForEach-Object { 'docs/store-assets/screenshots/' + $_ + '.png' })) {
     if (!(Test-Path -LiteralPath (Join-Path $projectRoot $relativePath))) { throw 'A required Store submission asset is missing.' }
   }
+  $screenshotFiles = @(foreach ($name in $screenNames) {
+    Get-StoreScreenshotFile -Version $metadata.packageVersion -Name $name -Path (Join-Path $projectRoot ('docs/store-assets/screenshots/' + $name + '.png'))
+  })
   $tokenBody = @{ grant_type = 'client_credentials'; client_id = $env:MSSTORE_CLIENT_ID; client_secret = $env:MSSTORE_CLIENT_SECRET; resource = 'https://manage.devcenter.microsoft.com' }
   try {
     $tokenResult = Invoke-RestMethod -Method Post -Uri ("https://login.microsoftonline.com/" + $env:MSSTORE_TENANT_ID + "/oauth2/token") -Body $tokenBody -ContentType 'application/x-www-form-urlencoded' -TimeoutSec 30
@@ -147,6 +151,7 @@ try {
   if ($status.status -notin @('PendingCommit', 'CommitFailed', 'PreProcessingFailed')) {
     throw 'The existing submission is not an editable draft. It was not replaced or canceled.'
   }
+  $originalDraftFingerprint = Get-StoreDraftContentFingerprint -Submission $submission
   if ($restoredSettings) {
     # Restore only the original public settings. Server-only declarations and ratings stay on the new resource.
     foreach ($property in $restoredSettings.PSObject.Properties) {
@@ -179,7 +184,6 @@ try {
       return
     }
   }
-  $originalDraftFingerprint = Get-StoreDraftContentFingerprint -Submission $submission
   $ownershipReviewNotes = Get-Content -LiteralPath (Join-Path $projectRoot 'docs/store-review-notes.txt') -Raw
   if ($ReplaceNameFailureDraft) { Assert-OwnedNameFailureDraft -App $app -Submission $submission -Status $status -ExpectedSubmissionId $submissionId -ListingData $preflightListing -PackageName $packageName -ReviewNotes $ownershipReviewNotes -ScreenshotFiles $screenshotFiles }
   $listingData = Get-Content -LiteralPath (Join-Path $projectRoot 'docs/store-listing.json') -Raw | ConvertFrom-Json
@@ -187,8 +191,8 @@ try {
   $archiveDirectory = Join-Path $projectRoot ('release/store-upload-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory((Join-Path $archiveDirectory 'Images'))
   Copy-Item -LiteralPath $packagePath -Destination (Join-Path $archiveDirectory $packageName)
-  foreach ($screen in $screenNames) {
-    Copy-Item -LiteralPath (Join-Path $projectRoot ('docs/store-assets/screenshots/' + $screen + '.png')) -Destination (Join-Path $archiveDirectory ($imagePrefix + $screen + '.png'))
+  for ($i = 0; $i -lt $screenNames.Count; $i++) {
+    Copy-Item -LiteralPath (Join-Path $projectRoot ('docs/store-assets/screenshots/' + $screenNames[$i] + '.png')) -Destination (Join-Path $archiveDirectory $screenshotFiles[$i])
   }
   Copy-Item -LiteralPath (Join-Path $projectRoot 'docs/store-assets/icon-300.png') -Destination (Join-Path $archiveDirectory 'Images/icon-300.png')
   foreach ($locale in $listingData.PSObject.Properties) {
@@ -213,10 +217,14 @@ try {
     foreach ($obsolete in @('privacyPolicy','supportContact','websiteUrl')) { $baseListing.PSObject.Properties.Remove($obsolete) }
     $existingImages = @($baseListing.images | Where-Object { $_ -and $_.imageType -ne 'Screenshot' })
     $previousScreens = @($baseListing.images | Where-Object { $_ -and $_.imageType -eq 'Screenshot' })
-    $newImages = @(foreach ($screen in $screens) {
-      $fileName = $imagePrefix + $screen.name + '.png'
+    $newImages = @(for ($i = 0; $i -lt $screens.Count; $i++) {
+      $screen = $screens[$i]
+      $fileName = $screenshotFiles[$i]
       $uploaded = $previousScreens | Where-Object { ($_.fileName -replace '\\','/') -eq $fileName -and $_.fileStatus -eq 'Uploaded' } | Select-Object -First 1
-      if ($uploaded) { $uploaded } else {
+      if ($uploaded) {
+        $uploaded | Add-Member -NotePropertyName description -NotePropertyValue $screen.$language -Force
+        $uploaded
+      } else {
         [pscustomobject]@{ fileName = $fileName; fileStatus = 'PendingUpload'; imageType = 'Screenshot'; description = $screen.$language }
       }
     })
@@ -231,11 +239,7 @@ try {
     }
     $baseListing | Add-Member -NotePropertyName images -NotePropertyValue @($existingImages + $newImages) -Force
   }
-  # Preserve unrelated packages; only replace the intended filename from this validated build.
-  $otherPackages = @($submission.applicationPackages | Where-Object { $_ -and $_.fileName -ne $packageName })
-  $submission.applicationPackages = @($otherPackages + @([pscustomobject]@{
-    fileName = $packageName; fileStatus = 'PendingUpload'; minimumDirectXVersion = 'None'; minimumSystemRam = 'None'
-  }))
+  $submission.applicationPackages = @(Get-StoreReplacementPackages -Packages $submission.applicationPackages -PackageName $packageName)
   $reviewNotes = (Get-Content -LiteralPath (Join-Path $projectRoot 'docs/store-review-notes.txt') -Raw).Trim()
   if ($reviewNotes.Length -gt 4000) { throw 'Prepared certification notes exceed the Store limit of 4000 characters.' }
   $submission.notesForCertification = ([string]$submission.notesForCertification).Trim()
@@ -286,6 +290,7 @@ try {
   if ($existingFamilies.PSObject.Properties['Team'].Value -is [bool]) { $deviceFamilies.Team = $existingFamilies.Team }
   $mutableSubmission.allowTargetFutureDeviceFamilies = $deviceFamilies
   # Finish the local upload archive before the authorized draft replacement.
+  Assert-StoreUploadFiles -Submission ([pscustomobject]$mutableSubmission) -Directory $archiveDirectory
   $zipPath = $archiveDirectory + '.zip'
   [IO.Compression.ZipFile]::CreateFromDirectory($archiveDirectory, $zipPath, [IO.Compression.CompressionLevel]::NoCompression, $false)
   if ($RecreateEmptyDraft -or $ReplaceNameFailureDraft) {
@@ -315,6 +320,16 @@ try {
     $report.status = [string]$created.status
     Save-SubmissionReport
     Write-Output 'Approved draft replaced. Existing registration settings are included in the update.'
+  } else {
+    $freshApp = Invoke-StoreRequest -Method Get -Url $appUrl -Payload $null -Stage 'Recheck app before update'
+    $freshSubmission = Invoke-StoreRequest -Method Get -Url $submissionUrl -Payload $null -Stage 'Recheck draft before update'
+    $freshStatus = Invoke-StoreRequest -Method Get -Url ($submissionUrl + '/status') -Payload $null -Stage 'Recheck draft status before update'
+    if ($freshApp.id -ne $app.id -or $freshApp.packageIdentityName -ne $metadata.identityName -or $freshApp.publisherName -ne $metadata.publisher -or
+        [string]$freshApp.pendingApplicationSubmission.id -ne $submissionId -or [string]$freshApp.lastPublishedApplicationSubmission.id -ne [string]$app.lastPublishedApplicationSubmission.id -or
+        $freshStatus.status -notin @('PendingCommit','CommitFailed','PreProcessingFailed') -or
+        (Get-StoreDraftContentFingerprint -Submission $freshSubmission) -ne $originalDraftFingerprint) {
+      throw 'The Store app or draft changed during preparation. No update was sent.'
+    }
   }
   try {
     $updated = Invoke-StoreRequest -Method Put -Url $submissionUrl -Payload $mutableSubmission -Stage 'Prepare submission'

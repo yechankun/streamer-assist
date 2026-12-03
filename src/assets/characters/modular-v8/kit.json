@@ -1,0 +1,8395 @@
+{
+  "version": 8,
+  "style": "retro-2d-two-head",
+  "width": 32,
+  "height": 40,
+  "anchors": {
+    "eyes": [
+      [
+        12,
+        15
+      ],
+      [
+        20,
+        15
+      ]
+    ],
+    "neck": [
+      16,
+      22
+    ],
+    "wrists": [
+      [
+        9,
+        30
+      ],
+      [
+        23,
+        30
+      ]
+    ],
+    "waist": [
+      16,
+      30
+    ],
+    "ankles": [
+      [
+        13,
+        35
+      ],
+      [
+        20,
+        35
+      ]
+    ]
+  },
+  "groups": {
+    "hair": [
+      {
+        "id": "swept",
+        "label": "옆가르마",
+        "defaultTint": "walnut",
+        "back": [
+          "swept-rear"
+        ],
+        "front": [
+          "swept-front"
+        ],
+        "coveredBack": [
+          "swept-worn-rear"
+        ],
+        "coveredFront": [
+          "swept-worn-front"
+        ]
+      },
+      {
+        "id": "bob",
+        "label": "단발",
+        "defaultTint": "walnut",
+        "back": [
+          "bob-rear"
+        ],
+        "front": [
+          "bob-front"
+        ],
+        "coveredBack": [
+          "bob-worn-rear"
+        ],
+        "coveredFront": [
+          "bob-worn-front"
+        ]
+      },
+      {
+        "id": "ponytail",
+        "label": "포니테일",
+        "defaultTint": "walnut",
+        "back": [
+          "ponytail-rear"
+        ],
+        "front": [
+          "ponytail-front"
+        ],
+        "coveredBack": [
+          "ponytail-worn-rear"
+        ],
+        "coveredFront": [
+          "ponytail-worn-front"
+        ]
+      },
+      {
+        "id": "crop",
+        "label": "짧은 머리",
+        "defaultTint": "ink",
+        "back": [
+          "crop-rear"
+        ],
+        "front": [
+          "crop-front"
+        ],
+        "coveredBack": [
+          "crop-worn-rear"
+        ],
+        "coveredFront": [
+          "crop-worn-front"
+        ]
+      },
+      {
+        "id": "waves",
+        "label": "긴 머리",
+        "defaultTint": "walnut",
+        "back": [
+          "waves-rear"
+        ],
+        "front": [
+          "waves-front"
+        ],
+        "coveredBack": [
+          "waves-worn-rear"
+        ],
+        "coveredFront": [
+          "waves-worn-front"
+        ]
+      },
+      {
+        "id": "twins",
+        "label": "양갈래",
+        "defaultTint": "walnut",
+        "back": [
+          "twins-rear"
+        ],
+        "front": [
+          "twins-front"
+        ],
+        "coveredBack": [
+          "twins-worn-rear"
+        ],
+        "coveredFront": [
+          "twins-worn-front"
+        ]
+      }
+    ],
+    "top": [
+      {
+        "id": "zip",
+        "label": "지퍼 재킷",
+        "defaultTint": "sage",
+        "back": [
+          "collar-rear"
+        ],
+        "front": [
+          "zip-front"
+        ]
+      },
+      {
+        "id": "cardigan",
+        "label": "카디건",
+        "defaultTint": "coral",
+        "back": [],
+        "front": [
+          "cardigan-front"
+        ]
+      },
+      {
+        "id": "knit",
+        "label": "라운드 니트",
+        "defaultTint": "oat",
+        "back": [],
+        "front": [
+          "knit-front"
+        ]
+      },
+      {
+        "id": "denim",
+        "label": "데님 재킷",
+        "defaultTint": "denim",
+        "back": [
+          "collar-rear"
+        ],
+        "front": [
+          "denim-front"
+        ]
+      },
+      {
+        "id": "stripe",
+        "label": "줄무늬 티",
+        "defaultTint": "sage",
+        "back": [],
+        "front": [
+          "stripe-front"
+        ]
+      },
+      {
+        "id": "hoodie",
+        "label": "후드티",
+        "defaultTint": "plum",
+        "back": [
+          "hood-rear"
+        ],
+        "front": [
+          "hoodie-front"
+        ],
+        "blockedAccessories": [
+          "headphones",
+          "bowtie"
+        ]
+      }
+    ],
+    "bottom": [
+      {
+        "id": "trousers",
+        "label": "일자 바지",
+        "defaultTint": "ink",
+        "back": [],
+        "front": [
+          "trousers-front"
+        ]
+      },
+      {
+        "id": "cargo",
+        "label": "카고 바지",
+        "defaultTint": "sage",
+        "back": [],
+        "front": [
+          "cargo-front"
+        ]
+      },
+      {
+        "id": "shorts",
+        "label": "반바지",
+        "defaultTint": "caramel",
+        "back": [],
+        "front": [
+          "shorts-front"
+        ]
+      },
+      {
+        "id": "skirt",
+        "label": "치마와 레깅스",
+        "defaultTint": "ink",
+        "back": [
+          "leggings-rear"
+        ],
+        "front": [
+          "skirt-front"
+        ]
+      }
+    ],
+    "footwear": [
+      {
+        "id": "sneakers",
+        "label": "스니커즈",
+        "defaultTint": "oat",
+        "back": [],
+        "front": [
+          "sneakers-front"
+        ]
+      },
+      {
+        "id": "boots",
+        "label": "부츠",
+        "defaultTint": "chestnut",
+        "back": [],
+        "front": [
+          "boots-front"
+        ]
+      },
+      {
+        "id": "loafers",
+        "label": "로퍼",
+        "defaultTint": "ink",
+        "back": [],
+        "front": [
+          "loafers-front"
+        ]
+      },
+      {
+        "id": "teal-shoes",
+        "label": "운동화",
+        "defaultTint": "teal",
+        "back": [],
+        "front": [
+          "teal-shoes-front"
+        ]
+      }
+    ],
+    "hat": [
+      {
+        "id": "beanie",
+        "label": "비니",
+        "defaultTint": "ochre",
+        "back": [],
+        "front": [
+          "beanie-front"
+        ],
+        "coversHair": true
+      },
+      {
+        "id": "cap",
+        "label": "야구모자",
+        "defaultTint": "sage",
+        "back": [
+          "cap-band-rear"
+        ],
+        "front": [
+          "cap-front"
+        ],
+        "coversHair": true
+      },
+      {
+        "id": "beret",
+        "label": "베레모",
+        "defaultTint": "denim",
+        "back": [],
+        "front": [
+          "beret-front"
+        ],
+        "coversHair": true
+      },
+      {
+        "id": "earflap",
+        "label": "귀덮개 모자",
+        "defaultTint": "denim",
+        "back": [
+          "earflap-far-rear"
+        ],
+        "front": [
+          "earflap-front"
+        ],
+        "coversHair": true
+      }
+    ],
+    "accessory": [
+      {
+        "id": "round-glasses",
+        "label": "둥근 안경",
+        "defaultTint": "caramel",
+        "back": [
+          "glasses-temples-rear"
+        ],
+        "front": [
+          "round-glasses-front"
+        ]
+      },
+      {
+        "id": "square-glasses",
+        "label": "사각 안경",
+        "defaultTint": "ink",
+        "back": [
+          "glasses-temples-rear"
+        ],
+        "front": [
+          "square-glasses-front"
+        ]
+      },
+      {
+        "id": "scarf",
+        "label": "머플러",
+        "defaultTint": "teal",
+        "back": [
+          "scarf-rear"
+        ],
+        "front": [
+          "scarf-front"
+        ]
+      },
+      {
+        "id": "headphones",
+        "label": "헤드셋",
+        "defaultTint": "ink",
+        "back": [
+          "headphones-band-rear"
+        ],
+        "front": [
+          "headphones-front"
+        ]
+      },
+      {
+        "id": "bowtie",
+        "label": "나비넥타이",
+        "defaultTint": "coral",
+        "back": [],
+        "front": [
+          "bowtie-front"
+        ]
+      },
+      {
+        "id": "pendant",
+        "label": "목걸이",
+        "defaultTint": "caramel",
+        "back": [
+          "pendant-rear"
+        ],
+        "front": [
+          "pendant-front"
+        ]
+      }
+    ]
+  },
+  "atlases": [
+    {
+      "file": "two-head-sprites.png",
+      "width": 512,
+      "height": 2200,
+      "sha256": "6c55d67d1f440f7dd6d583040363a2fe979dcd3518c50812ce984f4fcebfba04"
+    }
+  ],
+  "frames": {
+    "body": {
+      "skin-0": {
+        "page": 0,
+        "src": [
+          0,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-1": {
+        "page": 0,
+        "src": [
+          32,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-2": {
+        "page": 0,
+        "src": [
+          64,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-3": {
+        "page": 0,
+        "src": [
+          96,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-4": {
+        "page": 0,
+        "src": [
+          128,
+          0,
+          32,
+          40
+        ]
+      }
+    },
+    "face": {
+      "skin-0": {
+        "page": 0,
+        "src": [
+          160,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-1": {
+        "page": 0,
+        "src": [
+          192,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-2": {
+        "page": 0,
+        "src": [
+          224,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-3": {
+        "page": 0,
+        "src": [
+          256,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-4": {
+        "page": 0,
+        "src": [
+          288,
+          0,
+          32,
+          40
+        ]
+      }
+    },
+    "hands": {
+      "skin-0": {
+        "page": 0,
+        "src": [
+          320,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-1": {
+        "page": 0,
+        "src": [
+          352,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-2": {
+        "page": 0,
+        "src": [
+          384,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-3": {
+        "page": 0,
+        "src": [
+          416,
+          0,
+          32,
+          40
+        ]
+      },
+      "skin-4": {
+        "page": 0,
+        "src": [
+          448,
+          0,
+          32,
+          40
+        ]
+      }
+    },
+    "swept-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          480,
+          0,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          0,
+          40,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          32,
+          40,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          64,
+          40,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          96,
+          40,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          128,
+          40,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          160,
+          40,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          192,
+          40,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          224,
+          40,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          256,
+          40,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          288,
+          40,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          320,
+          40,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          352,
+          40,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          384,
+          40,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          416,
+          40,
+          32,
+          40
+        ]
+      }
+    },
+    "swept-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          448,
+          40,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          480,
+          40,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          0,
+          80,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          32,
+          80,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          64,
+          80,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          96,
+          80,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          128,
+          80,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          160,
+          80,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          192,
+          80,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          224,
+          80,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          256,
+          80,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          288,
+          80,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          320,
+          80,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          352,
+          80,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          384,
+          80,
+          32,
+          40
+        ]
+      }
+    },
+    "swept-worn-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          416,
+          80,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          448,
+          80,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          480,
+          80,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          0,
+          120,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          32,
+          120,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          64,
+          120,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          96,
+          120,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          128,
+          120,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          160,
+          120,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          192,
+          120,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          224,
+          120,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          256,
+          120,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          288,
+          120,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          320,
+          120,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          352,
+          120,
+          32,
+          40
+        ]
+      }
+    },
+    "swept-worn-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          384,
+          120,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          416,
+          120,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          448,
+          120,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          480,
+          120,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          0,
+          160,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          32,
+          160,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          64,
+          160,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          96,
+          160,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          128,
+          160,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          160,
+          160,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          192,
+          160,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          224,
+          160,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          256,
+          160,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          288,
+          160,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          320,
+          160,
+          32,
+          40
+        ]
+      }
+    },
+    "bob-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          352,
+          160,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          384,
+          160,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          416,
+          160,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          448,
+          160,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          480,
+          160,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          0,
+          200,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          32,
+          200,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          64,
+          200,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          96,
+          200,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          128,
+          200,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          160,
+          200,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          192,
+          200,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          224,
+          200,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          256,
+          200,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          288,
+          200,
+          32,
+          40
+        ]
+      }
+    },
+    "bob-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          320,
+          200,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          352,
+          200,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          384,
+          200,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          416,
+          200,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          448,
+          200,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          480,
+          200,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          0,
+          240,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          32,
+          240,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          64,
+          240,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          96,
+          240,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          128,
+          240,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          160,
+          240,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          192,
+          240,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          224,
+          240,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          256,
+          240,
+          32,
+          40
+        ]
+      }
+    },
+    "bob-worn-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          288,
+          240,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          320,
+          240,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          352,
+          240,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          384,
+          240,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          416,
+          240,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          448,
+          240,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          480,
+          240,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          0,
+          280,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          32,
+          280,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          64,
+          280,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          96,
+          280,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          128,
+          280,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          160,
+          280,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          192,
+          280,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          224,
+          280,
+          32,
+          40
+        ]
+      }
+    },
+    "bob-worn-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          256,
+          280,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          288,
+          280,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          320,
+          280,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          352,
+          280,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          384,
+          280,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          416,
+          280,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          448,
+          280,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          480,
+          280,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          0,
+          320,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          32,
+          320,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          64,
+          320,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          96,
+          320,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          128,
+          320,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          160,
+          320,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          192,
+          320,
+          32,
+          40
+        ]
+      }
+    },
+    "ponytail-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          224,
+          320,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          256,
+          320,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          288,
+          320,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          320,
+          320,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          352,
+          320,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          384,
+          320,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          416,
+          320,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          448,
+          320,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          480,
+          320,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          0,
+          360,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          32,
+          360,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          64,
+          360,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          96,
+          360,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          128,
+          360,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          160,
+          360,
+          32,
+          40
+        ]
+      }
+    },
+    "ponytail-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          192,
+          360,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          224,
+          360,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          256,
+          360,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          288,
+          360,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          320,
+          360,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          352,
+          360,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          384,
+          360,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          416,
+          360,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          448,
+          360,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          480,
+          360,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          0,
+          400,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          32,
+          400,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          64,
+          400,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          96,
+          400,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          128,
+          400,
+          32,
+          40
+        ]
+      }
+    },
+    "ponytail-worn-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          160,
+          400,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          192,
+          400,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          224,
+          400,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          256,
+          400,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          288,
+          400,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          320,
+          400,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          352,
+          400,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          384,
+          400,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          416,
+          400,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          448,
+          400,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          480,
+          400,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          0,
+          440,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          32,
+          440,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          64,
+          440,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          96,
+          440,
+          32,
+          40
+        ]
+      }
+    },
+    "ponytail-worn-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          128,
+          440,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          160,
+          440,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          192,
+          440,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          224,
+          440,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          256,
+          440,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          288,
+          440,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          320,
+          440,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          352,
+          440,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          384,
+          440,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          416,
+          440,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          448,
+          440,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          480,
+          440,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          0,
+          480,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          32,
+          480,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          64,
+          480,
+          32,
+          40
+        ]
+      }
+    },
+    "crop-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          96,
+          480,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          128,
+          480,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          160,
+          480,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          192,
+          480,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          224,
+          480,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          256,
+          480,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          288,
+          480,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          320,
+          480,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          352,
+          480,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          384,
+          480,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          416,
+          480,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          448,
+          480,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          480,
+          480,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          0,
+          520,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          32,
+          520,
+          32,
+          40
+        ]
+      }
+    },
+    "crop-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          64,
+          520,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          96,
+          520,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          128,
+          520,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          160,
+          520,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          192,
+          520,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          224,
+          520,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          256,
+          520,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          288,
+          520,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          320,
+          520,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          352,
+          520,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          384,
+          520,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          416,
+          520,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          448,
+          520,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          480,
+          520,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          0,
+          560,
+          32,
+          40
+        ]
+      }
+    },
+    "crop-worn-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          32,
+          560,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          64,
+          560,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          96,
+          560,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          128,
+          560,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          160,
+          560,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          192,
+          560,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          224,
+          560,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          256,
+          560,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          288,
+          560,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          320,
+          560,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          352,
+          560,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          384,
+          560,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          416,
+          560,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          448,
+          560,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          480,
+          560,
+          32,
+          40
+        ]
+      }
+    },
+    "crop-worn-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          0,
+          600,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          32,
+          600,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          64,
+          600,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          96,
+          600,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          128,
+          600,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          160,
+          600,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          192,
+          600,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          224,
+          600,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          256,
+          600,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          288,
+          600,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          320,
+          600,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          352,
+          600,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          384,
+          600,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          416,
+          600,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          448,
+          600,
+          32,
+          40
+        ]
+      }
+    },
+    "waves-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          480,
+          600,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          0,
+          640,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          32,
+          640,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          64,
+          640,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          96,
+          640,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          128,
+          640,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          160,
+          640,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          192,
+          640,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          224,
+          640,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          256,
+          640,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          288,
+          640,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          320,
+          640,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          352,
+          640,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          384,
+          640,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          416,
+          640,
+          32,
+          40
+        ]
+      }
+    },
+    "waves-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          448,
+          640,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          480,
+          640,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          0,
+          680,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          32,
+          680,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          64,
+          680,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          96,
+          680,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          128,
+          680,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          160,
+          680,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          192,
+          680,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          224,
+          680,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          256,
+          680,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          288,
+          680,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          320,
+          680,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          352,
+          680,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          384,
+          680,
+          32,
+          40
+        ]
+      }
+    },
+    "waves-worn-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          416,
+          680,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          448,
+          680,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          480,
+          680,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          0,
+          720,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          32,
+          720,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          64,
+          720,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          96,
+          720,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          128,
+          720,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          160,
+          720,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          192,
+          720,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          224,
+          720,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          256,
+          720,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          288,
+          720,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          320,
+          720,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          352,
+          720,
+          32,
+          40
+        ]
+      }
+    },
+    "waves-worn-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          384,
+          720,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          416,
+          720,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          448,
+          720,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          480,
+          720,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          0,
+          760,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          32,
+          760,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          64,
+          760,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          96,
+          760,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          128,
+          760,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          160,
+          760,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          192,
+          760,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          224,
+          760,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          256,
+          760,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          288,
+          760,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          320,
+          760,
+          32,
+          40
+        ]
+      }
+    },
+    "twins-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          352,
+          760,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          384,
+          760,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          416,
+          760,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          448,
+          760,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          480,
+          760,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          0,
+          800,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          32,
+          800,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          64,
+          800,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          96,
+          800,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          128,
+          800,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          160,
+          800,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          192,
+          800,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          224,
+          800,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          256,
+          800,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          288,
+          800,
+          32,
+          40
+        ]
+      }
+    },
+    "twins-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          320,
+          800,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          352,
+          800,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          384,
+          800,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          416,
+          800,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          448,
+          800,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          480,
+          800,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          0,
+          840,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          32,
+          840,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          64,
+          840,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          96,
+          840,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          128,
+          840,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          160,
+          840,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          192,
+          840,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          224,
+          840,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          256,
+          840,
+          32,
+          40
+        ]
+      }
+    },
+    "twins-worn-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          288,
+          840,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          320,
+          840,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          352,
+          840,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          384,
+          840,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          416,
+          840,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          448,
+          840,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          480,
+          840,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          0,
+          880,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          32,
+          880,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          64,
+          880,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          96,
+          880,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          128,
+          880,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          160,
+          880,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          192,
+          880,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          224,
+          880,
+          32,
+          40
+        ]
+      }
+    },
+    "twins-worn-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          256,
+          880,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          288,
+          880,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          320,
+          880,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          352,
+          880,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          384,
+          880,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          416,
+          880,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          448,
+          880,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          480,
+          880,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          0,
+          920,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          32,
+          920,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          64,
+          920,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          96,
+          920,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          128,
+          920,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          160,
+          920,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          192,
+          920,
+          32,
+          40
+        ]
+      }
+    },
+    "collar-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          224,
+          920,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          256,
+          920,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          288,
+          920,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          320,
+          920,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          352,
+          920,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          384,
+          920,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          416,
+          920,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          448,
+          920,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          480,
+          920,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          0,
+          960,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          32,
+          960,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          64,
+          960,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          96,
+          960,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          128,
+          960,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          160,
+          960,
+          32,
+          40
+        ]
+      }
+    },
+    "hood-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          192,
+          960,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          224,
+          960,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          256,
+          960,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          288,
+          960,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          320,
+          960,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          352,
+          960,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          384,
+          960,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          416,
+          960,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          448,
+          960,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          480,
+          960,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          0,
+          1000,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          32,
+          1000,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          64,
+          1000,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          96,
+          1000,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          128,
+          1000,
+          32,
+          40
+        ]
+      }
+    },
+    "zip-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          160,
+          1000,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          192,
+          1000,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          224,
+          1000,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          256,
+          1000,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          288,
+          1000,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          320,
+          1000,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          352,
+          1000,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          384,
+          1000,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          416,
+          1000,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          448,
+          1000,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          480,
+          1000,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          0,
+          1040,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          32,
+          1040,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          64,
+          1040,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          96,
+          1040,
+          32,
+          40
+        ]
+      }
+    },
+    "cardigan-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          128,
+          1040,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          160,
+          1040,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          192,
+          1040,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          224,
+          1040,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          256,
+          1040,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          288,
+          1040,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          320,
+          1040,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          352,
+          1040,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          384,
+          1040,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          416,
+          1040,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          448,
+          1040,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          480,
+          1040,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          0,
+          1080,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          32,
+          1080,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          64,
+          1080,
+          32,
+          40
+        ]
+      }
+    },
+    "knit-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          96,
+          1080,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          128,
+          1080,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          160,
+          1080,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          192,
+          1080,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          224,
+          1080,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          256,
+          1080,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          288,
+          1080,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          320,
+          1080,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          352,
+          1080,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          384,
+          1080,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          416,
+          1080,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          448,
+          1080,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          480,
+          1080,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          0,
+          1120,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          32,
+          1120,
+          32,
+          40
+        ]
+      }
+    },
+    "denim-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          64,
+          1120,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          96,
+          1120,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          128,
+          1120,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          160,
+          1120,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          192,
+          1120,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          224,
+          1120,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          256,
+          1120,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          288,
+          1120,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          320,
+          1120,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          352,
+          1120,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          384,
+          1120,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          416,
+          1120,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          448,
+          1120,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          480,
+          1120,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          0,
+          1160,
+          32,
+          40
+        ]
+      }
+    },
+    "stripe-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          32,
+          1160,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          64,
+          1160,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          96,
+          1160,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          128,
+          1160,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          160,
+          1160,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          192,
+          1160,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          224,
+          1160,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          256,
+          1160,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          288,
+          1160,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          320,
+          1160,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          352,
+          1160,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          384,
+          1160,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          416,
+          1160,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          448,
+          1160,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          480,
+          1160,
+          32,
+          40
+        ]
+      }
+    },
+    "hoodie-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          0,
+          1200,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          32,
+          1200,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          64,
+          1200,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          96,
+          1200,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          128,
+          1200,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          160,
+          1200,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          192,
+          1200,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          224,
+          1200,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          256,
+          1200,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          288,
+          1200,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          320,
+          1200,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          352,
+          1200,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          384,
+          1200,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          416,
+          1200,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          448,
+          1200,
+          32,
+          40
+        ]
+      }
+    },
+    "trousers-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          480,
+          1200,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          0,
+          1240,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          32,
+          1240,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          64,
+          1240,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          96,
+          1240,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          128,
+          1240,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          160,
+          1240,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          192,
+          1240,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          224,
+          1240,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          256,
+          1240,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          288,
+          1240,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          320,
+          1240,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          352,
+          1240,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          384,
+          1240,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          416,
+          1240,
+          32,
+          40
+        ]
+      }
+    },
+    "cargo-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          448,
+          1240,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          480,
+          1240,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          0,
+          1280,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          32,
+          1280,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          64,
+          1280,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          96,
+          1280,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          128,
+          1280,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          160,
+          1280,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          192,
+          1280,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          224,
+          1280,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          256,
+          1280,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          288,
+          1280,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          320,
+          1280,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          352,
+          1280,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          384,
+          1280,
+          32,
+          40
+        ]
+      }
+    },
+    "shorts-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          416,
+          1280,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          448,
+          1280,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          480,
+          1280,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          0,
+          1320,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          32,
+          1320,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          64,
+          1320,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          96,
+          1320,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          128,
+          1320,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          160,
+          1320,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          192,
+          1320,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          224,
+          1320,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          256,
+          1320,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          288,
+          1320,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          320,
+          1320,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          352,
+          1320,
+          32,
+          40
+        ]
+      }
+    },
+    "leggings-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          384,
+          1320,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          416,
+          1320,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          448,
+          1320,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          480,
+          1320,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          0,
+          1360,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          32,
+          1360,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          64,
+          1360,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          96,
+          1360,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          128,
+          1360,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          160,
+          1360,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          192,
+          1360,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          224,
+          1360,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          256,
+          1360,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          288,
+          1360,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          320,
+          1360,
+          32,
+          40
+        ]
+      }
+    },
+    "skirt-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          352,
+          1360,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          384,
+          1360,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          416,
+          1360,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          448,
+          1360,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          480,
+          1360,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          0,
+          1400,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          32,
+          1400,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          64,
+          1400,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          96,
+          1400,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          128,
+          1400,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          160,
+          1400,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          192,
+          1400,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          224,
+          1400,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          256,
+          1400,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          288,
+          1400,
+          32,
+          40
+        ]
+      }
+    },
+    "sneakers-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          320,
+          1400,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          352,
+          1400,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          384,
+          1400,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          416,
+          1400,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          448,
+          1400,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          480,
+          1400,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          0,
+          1440,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          32,
+          1440,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          64,
+          1440,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          96,
+          1440,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          128,
+          1440,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          160,
+          1440,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          192,
+          1440,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          224,
+          1440,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          256,
+          1440,
+          32,
+          40
+        ]
+      }
+    },
+    "boots-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          288,
+          1440,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          320,
+          1440,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          352,
+          1440,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          384,
+          1440,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          416,
+          1440,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          448,
+          1440,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          480,
+          1440,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          0,
+          1480,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          32,
+          1480,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          64,
+          1480,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          96,
+          1480,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          128,
+          1480,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          160,
+          1480,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          192,
+          1480,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          224,
+          1480,
+          32,
+          40
+        ]
+      }
+    },
+    "loafers-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          256,
+          1480,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          288,
+          1480,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          320,
+          1480,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          352,
+          1480,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          384,
+          1480,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          416,
+          1480,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          448,
+          1480,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          480,
+          1480,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          0,
+          1520,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          32,
+          1520,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          64,
+          1520,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          96,
+          1520,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          128,
+          1520,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          160,
+          1520,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          192,
+          1520,
+          32,
+          40
+        ]
+      }
+    },
+    "teal-shoes-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          224,
+          1520,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          256,
+          1520,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          288,
+          1520,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          320,
+          1520,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          352,
+          1520,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          384,
+          1520,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          416,
+          1520,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          448,
+          1520,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          480,
+          1520,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          0,
+          1560,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          32,
+          1560,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          64,
+          1560,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          96,
+          1560,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          128,
+          1560,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          160,
+          1560,
+          32,
+          40
+        ]
+      }
+    },
+    "beanie-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          192,
+          1560,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          224,
+          1560,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          256,
+          1560,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          288,
+          1560,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          320,
+          1560,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          352,
+          1560,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          384,
+          1560,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          416,
+          1560,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          448,
+          1560,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          480,
+          1560,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          0,
+          1600,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          32,
+          1600,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          64,
+          1600,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          96,
+          1600,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          128,
+          1600,
+          32,
+          40
+        ]
+      }
+    },
+    "cap-band-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          160,
+          1600,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          192,
+          1600,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          224,
+          1600,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          256,
+          1600,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          288,
+          1600,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          320,
+          1600,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          352,
+          1600,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          384,
+          1600,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          416,
+          1600,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          448,
+          1600,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          480,
+          1600,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          0,
+          1640,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          32,
+          1640,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          64,
+          1640,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          96,
+          1640,
+          32,
+          40
+        ]
+      }
+    },
+    "cap-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          128,
+          1640,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          160,
+          1640,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          192,
+          1640,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          224,
+          1640,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          256,
+          1640,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          288,
+          1640,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          320,
+          1640,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          352,
+          1640,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          384,
+          1640,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          416,
+          1640,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          448,
+          1640,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          480,
+          1640,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          0,
+          1680,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          32,
+          1680,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          64,
+          1680,
+          32,
+          40
+        ]
+      }
+    },
+    "beret-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          96,
+          1680,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          128,
+          1680,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          160,
+          1680,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          192,
+          1680,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          224,
+          1680,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          256,
+          1680,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          288,
+          1680,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          320,
+          1680,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          352,
+          1680,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          384,
+          1680,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          416,
+          1680,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          448,
+          1680,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          480,
+          1680,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          0,
+          1720,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          32,
+          1720,
+          32,
+          40
+        ]
+      }
+    },
+    "earflap-far-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          64,
+          1720,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          96,
+          1720,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          128,
+          1720,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          160,
+          1720,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          192,
+          1720,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          224,
+          1720,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          256,
+          1720,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          288,
+          1720,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          320,
+          1720,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          352,
+          1720,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          384,
+          1720,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          416,
+          1720,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          448,
+          1720,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          480,
+          1720,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          0,
+          1760,
+          32,
+          40
+        ]
+      }
+    },
+    "earflap-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          32,
+          1760,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          64,
+          1760,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          96,
+          1760,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          128,
+          1760,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          160,
+          1760,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          192,
+          1760,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          224,
+          1760,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          256,
+          1760,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          288,
+          1760,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          320,
+          1760,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          352,
+          1760,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          384,
+          1760,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          416,
+          1760,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          448,
+          1760,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          480,
+          1760,
+          32,
+          40
+        ]
+      }
+    },
+    "glasses-temples-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          0,
+          1800,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          32,
+          1800,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          64,
+          1800,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          96,
+          1800,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          128,
+          1800,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          160,
+          1800,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          192,
+          1800,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          224,
+          1800,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          256,
+          1800,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          288,
+          1800,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          320,
+          1800,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          352,
+          1800,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          384,
+          1800,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          416,
+          1800,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          448,
+          1800,
+          32,
+          40
+        ]
+      }
+    },
+    "round-glasses-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          480,
+          1800,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          0,
+          1840,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          32,
+          1840,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          64,
+          1840,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          96,
+          1840,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          128,
+          1840,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          160,
+          1840,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          192,
+          1840,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          224,
+          1840,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          256,
+          1840,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          288,
+          1840,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          320,
+          1840,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          352,
+          1840,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          384,
+          1840,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          416,
+          1840,
+          32,
+          40
+        ]
+      }
+    },
+    "square-glasses-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          448,
+          1840,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          480,
+          1840,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          0,
+          1880,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          32,
+          1880,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          64,
+          1880,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          96,
+          1880,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          128,
+          1880,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          160,
+          1880,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          192,
+          1880,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          224,
+          1880,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          256,
+          1880,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          288,
+          1880,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          320,
+          1880,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          352,
+          1880,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          384,
+          1880,
+          32,
+          40
+        ]
+      }
+    },
+    "scarf-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          416,
+          1880,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          448,
+          1880,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          480,
+          1880,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          0,
+          1920,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          32,
+          1920,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          64,
+          1920,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          96,
+          1920,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          128,
+          1920,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          160,
+          1920,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          192,
+          1920,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          224,
+          1920,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          256,
+          1920,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          288,
+          1920,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          320,
+          1920,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          352,
+          1920,
+          32,
+          40
+        ]
+      }
+    },
+    "scarf-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          384,
+          1920,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          416,
+          1920,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          448,
+          1920,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          480,
+          1920,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          0,
+          1960,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          32,
+          1960,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          64,
+          1960,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          96,
+          1960,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          128,
+          1960,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          160,
+          1960,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          192,
+          1960,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          224,
+          1960,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          256,
+          1960,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          288,
+          1960,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          320,
+          1960,
+          32,
+          40
+        ]
+      }
+    },
+    "headphones-band-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          352,
+          1960,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          384,
+          1960,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          416,
+          1960,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          448,
+          1960,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          480,
+          1960,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          0,
+          2000,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          32,
+          2000,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          64,
+          2000,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          96,
+          2000,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          128,
+          2000,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          160,
+          2000,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          192,
+          2000,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          224,
+          2000,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          256,
+          2000,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          288,
+          2000,
+          32,
+          40
+        ]
+      }
+    },
+    "headphones-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          320,
+          2000,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          352,
+          2000,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          384,
+          2000,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          416,
+          2000,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          448,
+          2000,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          480,
+          2000,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          0,
+          2040,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          32,
+          2040,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          64,
+          2040,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          96,
+          2040,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          128,
+          2040,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          160,
+          2040,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          192,
+          2040,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          224,
+          2040,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          256,
+          2040,
+          32,
+          40
+        ]
+      }
+    },
+    "bowtie-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          288,
+          2040,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          320,
+          2040,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          352,
+          2040,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          384,
+          2040,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          416,
+          2040,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          448,
+          2040,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          480,
+          2040,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          0,
+          2080,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          32,
+          2080,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          64,
+          2080,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          96,
+          2080,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          128,
+          2080,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          160,
+          2080,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          192,
+          2080,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          224,
+          2080,
+          32,
+          40
+        ]
+      }
+    },
+    "pendant-rear": {
+      "ink": {
+        "page": 0,
+        "src": [
+          256,
+          2080,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          288,
+          2080,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          320,
+          2080,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          352,
+          2080,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          384,
+          2080,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          416,
+          2080,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          448,
+          2080,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          480,
+          2080,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          0,
+          2120,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          32,
+          2120,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          64,
+          2120,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          96,
+          2120,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          128,
+          2120,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          160,
+          2120,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          192,
+          2120,
+          32,
+          40
+        ]
+      }
+    },
+    "pendant-front": {
+      "ink": {
+        "page": 0,
+        "src": [
+          224,
+          2120,
+          32,
+          40
+        ]
+      },
+      "walnut": {
+        "page": 0,
+        "src": [
+          256,
+          2120,
+          32,
+          40
+        ]
+      },
+      "chestnut": {
+        "page": 0,
+        "src": [
+          288,
+          2120,
+          32,
+          40
+        ]
+      },
+      "caramel": {
+        "page": 0,
+        "src": [
+          320,
+          2120,
+          32,
+          40
+        ]
+      },
+      "silver": {
+        "page": 0,
+        "src": [
+          352,
+          2120,
+          32,
+          40
+        ]
+      },
+      "oat": {
+        "page": 0,
+        "src": [
+          384,
+          2120,
+          32,
+          40
+        ]
+      },
+      "sage": {
+        "page": 0,
+        "src": [
+          416,
+          2120,
+          32,
+          40
+        ]
+      },
+      "teal": {
+        "page": 0,
+        "src": [
+          448,
+          2120,
+          32,
+          40
+        ]
+      },
+      "denim": {
+        "page": 0,
+        "src": [
+          480,
+          2120,
+          32,
+          40
+        ]
+      },
+      "mist": {
+        "page": 0,
+        "src": [
+          0,
+          2160,
+          32,
+          40
+        ]
+      },
+      "rose": {
+        "page": 0,
+        "src": [
+          32,
+          2160,
+          32,
+          40
+        ]
+      },
+      "coral": {
+        "page": 0,
+        "src": [
+          64,
+          2160,
+          32,
+          40
+        ]
+      },
+      "plum": {
+        "page": 0,
+        "src": [
+          96,
+          2160,
+          32,
+          40
+        ]
+      },
+      "lavender": {
+        "page": 0,
+        "src": [
+          128,
+          2160,
+          32,
+          40
+        ]
+      },
+      "ochre": {
+        "page": 0,
+        "src": [
+          160,
+          2160,
+          32,
+          40
+        ]
+      }
+    }
+  },
+  "skinPalette": [
+    [
+      "#f8c69e",
+      "#dfa37f",
+      "#ffdeb3"
+    ],
+    [
+      "#e6b083",
+      "#bf855f",
+      "#f7c79b"
+    ],
+    [
+      "#ba8058",
+      "#905e47",
+      "#d99e70"
+    ],
+    [
+      "#835847",
+      "#604036",
+      "#a57355"
+    ],
+    [
+      "#f2b8a6",
+      "#ca8d80",
+      "#ffd6bb"
+    ]
+  ]
+}

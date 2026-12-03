@@ -43,7 +43,11 @@ Properties의 개인정보·지원 URL과 Submission options의 제한 권한 �
 
 릴리즈 작업과 **update-prepare / update-submit**은 `-RecoverUnchangedDraft`를 사용합니다. 정확한 409/None 응답이 발생하고 초안의 전체 내용이 확인된 게시본과 같을 때에만, 공개 설정 백업과 최신 상태·참조·내용 재확인 후 해당 복사 초안의 삭제·재생성을 한 번 시도합니다. 설명·패키지·가격·메모 등 별도 수정사항이 있거나 검사 중 내용이 바뀌면 삭제하지 않습니다. 백업에는 인증 정보·업로드 URL·비공개 응답·연령 설문이 없습니다.
 
-Microsoft가 API 삭제도 거부하면 보고서에 `PortalActionRequired`와 다음 조치를 남깁니다. 별도 변경사항을 확인한 후 포털에서 기존 초안을 완료하거나 진행 중인 업데이트 초안만 정리합니다. 새 포털 초안을 만들지 말고 **update-submit**을 실행하세요. `package_run_id`는 제출할 버전의 검증된 **Windows Release** 실행 ID이며, v0.4.0은 `37837377769`입니다. 이 경로는 최초 제출용 `create-submit`·`resume-submit`과 다릅니다. 게시된 제품은 삭제 대상이 아닙니다.
+Microsoft가 API 삭제도 거부하면 보고서에 `PortalActionRequired`와 다음 조치를 남깁니다. 별도 변경사항을 확인한 후 포털에서 기존 초안을 완료하거나 진행 중인 업데이트 초안만 정리합니다. 새 포털 초안을 만들지 말고 **update-submit**을 실행하세요. `package_run_id`에는 현재 제출할 버전의 검증된 **Windows Release** 실행 ID를 직접 입력합니다. 구버전 실행 ID를 기본값으로 사용하지 않습니다. 이 경로는 최초 제출용 `create-submit`·`resume-submit`과 다릅니다. 게시된 제품은 삭제 대상이 아닙니다.
+
+패키지를 반영하는 두 스크립트는 인증 요청 전에 실제 MSIX의 식별자·버전·x64 선언·Google 설정과 내장 ASAR의 앱 버전을 검사합니다. 제출 자료와 패키지 내용이 일치하고, 체크아웃한 `package.json`의 버전과도 같아야 합니다. 이전 버전의 검증된 artifact도 현재 버전 제출에 재사용할 수 없습니다.
+
+일반 업데이트도 PUT 직전에 초안 내용·편집 가능 상태·제출 참조를 다시 조회합니다. 준비 중 공개 방식이나 메모 등이 변경된 것을 확인하면 요청을 보내지 않으므로 최신 초안에서 다시 준비합니다. 스크린샷 이름에는 PNG의 SHA-256을 넣고 현재 언어별 설명을 반영합니다. 같은 버전의 이미지를 교체할 수 있으며, 같은 이미지의 설명만 바꾸면 기존 이미지 ID를 유지합니다. 대체한 이전 x64 업로드 대기 항목은 요청에서 빼고, 요청에 남는 모든 업로드 대기 파일이 ZIP에 있는지 검사합니다. 파일을 확보하지 못한 다른 패키지·이미지는 제출 준비를 중단합니다.
 
 **Store Submission** 수동 워크플로의 inspect는 현재 초안을 읽고, prepare는 설명·이미지·검증된 MSIX를 반영하며, submit은 그 초안을 제출합니다. create는 기존 초안을 삭제하지 않고 API 초안 생성을 요청합니다.
 
@@ -70,6 +74,8 @@ GitHub Actions → Windows Release → Run workflow를 실행하면 등록한 St
 속성의 기본 카테고리는 **유틸리티 및 도구**, 보조 카테고리는 비워둡니다. **개인정보에 접근·수집·전송하는 앱**은 채팅·닉네임·계정 정보를 처리하므로 **예**로 지정합니다. 생성형 AI 선언은 선택하고, 접근성 준수 검증·펜/잉크·게임 녹화 선언과 몰입형/VR 표시 모드는 선택하지 않습니다. 접근성 선언은 화면 읽기 도구 등을 통한 별도 검증 완료 후에 지정합니다. 추가 하드웨어 요구 사항은 선택 항목이며 실제 검증하지 않은 RAM·GPU 최소값을 입력하지 않습니다. runFullTrust 사유는 준비 파일의 영문 **422자(공백 포함)**를 사용합니다.
 
 수동 Windows Release 실행의 `publish_release`를 켜면 해당 새 버전을 공개합니다. Store 제출의 `package_run_id`에는 수동 빌드 또는 CI 후 자동 릴리즈의 실행 ID를 지정할 수 있습니다. `release` 패키지 검증 작업이 성공해야 하며, 별도 Store 작업 실패만으로 검증된 MSIX를 폐기하지 않습니다.
+
+이미 GitHub에 공개한 같은 버전의 Store 제출만 다시 시도하려면 **Windows Release → Run workflow → retry_store**를 켭니다. 해당 버전의 기존 공개 릴리즈에서 원래 MSIX와 `store-package.json`을 내려받아 검사하고 Store 작업을 실행합니다. 새 패키지를 빌드하거나 GitHub 릴리즈 파일을 바꾸지 않습니다. 공개 릴리즈 또는 원본 파일이 없으면 중단하며, `STORE_PUBLISH_ENABLED=true` 설정이 필요합니다. 앱 코드를 변경해 배포하려면 새 버전을 지정합니다.
 
 설명·스크린샷·MSIX 업로드가 끝나도 첫 제출의 모든 필수 항목이 완료되었다는 뜻은 아닙니다. Partner Center에서 가격 및 사용 가능 여부, 속성·제품 선언, 연령 등급, 패키지, Store 등록 정보를 확인합니다. API가 상세 오류를 제공하지 않는 InvalidState는 포털의 유효성 검사 오류를 확인해야 합니다. 연령 등급 답변이나 제품 선언을 임의로 생성하지 않으며, 첫 API 초안을 포털에서 수정하면 API 수정·제출이 막힐 수 있으므로 오류 내용을 확인한 후 진행합니다. [공식 제출 안내](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/create-app-submission), [API 관리 제약](https://learn.microsoft.com/en-us/windows/uwp/monetize/manage-app-submissions).
 

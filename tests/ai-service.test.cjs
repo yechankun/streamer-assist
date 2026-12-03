@@ -31,7 +31,7 @@ test.before(async () => {
 
 function fixture(t) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "streamer-ai-service-")));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => { require('./timeline-resources.cjs').closeUnder(root); fs.rmSync(root, { recursive: true, force: true }); });
   return root;
 }
 
@@ -43,6 +43,239 @@ function testStorage() {
   };
 }
 
+test('CLI output arriving after cancellation cannot change text, usage or quota',async t=>{
+  const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.stdin={end(){}};child.kill=()=>true;
+  const service=new CommonAiService(serviceOptions(fixture(t),{platform:'linux',spawnImpl:()=>child}));t.after(()=>service.shutdown());
+  const controller=new AbortController(),texts=[],usages=[],quotas=[];
+  const result=service.runCli({executable:'fixture',args:[],cwd:service.directory,env:{},adapter:{cli:{parseEvent:({event})=>event}},signal:controller.signal,
+    onText:value=>texts.push(value),onUsage:value=>usages.push(value),onQuota:value=>quotas.push(value)});
+  child.stdout.emit('data',Buffer.from(JSON.stringify({text:'before'})+'\n'));
+  controller.abort();await assert.rejects(result,/취소/);
+  child.stdout.emit('data',Buffer.from(JSON.stringify({text:'after',usage:{totalTokens:99},quota:{available:true}})+'\n'));
+  child.emit('close',0);assert.deepEqual(texts,['before']);assert.deepEqual(usages,[]);assert.deepEqual(quotas,[]);
+});
+
+async function lifecycleService(t,extra={}){
+  const service=new CommonAiService(serviceOptions(fixture(t),extra));t.after(()=>service.shutdown());await service.componentsReady;
+  await prepareAssignmentProvider(service);await service.save({providerId:'openai',enabled:true,mode:'api',model:'lifecycle-model',effort:'default'});return service;
+}
+const lifecycleContext=()=>({sessions:()=>[{id:'fixture-session'}]});
+const lifecycleBuilt=()=>({prompt:{system:'fixture',user:'fixture'},preview:{bytes:40,totalEvents:1,sampledEvents:1,scope:{sessionIds:['fixture-session']}}});
+
+test('a discovered CLI model can execute each saved advertised effort instead of being rejected by a static catalog', async t => {
+  const service = await lifecycleService(t, { contextBuilder: async () => lifecycleBuilt(),
+    api: { listModels: async () => [{ id: 'lifecycle-model' }] },
+    cliModelReader: async () => ({ models: [{ id: 'new-live-cli', efforts: ['high', 'ultra'], effortsReported: true }] }) });
+  await service.modelList({ providerId: 'openai', mode: 'cli' });
+  service.readQuota = async () => null;
+  let args;
+  service.runCli = async options => { args = options.args; options.onText('CLI fixture result'); return 'CLI fixture result'; };
+  for (const effort of ['high', 'ultra']) {
+    await service.save({ providerId: 'openai', mode: 'cli', model: 'new-live-cli', effort, enabled: true });
+    const job = service.startAnalysis({ providerId: 'openai', prompt: 'fixture', scope: {} }, lifecycleContext());
+    await service.jobs.get(job.id).completion;
+    assert.equal(service.getJob(job.id).status, 'completed');
+    assert.ok(args.includes('model_reasoning_effort="'+effort+'"'));
+  }
+});
+
+test('an unrelated unconfirmed deletion does not invalidate an already-authorized preparation or preview', async t => {
+  let confirming = false;
+  const service = await lifecycleService(t, { contextBuilder: async options => {
+    confirming = true;
+    try { options.onProgress?.({ scanned: 1 }); return lifecycleBuilt(); }
+    finally { confirming = false; }
+  }, api: { listModels: async () => [{ id: 'lifecycle-model' }], runApi: async () => ({ text: 'prepared result' }) } });
+  const context = { ...lifecycleContext(), timelineStore: { contentRevision: 0 }, isHistoryBusy: () => confirming };
+  const payload = { providerId: 'openai', prompt: 'fixture', scope: {} };
+  const job = service.startAnalysis(payload, context); await service.jobs.get(job.id).completion;
+  assert.equal(service.getJob(job.id).status, 'completed');
+  assert.equal((await service.handle('ai-preview', payload, context)).totalEvents, 1);
+});
+test('empty source data is rejected while manual markers alone remain analyzable',async t=>{
+  let marker=false,calls=0;
+  const service=await lifecycleService(t,{contextBuilder:async()=>({...lifecycleBuilt(),preview:{...lifecycleBuilt().preview,totalEvents:0,sampledEvents:0},stats:{markers:marker?[{label:'manual highlight'}]:[]}}),api:{listModels:async()=>[{id:'lifecycle-model'}],runApi:async()=>{calls++;return{text:'marker summary'};}}});
+  let id=service.startAnalysis({providerId:'openai',prompt:'fixture',scope:{}},lifecycleContext()).id;
+  await service.jobs.get(id).completion;assert.equal(calls,0);assert.match(service.getJob(id).error,/분석할 기록/);
+  marker=true;id=service.startAnalysis({providerId:'openai',prompt:'fixture',scope:{}},lifecycleContext()).id;
+  await service.jobs.get(id).completion;assert.equal(calls,1);assert.equal(service.getJob(id).status,'completed');
+});
+test('destructive source changes during analysis preparation prevent sending a stale context',async t=>{
+  const pending=Promise.withResolvers();let preparing=false,calls=0;
+  const service=await lifecycleService(t,{contextBuilder:async()=>{preparing=true;return pending.promise;},api:{listModels:async()=>[{id:'lifecycle-model'}],runApi:async()=>{calls++;return{text:'stale'};}}});
+  const store={contentRevision:0},context={...lifecycleContext(),timelineStore:store};
+  const {id}=service.startAnalysis({providerId:'openai',prompt:'fixture',scope:{}},context),job=service.jobs.get(id);
+  await waitUntil(()=>preparing);store.contentRevision++;pending.resolve(lifecycleBuilt());await job.completion;
+  assert.equal(calls,0);assert.equal(job.status,'failed');assert.match(job.error,/기록.*변경/);
+});
+test('failed analyses remain within the in-memory job limit without losing the latest failure',async t=>{
+  const service=await lifecycleService(t,{contextBuilder:async()=>lifecycleBuilt(),api:{listModels:async()=>[{id:'lifecycle-model'}],runApi:async({onText})=>{onText('partial result');throw Error('fixture failure');}}});
+  for(let i=0;i<36;i++){const {id}=service.startAnalysis({providerId:'openai',prompt:'fixture',scope:{}},lifecycleContext());await service.jobs.get(id).completion;}
+  assert.ok(service.jobs.size<=30,'terminal jobs must be trimmed after failures: '+service.jobs.size);
+  assert.equal(service.getJob(service.latestJobId).status,'failed');assert.equal(service.results.length,0);
+});
+test('canceling preparation prevents a provider request even if the context builder finishes late',async t=>{
+  const pending=Promise.withResolvers();let preparing=false,calls=0;
+  const service=await lifecycleService(t,{contextBuilder:async()=>{preparing=true;return pending.promise;},api:{listModels:async()=>[{id:'lifecycle-model'}],runApi:async()=>{calls++;return{text:'late'};}}});
+  const {id}=service.startAnalysis({providerId:'openai',prompt:'fixture',scope:{}},lifecycleContext()),job=service.jobs.get(id);
+  await waitUntil(()=>preparing);service.cancel(id);pending.resolve(lifecycleBuilt());await job.completion;
+  assert.equal(calls,0);assert.equal(job.status,'canceled');assert.equal(job.text,'');
+});
+test('late API callbacks and a final response cannot mutate a canceled job',async t=>{
+  const pending=Promise.withResolvers();let send;
+  const service=await lifecycleService(t,{contextBuilder:async()=>lifecycleBuilt(),api:{listModels:async()=>[{id:'lifecycle-model'}],runApi:async({onText})=>{send=onText;onText('before');return pending.promise;}}});
+  const {id}=service.startAnalysis({providerId:'openai',prompt:'fixture',scope:{}},lifecycleContext()),job=service.jobs.get(id);
+  await waitUntil(()=>send);service.cancel(id);send('after');pending.resolve({text:'replacement',usage:{totalTokens:99}});await job.completion;
+  assert.equal(job.text,'before');assert.equal(job.usage,null);assert.equal(job.status,'canceled');
+});
+
+test('logging out of one authentication mode preserves the other mode and its models',async t=>{
+  for(const mode of ['api','cli']){
+    const service=new CommonAiService(serviceOptions(fixture(t),{api:{listModels:async()=>[{id:'independent-api'}]},cliModelReader:async()=>({models:[{id:'independent-cli',effortsReported:true,efforts:['default']} ]})}));t.after(()=>service.shutdown());await service.componentsReady;
+    await prepareAssignmentProvider(service);await service.modelList({providerId:'openai',mode:'cli'});
+    await service.save({providerId:'openai',enabled:true,mode,model:'independent-'+mode,effort:'default'});
+    const before=service.config(service.provider('openai'));
+    await service.completeSuccessfulLogout(service.provider('openai'),mode==='api'?'cli':'api');
+    assert.deepEqual(service.config(service.provider('openai')),before);assert.equal(service.modelRows(service.provider('openai'),mode).length,1);
+    assert.equal(service.modelRows(service.provider('openai'),mode==='api'?'cli':'api').length,0);
+    const restored=new CommonAiService(serviceOptions(service.root,{components:service.components}));t.after(()=>restored.shutdown());
+    assert.equal(restored.config(restored.provider('openai')).enabled,true);
+  }
+});
+
+test('changing an API credential invalidates its cached models but preserves independent CLI discovery',async t=>{
+  const service=new CommonAiService(serviceOptions(fixture(t),{api:{listModels:async()=>[{id:'old-api'}]},cliModelReader:async()=>({models:[{id:'independent-cli',effortsReported:true,efforts:['default']} ]})}));t.after(()=>service.shutdown());await service.componentsReady;
+  await prepareAssignmentProvider(service);await service.modelList({providerId:'openai',mode:'cli'});
+  await service.save({providerId:'openai',enabled:true,mode:'api',model:'old-api',effort:'default'});
+  service.saveKey({providerId:'openai',key:'fixture-replacement-credential'});
+  assert.deepEqual(service.modelRows(service.provider('openai'),'api'),[]);assert.equal(service.modelRows(service.provider('openai'),'cli').length,1);
+  assert.equal(service.config(service.provider('openai')).enabled,false);
+  await assert.rejects(()=>service.save({providerId:'openai',enabled:true,mode:'api',model:'old-api',effort:'default'}),/모델/);
+});
+
+test('late model discovery cannot repopulate caches after a credential change',async t=>{
+  const pending=Promise.withResolvers();let started=false;
+  const service=new CommonAiService(serviceOptions(fixture(t),{api:{listModels:async()=>{started=true;return pending.promise;}}}));t.after(()=>service.shutdown());await service.componentsReady;
+  await service.handle('ai-provider-add',{providerId:'openai'});service.saveKey({providerId:'openai',key:'first-fixture-credential'});
+  const query=service.modelList({providerId:'openai',mode:'api'});await waitUntil(()=>started);
+  service.saveKey({providerId:'openai',key:'second-fixture-credential'});
+  service.saveKey({providerId:'openai',key:'first-fixture-credential'});pending.resolve([{id:'first-account-model'}]);
+  await assert.rejects(query,/변경|다시/);assert.deepEqual(service.modelRows(service.provider('openai'),'api'),[]);
+});
+
+test('a failed connection save rolls back memory and cannot contaminate a later partial edit',async t=>{
+  const service=await lifecycleService(t,{api:{listModels:async()=>[{id:'lifecycle-model'},{id:'other-model'}]}}),before=service.config(service.provider('openai'));
+  const rename=fs.renameSync;let locked=true;
+  t.mock.method(fs,'renameSync',function(from,to){if(to===service.settingsFile&&locked)throw Object.assign(Error('settings locked'),{code:'EBUSY'});return rename.call(this,from,to);});
+  await assert.rejects(()=>service.save({providerId:'openai',enabled:true,model:'other-model',mode:'api',effort:'default'}),/locked/);
+  assert.deepEqual(service.config(service.provider('openai')),before);locked=false;
+  await service.save({providerId:'openai',enabled:false});assert.equal(service.config(service.provider('openai')).model,before.model);
+});
+
+test('saving the same key preserves models while a key-backed CLI is invalidated on replacement',async t=>{
+  for(const providerId of ['openai','deepseek']){
+    const service=new CommonAiService(serviceOptions(fixture(t),{api:{listModels:async()=>[{id:'verified-api'}]},cliModelReader:async()=>({models:[{id:'verified-cli',efforts:['default'],effortsReported:true}]})}));t.after(()=>service.shutdown());await service.componentsReady;
+    await prepareAssignmentProvider(service,providerId);await service.modelList({providerId,mode:'cli'});await service.save({providerId,mode:'cli',model:'verified-cli',effort:'default',enabled:true});
+    const key=service.getCredentials()[providerId];service.saveKey({providerId,key});assert.equal(service.modelRows(service.provider(providerId),'cli').length,1);
+    service.saveKey({providerId,key:'replacement-fixture-'+providerId});
+    assert.equal(service.modelRows(service.provider(providerId),'api').length,0);
+    assert.equal(service.modelRows(service.provider(providerId),'cli').length,providerId==='deepseek'?0:1);
+    assert.equal(service.config(service.provider(providerId)).enabled,providerId!=='deepseek');
+  }
+});
+
+test('reusing a removed compatible provider ID requires fresh discovery for the new endpoint',async t=>{
+  const root=fixture(t),file=path.join(root,'custom.json');
+  const service=new CommonAiService(serviceOptions(root,{api:{listModels:async()=>[{id:'old-endpoint-model'}]}}));t.after(()=>service.shutdown());await service.componentsReady;
+  const definition={schemaVersion:1,id:'custom-reused',name:'Fixture',protocol:'responses',baseUrl:'https://one.example.test/v1',models:[]};
+  fs.writeFileSync(file,JSON.stringify(definition));service.importDataFile(file);service.saveKey({providerId:definition.id,key:'fixture-custom-credential'});
+  await service.modelList({providerId:definition.id,mode:'api'});await service.removeProvider(definition.id);
+  fs.writeFileSync(file,JSON.stringify({...definition,baseUrl:'https://two.example.test/v1'}));service.importDataFile(file);service.saveKey({providerId:definition.id,key:'fixture-new-custom-credential'});
+  service.api.listModels=async()=>{throw Error('new endpoint unavailable');};
+  await assert.rejects(()=>service.modelList({providerId:definition.id,mode:'api'}),/unavailable/);
+  assert.deepEqual(service.modelRows(service.provider(definition.id),'api'),[]);
+  await assert.rejects(()=>service.save({providerId:definition.id,mode:'api',enabled:true,model:'old-endpoint-model',effort:'default'}),/모델/);
+});
+
+test("failed result saves never enter memory or a later successful result checkpoint", t => {
+  const options = serviceOptions(fixture(t)), service = new CommonAiService(options);
+  t.after(() => service.shutdown());
+  const result = id => ({ id, providerId: "openai", mode: "api", model: "test", status: "completed", text: id });
+  service.remember(result("first"));
+  const before = fs.readFileSync(service.resultsFile);
+  const rename = fs.renameSync;
+  let locked = true;
+  t.mock.method(fs, "renameSync", function (from, to) {
+    if (to === service.resultsFile && locked) throw Object.assign(Error("result locked"), { code: "EBUSY" });
+    return rename.call(this, from, to);
+  });
+  assert.throws(() => service.remember(result("failed")), /result locked/);
+  assert.deepEqual(service.results.map(row => row.id), ["first"]);
+  assert.deepEqual(fs.readFileSync(service.resultsFile), before);
+  locked = false;
+  service.remember(result("third"));
+  const restored = new CommonAiService(options);
+  t.after(() => restored.shutdown());
+  assert.deepEqual(restored.results.map(row => row.id), ["first", "third"]);
+});
+
+test("failed result deletion keeps the same result available both before and after restart", t => {
+  const options = serviceOptions(fixture(t)), service = new CommonAiService(options);
+  t.after(() => service.shutdown());
+  service.remember({ id: "keep", providerId: "openai", mode: "api", model: "test", status: "completed", text: "kept result" });
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", function (from, to) {
+    if (to === service.resultsFile) throw Object.assign(Error("result locked"), { code: "EBUSY" });
+    return rename.call(this, from, to);
+  });
+  assert.throws(() => service.deleteResult("keep"), /result locked/);
+  assert.equal(service.getJob("keep").text, "kept result");
+  const restored = new CommonAiService(options);
+  t.after(() => restored.shutdown());
+  assert.equal(restored.getJob("keep").text, "kept result");
+});
+
+test("YouTube cleanup preserves explicitly separate analyses from the same mixed broadcast", async t => {
+  const options = serviceOptions(fixture(t)), service = new CommonAiService(options);
+  t.after(() => service.shutdown());
+  for (const [id, platform, includesYoutube] of [["chzzk", "chzzk", false], ["youtube", "youtube", true], ["other", "chzzk", undefined]]) {
+    service.remember({ id, providerId: "openai", mode: "api", model: "test", status: "completed", text: id,
+      scope: { sessionId: "mixed", platform }, preview: { scope: { sessionIds: ["mixed"], platform }, includesYoutube } });
+  }
+  await service.deleteResultsForPlatform("youtube", ["mixed"]);
+  assert.deepEqual(service.results.map(row => row.id), ["chzzk"]);
+  assert.equal(service.retentionMatches(service.results[0], Date.now(), ["mixed"]), false);
+  const restored = new CommonAiService(options);
+  t.after(() => restored.shutdown());
+  assert.deepEqual(restored.results.map(row => row.id), ["chzzk"]);
+});
+
+test("date deletion removes results and jobs only for the broadcast and day that intersect", async t => {
+  const options = serviceOptions(fixture(t)), service = new CommonAiService(options);
+  const first = "2026-10-01", second = "2026-10-02";
+  const result = (id, scope) => ({ id, mode: "api", status: "completed", text: id, preview: { scope } });
+  service.results = [
+    result("all-of-a", { sessionId: "a" }),
+    result("second-of-a", { sessionIds: ["a"], dateFrom: second }),
+    result("first-of-b", { sessionIds: ["b"], dateTo: first }),
+    result("all-of-c", { sessionId: "c" }),
+    result("combined", { sessionIds: ["a", "b"], dateTo: first }),
+  ];
+  const running = (id, session) => ({
+    id, mode: "api", status: "preparing", controller: new AbortController(),
+    scopeSessionIds: [session], scope: { dateFrom: second, dateTo: second },
+  });
+  const a = running("pending-a", "a"), b = running("pending-b", "b");
+  service.jobs.set(a.id, a); service.jobs.set(b.id, b);
+  await service.deleteResultsForDates([{ id: "a", dates: [first] }, { id: "b", dates: [second] }]);
+  assert.deepEqual(new CommonAiService(options).results.map(row => row.id), ["second-of-a", "first-of-b", "all-of-c"]);
+  assert.equal(a.controller.signal.aborted, false);
+  assert.equal(b.controller.signal.aborted, true);
+  assert.deepEqual([...service.jobs.keys()], [a.id]);
+  await service.deleteResultsForDates([]);
+  assert.equal(service.results.length, 3);
+});
+
 function fakeRuntime() {
   return {
     snapshot: () => ({ components: [], byId: {} }),
@@ -52,6 +285,53 @@ function fakeRuntime() {
     release() {},
   };
 }
+
+test('date deletion keeps an analysis whose elapsed scope contains only the following day',async t=>{
+  const root=fixture(t),options=serviceOptions(root),service=new CommonAiService(options);t.after(()=>service.shutdown());
+  const {TimelineStore}=require('./timeline-resources.cjs'),store=new TimelineStore(path.join(root,'timeline-data'),options.storage);store.timeZone='UTC';
+  const session={id:require('node:crypto').randomUUID(),startedAt:Date.parse('2026-10-01T00:00:00Z'),endedAt:Date.parse('2026-10-03T00:00:00Z'),markers:[]};
+  for(const offset of [1000,86401000])store.append(session,{type:'chat',platform:'chzzk',key:'viewer',text:'original',timestamp:session.startedAt+offset});store.flush(session);
+  const built=await buildAiContext({store,sessions:[session],scope:{sessionId:session.id,from:86400},mode:'api',request:'analyze following day'});
+  service.remember({id:'following-day',mode:'api',status:'completed',text:'following day only',preview:built.preview});
+  await service.deleteResultsForDates([{id:session.id,startedAt:session.startedAt,timeZone:'UTC',dates:['2026-10-01']}]);
+  assert.equal(service.results[0]?.id,'following-day');
+});
+
+test('date deletion invalidates a quoted original after the calendar timezone changes',async t=>{
+  const root=fixture(t),options=serviceOptions(root),service=new CommonAiService(options);t.after(()=>service.shutdown());
+  const {TimelineStore}=require('./timeline-resources.cjs'),store=new TimelineStore(path.join(root,'timeline-data'),options.storage);store.timeZone='UTC';
+  const session={id:require('node:crypto').randomUUID(),startedAt:Date.parse('2026-10-01T20:00:00Z'),endedAt:Date.parse('2026-10-03T00:00:00Z'),markers:[]};
+  store.append(session,{type:'chat',platform:'chzzk',key:'viewer',text:'quoted original',timestamp:Date.parse('2026-10-01T22:00:00Z')});store.flush(session);
+  const built=await buildAiContext({store,sessions:[session],scope:{sessionId:session.id,dateFrom:'2026-10-01',dateTo:'2026-10-01'},mode:'api',request:'analyze selected day'});
+  service.remember({id:'quoted',mode:'api',status:'completed',text:'quoted original',preview:built.preview});
+  await service.deleteResultsForDates([{id:session.id,startedAt:session.startedAt,timeZone:'Asia/Seoul',dates:['2026-10-02']}]);
+  assert.equal(service.results.length,0);
+});
+test('date deletion of a separate Twitch broadcast keeps a Chzzk-only analysis of all broadcasts',async t=>{
+  const root=fixture(t),options=serviceOptions(root),service=new CommonAiService(options);t.after(()=>service.shutdown());
+  const {TimelineStore}=require('./timeline-resources.cjs'),store=new TimelineStore(path.join(root,'timeline-data'),options.storage);store.timeZone='UTC';
+  const sessions=['chzzk','twitch'].map(platform=>({id:require('node:crypto').randomUUID(),startedAt:Date.parse('2026-10-01T00:00:00Z'),endedAt:Date.parse('2026-10-02T00:00:00Z'),markers:[],platform}));
+  for(const session of sessions){store.append(session,{type:'chat',platform:session.platform,key:'viewer',text:'source '+session.platform,timestamp:session.startedAt+1000});store.flush(session);}
+  const built=await buildAiContext({store,sessions,scope:{platform:'chzzk'},mode:'api',request:'analyze Chzzk'});
+  service.remember({id:'chzzk-only',mode:'api',status:'completed',text:'Chzzk-only result',preview:built.preview});
+  await service.deleteResultsForDates([{id:sessions[1].id,startedAt:sessions[1].startedAt,timeZone:'UTC',dates:['2026-10-01']}]);
+  assert.equal(service.results[0]?.id,'chzzk-only');assert.deepEqual(built.preview.sourceRanges.map(row=>row.sessionId),[sessions[0].id]);
+});
+test('date cleanup waits for canceled jobs before filtering any late saved result',async t=>{
+  const options=serviceOptions(fixture(t)),service=new CommonAiService(options);t.after(()=>service.shutdown());
+  const gate=Promise.withResolvers(),id=require('node:crypto').randomUUID(),job={id,mode:'api',status:'running',scope:{sessionId:'recording'},controller:new AbortController(),text:'late quote'};
+  job.completion=gate.promise.then(()=>service.remember(job));service.jobs.set(id,job);
+  const removing=service.deleteResultsForDates([{id:'recording',dates:['2026-10-01']}]);assert.ok(job.controller.signal.aborted);let completed=false;removing.then(()=>{completed=true;});await new Promise(setImmediate);assert.equal(completed,false);
+  gate.resolve();await removing;assert.equal(service.results.length,0);assert.equal(service.jobs.size,0);const restored=new CommonAiService(options);t.after(()=>restored.shutdown());assert.equal(restored.results.length,0);
+});
+test('date cleanup preserves result IDs for retry when an abandoned prompt directory is locked',async t=>{
+  const options=serviceOptions(fixture(t)),service=new CommonAiService(options);t.after(()=>service.shutdown());
+  const id=require('node:crypto').randomUUID(),directory=path.join(service.jobsDirectory,id);fs.mkdirSync(directory);fs.writeFileSync(path.join(directory,'prompt.txt'),'original quote');
+  service.remember({id,mode:'api',status:'completed',scope:{sessionId:'recording'},text:'original quote'});
+  const remove=service.removeJobDirectory.bind(service);let locked=true;service.removeJobDirectory=(...args)=>{if(locked)throw Error('prompt locked');return remove(...args);};
+  await assert.rejects(service.deleteResultsForDates([{id:'recording',dates:['2026-10-01']}]),/prompt locked/);assert.equal(service.results[0].id,id);assert.ok(fs.existsSync(directory));
+  locked=false;await service.deleteResultsForDates([{id:'recording',dates:['2026-10-01']}]);assert.equal(service.results.length,0);assert.equal(fs.existsSync(directory),false);
+});
 
 async function updateFixture(t) {
   const root = fixture(t);
@@ -86,6 +366,24 @@ function serviceOptions(root, extra = {}) {
   if (components && typeof components.update !== "function") components.update = async id => components.snapshot().byId?.[id] || null;
   return { root, storage: testStorage(), runtime: fakeRuntime(), ...extra, components };
 }
+
+test('bounded result clipping does not repeatedly measure every growing prefix',async t=>{
+  const service=new CommonAiService(serviceOptions(fixture(t)));t.after(()=>service.shutdown());const limit=90*1024,job={};
+  const measure=Buffer.byteLength;let measuredUnits=0;const started=performance.now();
+  try{Buffer.byteLength=function(value,...args){if(typeof value==='string')measuredUnits+=value.length;return measure.call(this,value,...args);};for(let i=0;i<5;i++)service.setJobText(job,'x'.repeat(limit)+'extra');}
+  finally{Buffer.byteLength=measure;}
+  console.log('Result clipping baseline: '+JSON.stringify({elapsed:performance.now()-started,measuredUnits,stored:job.text.length}));assert.equal(job.text.length,limit);assert.equal(job.resultTruncated,true);assert.ok(measuredUnits<=limit*30,'bounded text should require linear work, not a prefix scan per character');
+});
+
+test('completed compatible API results keep the original provider name after same-ID replacement and restart',async t=>{
+  const root=fixture(t),file=path.join(root,'history-provider.json'),options=serviceOptions(root,{contextBuilder:async()=>lifecycleBuilt(),api:{listModels:async()=>[{id:'history-model'}],runApi:async()=>({text:'original result'})}}),service=new CommonAiService(options);t.after(()=>service.shutdown());await service.componentsReady;
+  const install=name=>{fs.writeFileSync(file,JSON.stringify({schemaVersion:1,type:'custom-provider',id:'custom-history',name,protocol:'chat',baseUrl:'http://127.0.0.1:40123/v1',models:[]}));service.importDataFile(file);};
+  install('API A');await service.saveKey({providerId:'custom-history',key:'not-a-real-key'});await service.modelList({providerId:'custom-history',mode:'api'});await service.save({providerId:'custom-history',mode:'api',enabled:true,model:'history-model',effort:'default'});
+  const {id}=service.startAnalysis({providerId:'custom-history',prompt:'summarize',scope:{}},lifecycleContext());await service.jobs.get(id).completion;assert.equal(service.getJob(id).status,'completed');
+  const before=fs.readFileSync(service.resultsFile);await service.removeProvider('custom-history');install('API B');assert.deepEqual(fs.readFileSync(service.resultsFile),before);console.log('Provider history baseline: '+JSON.stringify({current:service.provider('custom-history').name,saved:service.getJob(id).providerName}));assert.equal(service.getJob(id).providerName,'API A');assert.equal(service.snapshot().results[0].providerName,'API A');
+  const legacy={...service.results[0],id:'legacy-without-name'};delete legacy.providerName;service.saveResults([...service.results,legacy]);
+  const restored=new CommonAiService(options);t.after(()=>restored.shutdown());assert.equal(restored.getJob(id).providerName,'API A');assert.equal(restored.getJob(legacy.id).providerName,'custom-history','unknown legacy names must not borrow the replacement name');
+});
 
 test("AI notifications skip snapshots without visible observers and coalesce when observed", async t => {
   let observed = false, builds = 0, notifications = 0;
@@ -338,6 +636,8 @@ test("assignment invalidation retains the explicit choice and never falls back t
   assert.match(resolved.reason, /API 키/);
   await assert.rejects(service.handle("ai-run", { functionId: "chat.custom", prompt: "Do not silently change providers" }, { sessions: () => [{ id: "s1" }] }), /API 키/);
   await service.saveKey({ providerId: "xai", key: "new-fixture-key" });
+  await service.modelList({providerId:"xai",mode:"api"});
+  await service.modelList({providerId:"xai",mode:"api"});
   const cache = service.settings.modelCache.xai.api;
   cache.componentVersion = "outdated-component";
   assert.equal(service.snapshot().resolvedFunctions["chat.custom"].available, false);
@@ -1181,7 +1481,7 @@ test("API logout removes the encrypted key and saved connection without touching
   assert.equal(loginManager.calls.start, 0);
   assert.deepEqual(service.config(service.provider("openai")), { added: true, enabled: false, mode: "api", model: "", effort: "default" });
   assert.equal(service.settings.modelCache.openai, undefined);
-  assert.equal(service.quotas.has("openai"), false);
+  assert.equal(service.quotas.has("openai"), true,"API logout keeps the independent CLI quota");
   assert.equal(service.snapshot().providers.find(row => row.id === "openai").hasCliSession, true, "API logout keeps the separate CLI account signed in");
   const restarted = new CommonAiService(serviceOptions(root));
   t.after(() => restarted.shutdown());
@@ -1212,9 +1512,9 @@ test("explicit CLI logout overrides the saved API tab and retains its API key", 
 
   await loginManager.complete("openai", { status: "succeeded", url: null, code: null });
   assert.equal(service.getCredentials().openai, "api-key-that-must-remain");
-  assert.deepEqual(service.config(service.provider("openai")), { added: true, enabled: false, mode: "api", model: "", effort: "default" });
-  assert.equal(service.settings.modelCache.openai, undefined);
-  assert.equal(service.quotas.has("openai"), false);
+  assert.deepEqual(service.config(service.provider("openai")), { added: true, enabled: true, mode: "api", model: "gpt-6-luna", effort: "high" });
+  assert.equal(service.modelRows(service.provider("openai"),"api")[0].id,"gpt-6-luna");
+  assert.equal(service.quotas.has("openai"), false,"CLI logout clears its own quota");
   assert.equal(service.loginState(service.provider("openai")).status, "succeeded");
   assert.equal(service.snapshot().providers.find(row => row.id === "openai").hasCliSession, false);
   const restarted = new CommonAiService(serviceOptions(root));

@@ -15,7 +15,10 @@ export function groupDays(days: HistoryDay[], zoom: HistoryZoom) {
     const group = groups.get(key) || { key, label, dates: [] };
     group.dates.push(day); groups.set(key,group);
   }
-  return [...groups.values()].sort((a,b)=>b.key.localeCompare(a.key));
+  return [...groups.values()].map(group => {
+    const files = new Map(group.dates.flatMap(day => (day.files ?? [{ id: day.date, bytes: day.bytes }]).map(file => [file.id, file.bytes] as const)));
+    return { ...group, bytes: [...files.values()].reduce((sum, bytes) => sum + bytes, 0) };
+  }).sort((a,b)=>b.key.localeCompare(a.key));
 }
 export function bytesLabel(bytes: number) {
   if (bytes < 1024) return bytes.toLocaleString() + " B";

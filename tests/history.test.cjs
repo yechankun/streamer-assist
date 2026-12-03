@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const { gzipSync } = require("node:zlib");
-const { TimelineStore } = require("../electron/timeline-store.cjs");
+const { TimelineStore } = require("./timeline-resources.cjs");
 const { dayKey, datesOf } = require("../electron/timeline-history.cjs");
 function fixture(t) {
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),"streamer-history-"));
@@ -12,7 +12,7 @@ function fixture(t) {
     encryptString(text){const iv=crypto.randomBytes(12),c=crypto.createCipheriv("aes-256-gcm",key,iv);const bytes=Buffer.concat([c.update(text,"utf8"),c.final()]);return Buffer.concat([iv,c.getAuthTag(),bytes]);},
     decryptString(bytes){const d=crypto.createDecipheriv("aes-256-gcm",key,bytes.subarray(0,12));d.setAuthTag(bytes.subarray(12,28));return Buffer.concat([d.update(bytes.subarray(28)),d.final()]).toString("utf8");}
   };
-  t.after(()=>{const target=fs.realpathSync(directory);assert.ok(target.startsWith(fs.realpathSync(os.tmpdir())+path.sep+"streamer-history-"));fs.rmSync(target,{recursive:true,force:true});});
+  t.after(()=>{const target=fs.realpathSync(directory);assert.ok(target.startsWith(fs.realpathSync(os.tmpdir())+path.sep+"streamer-history-"));require('./timeline-resources.cjs').closeUnder(target);fs.rmSync(target,{recursive:true,force:true});});
   return { directory,secure,store:new TimelineStore(directory,secure) };
 }
 const at=(date,hour=12)=>new Date(date+"T"+String(hour).padStart(2,"0")+":00:00").getTime();
@@ -21,6 +21,46 @@ function chat(store,s,date,id="chat",timestamp=at(date)) {
   store.append(s,{type:"participant",key:"actor",platform:"youtube",platformUserId:"account",displayName:"시청자",roles:[],badges:[],observedAt:timestamp});
   store.append(s,{type:"chat",id,platform:"youtube",participantKey:"actor",displayName:"시청자",roles:[],text:"안녕하세요 "+id,timestamp});
 }
+
+test('keyword drilldowns intersect the original search and match the same chat-only normalized tokens as statistics',async t=>{
+  const {store}=fixture(t),s=session('2026-11-20'),base={type:'chat',platform:'chzzk',displayName:'Viewer',participantKey:'actor',timestamp:s.startedAt+1000};
+  for(const [id,text,extra={}]of [
+    ['exact','keep alpha'],['upper','keep ALPHA'],['compatibility','keep ａｌｐｈａ'],['outside','drop alpha'],['substring','keep alphabet'],['name','keep zed',{displayName:'alpha'}],
+    ['paid','keep alpha',{type:'donation',amountMicros:1000000,currency:'KRW'}],['platform','keep alpha',{platform:'twitch'}],['time','keep alpha',{timestamp:s.startedAt+120000}],
+    ['limit','keep '+Array(50).fill('other').join(' ')+' alpha'],
+  ])store.append(s,{...base,...extra,id,text});
+  store.flush(s);const filters={platform:'chzzk',text:'keep',from:0,to:60000,keyword:'alpha',limit:100};
+  assert.deepEqual((await store.queryAll([s],filters)).events.map(row=>row.id).sort(),['compatibility','exact','upper']);
+  assert.deepEqual((await store.queryAll([s],{...filters,participantKey:'other'})).events,[]);
+  const analysis=await store.analyze(s,{platform:'chzzk',text:'keep',from:0,to:60000});assert.equal(analysis.keywords.find(row=>row.text==='alpha').count,3);
+});
+
+test('unbounded and date-only history retain pre-recording replay with signed elapsed time',async t=>{
+  const {store}=fixture(t),s=session('2026-11-02'),early=s.startedAt-60000;
+  store.append(s,{type:'chat',id:'early',platform:'chzzk',text:'시작 전 원문',timestamp:early,origin:'vod-replay'});store.flush(s);
+  store.append(s,{type:'chat',id:'after',platform:'chzzk',text:'시작 후 원문',timestamp:s.startedAt+1000});store.flush(s);
+  assert.equal(store.catalog([s]).days.reduce((sum,day)=>sum+day.chats,0),2);
+  assert.deepEqual((await store.queryAll([s])).events.map(row=>row.at),[1000,-60000]);
+  assert.equal((await store.query(s)).events.length,2);
+  const date=store.dayOf({timestamp:early});
+  assert.deepEqual((await store.queryAll([s],{dates:[date]})).events.map(row=>row.id),['early']);
+  assert.equal((await store.analyze(s,{dates:[date]})).chats,1);
+  assert.deepEqual((await store.queryAll([s],{from:0})).events.map(row=>row.id),['after']);
+  assert.equal((await store.query(s,{from:0})).events.length,1);
+});
+
+test('legacy checkpoints rebuild clamped minute bins from originals without rewriting those originals',t=>{
+  const {store,directory,secure}=fixture(t),s=session('2026-11-02');
+  for(const offset of [-60000,1000])store.append(s,{type:'chat',id:'at-'+offset,platform:'chzzk',text:'record',timestamp:s.startedAt+offset});
+  store.flush(s);const state=store.state(s.id),analysis=state.analysis.persisted();
+  delete analysis.version;analysis.bins=[[0,{minute:0,chats:2,laugh:0,question:0,excitement:0,link:0,platforms:{chzzk:2}}]];
+  const folder=path.join(directory,s.id),files=fs.readdirSync(folder).filter(file=>/^\d{12}\.enc$/.test(file));
+  const hashes=()=>files.map(file=>crypto.createHash('sha256').update(fs.readFileSync(path.join(folder,file))).digest('hex')),before=hashes();
+  store.atomic(path.join(folder,'summary.enc'),{seq:state.seq,chunk:state.chunk,analysisStartedAt:s.startedAt,analysis});
+  const reopened=new TimelineStore(directory,secure);
+  assert.deepEqual(reopened.summary(s).bins.map(bin=>[bin.minute,bin.chats]),[[-1,1],[0,1]]);
+  assert.deepEqual(hashes(),before);
+});
 test("calendar dates respect Korean midnight and DST offsets; malformed selections are rejected",()=>{
   assert.equal(dayKey(Date.parse("2026-10-01T15:00:00Z"),"Asia/Seoul"),"2026-10-02");
   assert.equal(dayKey(Date.parse("2026-03-08T04:59:00Z"),"America/New_York"),"2026-03-07");
@@ -29,6 +69,98 @@ test("calendar dates respect Korean midnight and DST offsets; malformed selectio
   assert.deepEqual(datesOf(["2026-10-02","2026-10-01","2026-10-02"]),["2026-10-01","2026-10-02"]);
   assert.throws(()=>datesOf(["2026-02-30"]));
   assert.throws(()=>datesOf(["../../outside"]));
+});
+
+test("search matches normalized names and messages independently", async t => {
+  const { store } = fixture(t), s = session("2026-10-01");
+  store.append(s, { type: "chat", id: "composed", platform: "chzzk", text: "끝", displayName: "가나다", timestamp: at("2026-10-01") });
+  store.append(s, { type: "chat", id: "decomposed", platform: "chzzk", text: "한글".normalize("NFD"), displayName: "viewer", timestamp: at("2026-10-01") });
+  store.flush(s);
+  for (const text of ["가나", "가나".normalize("NFD")])
+    assert.equal((await store.queryAll([s], { text })).events[0].id, "composed");
+  assert.equal((await store.queryAll([s], { text: "한글" })).events[0].id, "decomposed");
+  assert.equal((await store.queryAll([s], { text: "끝 가나" })).events.length, 0);
+  assert.equal((await store.analyze(s, { text: "끝 가나" })).chats, 0);
+});
+
+test("same-size encrypted replacement invalidates a persisted index and its sequence watermark", async t => {
+  const { store, directory, secure } = fixture(t), s = session("2026-10-01");
+  const { configure } = require("../electron/capture-codec.cjs"), key = crypto.randomBytes(32);
+  configure(store, key);
+  const event = { seq: 1, type: "chat", id: "old", platform: "chzzk", text: "old", timestamp: at("2026-10-01") };
+  const first = { schemaVersion: 2, startedAt: s.startedAt, events: [{ ...event }] };
+  const next = { ...first, events: [event, { ...event, seq: 2, type: "donation", id: "new", text: "new", amountMicros: 5000000000, currency: "KRW", timestamp: event.timestamp + 1 }] };
+  first.events[0].text += "x".repeat(Buffer.byteLength(JSON.stringify(next)) - Buffer.byteLength(JSON.stringify(first)));
+  fs.mkdirSync(store.folder(s.id));
+  const file = path.join(store.folder(s.id), "000000000001.enc");
+  store.atomic(file, first);
+  assert.equal(store.catalog([s]).days[0].chats, 1);
+  const before = fs.statSync(file);
+  store.atomic(file, next);
+  assert.equal(fs.statSync(file).size, before.size);
+  fs.utimesSync(file, before.atime, before.mtime);
+  const restored = configure(new TimelineStore(directory, secure), key);
+  assert.equal(restored.catalog([s]).days[0].chats, 1);
+  assert.equal(restored.catalog([s]).days[0].donations, 1);
+  assert.equal((await restored.queryAll([s])).events.length, 2);
+  assert.equal((await restored.queryAll([s], { kind: "donation" })).events[0].amountMicros, 5000000000);
+  assert.equal(restored.index(s).entries[0].maxSeq, 2);
+});
+
+test("a midnight DST jump preserves the next day's records during AI scoping and date deletion", t => {
+  const { spawnSync } = require("node:child_process");
+  const { directory } = fixture(t);
+  const source = `
+    const assert = require('node:assert/strict');
+    const { historyMethods, dayKey } = require('./electron/timeline-history.cjs');
+    const store = { ...historyMethods, timeZone: 'Africa/Cairo' };
+    for (const timestamp of [Date.parse('2026-04-24T20:50:00Z'), Date.parse('2026-04-24T21:15:00Z')])
+      assert.equal(store.dayOf({ timestamp }), dayKey(timestamp, 'Africa/Cairo'));
+    (async () => {
+      const { TimelineStore } = require('./electron/timeline-store.cjs');
+      const { buildAiContext } = require('./electron/ai-context.cjs');
+      const archive = new TimelineStore(process.argv[1], { isEncryptionAvailable: () => true, encryptString: text => Buffer.from(text), decryptString: data => data.toString() });
+      const session = { id: require('node:crypto').randomUUID(), startedAt: Date.parse('2026-04-23T00:00:00Z'), markers: [] };
+      for (const [id, timestamp] of [['day24', Date.parse('2026-04-24T20:50:00Z')], ['day25', Date.parse('2026-04-24T21:15:00Z')]])
+        archive.append(session, { id, type: 'chat', platform: 'chzzk', text: id, timestamp });
+      archive.flush(session);
+      for (const [date, text] of [['2026-04-24', 'day24'], ['2026-04-25', 'day25']]) {
+        const result = await buildAiContext({ store: archive, sessions: [session], scope: { platform: 'chzzk', dateFrom: date, dateTo: date }, request: 'test', mode: 'api' });
+        assert.equal(result.preview.totalEvents, 1);
+        assert.deepEqual(result.sample.map(row => row.text), [text]);
+      }
+      await archive.deleteDates([session], ['2026-04-24']);
+      assert.deepEqual((await archive.queryAll([session])).events.map(row => row.id), ['day25']);
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  `;
+  const result = spawnSync(process.execPath, ["-e", source, directory], { cwd: path.join(__dirname, ".."), env: { ...process.env, TZ: "Africa/Cairo" }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("interrupted deletion keeps the original timezone when resumed in another timezone", async t => {
+  const { store, directory, secure } = fixture(t), s = session("2026-10-01");
+  store.timeZone = "Asia/Seoul";
+  chat(store, s, "2026-10-01", "remove", Date.parse("2026-10-01T14:55:00Z"));
+  chat(store, s, "2026-10-02", "keep", Date.parse("2026-10-01T15:05:00Z"));
+  store.flush(s);
+  store.compactChunk = () => { throw Error("interrupted"); };
+  await assert.rejects(store.deleteDates([s], ["2026-10-01"]), /interrupted/);
+  const restored = new TimelineStore(directory, secure);
+  restored.timeZone = "UTC";
+  assert.deepEqual((await restored.queryAll([s])).events.map(event => event.id), ["keep"]);
+});
+
+test("date deletion removes selected originals from interrupted encrypted write files", async t => {
+  const { store } = fixture(t), s = session("2026-10-01");
+  chat(store, s, "2026-10-01", "delete");
+  chat(store, s, "2026-10-02", "keep");
+  store.flush(s);
+  const deletedChunk = store.index(s).entries.find(entry => entry.days[0].date === "2026-10-01");
+  const file = path.join(store.folder(s.id), deletedChunk.file);
+  fs.copyFileSync(file, file + ".tmp");
+  await store.deleteDates([s], ["2026-10-01"]);
+  assert.equal(fs.existsSync(file + ".tmp"), false);
+  assert.deepEqual((await store.queryAll([s])).events.map(event => event.id), ["keep"]);
 });
 test("cross-midnight broadcasts use separate encrypted day files with exact selected physical bytes",t=>{
   const {store}=fixture(t),s=session("2026-10-01");
@@ -114,6 +246,7 @@ test("selected nonadjacent dates are removed while surviving chat identities, mo
   chat(store,s,"2026-10-03","delete-b");store.flush(s);
   const preview=store.catalog([s],null,["2026-10-01","2026-10-03"]);
   const deleted=await store.deleteDates([s],preview.selectedDates,{token:preview.token});
+  assert.deepEqual(deleted.updated.map(row => [row.id, row.dates.sort()]), [[s.id, preview.selectedDates]]);
   assert.ok(deleted.freedBytes > 0 && deleted.freedBytes <= preview.selectedBytes);
   assert.equal(deleted.freedBytes,preview.totalBytes-deleted.catalog.totalBytes);
   const restored=new TimelineStore(directory,secure), rows=await restored.queryAll([s]);
@@ -149,6 +282,40 @@ test("deleting active broadcasts or stale previews is rejected without changing 
   await assert.rejects(store.deleteDates([s],["2026-10-01"],{token:old.token}),/변경/);
   assert.equal((await store.queryAll([s])).events.length,2);
 });
+test('deleting a profile observation cannot transfer its badges to a retained day',async t=>{
+  const {store}=fixture(t),s=session('2026-10-01');
+  store.append(s,{type:'participant',key:'actor',platform:'twitch',platformUserId:'account',displayName:'Viewer',badges:['vip/1'],roles:['vip'],subscriber:true,observedAt:at('2026-10-01')});
+  store.append(s,{type:'chat',id:'removed',participantKey:'actor',platform:'twitch',text:'removed',timestamp:at('2026-10-01')});
+  store.append(s,{type:'chat',id:'retained',participantKey:'actor',platform:'twitch',displayName:'Viewer',text:'retained',roles:[],subscriber:false,timestamp:at('2026-10-02')});store.flush(s);
+  await store.deleteDates([s],['2026-10-01']);
+  const actors=store.state(s.id).analysis.participants;assert.equal(actors.size,1);assert.deepEqual(actors.get('actor').badges,[]);assert.equal(actors.get('actor').platformUserId,'account');
+});
+
+test('an interrupted deletion resumes every selected recording, including one without a per-recording intent yet',async t=>{
+  const {store,directory,secure}=fixture(t),sessions=[session('2026-10-01'),session('2026-10-01')];
+  for(const s of sessions){chat(store,s,'2026-10-01','remove-'+s.id);chat(store,s,'2026-10-02','keep-'+s.id);store.flush(s);}
+  const finish=store.finishDeletion.bind(store);let failed=false;
+  store.finishDeletion=(...args)=>{const result=finish(...args);if(!failed){failed=true;throw Error('interrupted between recordings');}return result;};
+  await assert.rejects(store.deleteDates(sessions,['2026-10-01']),/interrupted between recordings/);
+  const restored=new TimelineStore(directory,secure);restored.recoverDateDeletions?.();
+  const rows=await restored.queryAll(sessions);assert.equal(rows.events.length,2);assert.ok(rows.events.every(row=>row.text!=='remove'));
+  assert.equal(fs.existsSync(path.join(directory,'date-deletion.enc')),false);
+});
+
+test('batch deletion recovery keeps its original timezone and cannot modify originals before saving the batch intent',async t=>{
+  const {store,directory,secure}=fixture(t),sessions=[session('2026-10-01'),session('2026-10-01')];store.timeZone='UTC';
+  for(const s of sessions){
+    for(const [id,timestamp]of [['remove',Date.parse('2026-10-01T23:30:00Z')],['keep',Date.parse('2026-10-02T00:30:00Z')]])store.append(s,{type:'chat',id:s.id+id,platform:'chzzk',text:id,timestamp});store.flush(s);
+  }
+  const atomic=store.atomic.bind(store);store.atomic=(file,value)=>{if(file.endsWith('date-deletion.enc'))throw Error('batch intent unavailable');return atomic(file,value);};
+  await assert.rejects(store.deleteDates(sessions,['2026-10-01']),/batch intent unavailable/);assert.equal((await store.queryAll(sessions)).events.length,4);
+  store.atomic=atomic;const finish=store.finishDeletion.bind(store);let failed=false;store.finishDeletion=(...args)=>{const result=finish(...args);if(!failed){failed=true;throw Error('interrupted');}return result;};
+  await assert.rejects(store.deleteDates(sessions,['2026-10-01']),/interrupted/);
+  const restored=new TimelineStore(directory,secure);restored.timeZone='Asia/Seoul';const result=restored.recoverDateDeletions();
+  assert.equal(result.updated.length,2);assert.deepEqual((await restored.queryAll(sessions)).events.map(row=>row.text),['keep','keep']);
+  for(const s of sessions)assert.ok(restored.replayExclusions(s).entries.some(entry=>entry.timeZone==='UTC'&&entry.date==='2026-10-01'));
+});
+
 test("interrupted compaction is completed on reopening and never resurrects deleted original rows",async t=>{
   const {store,directory,secure}=fixture(t),s=session("2026-10-01");
   chat(store,s,"2026-10-01","delete");chat(store,s,"2026-10-02","keep");store.flush(s);
@@ -160,6 +327,21 @@ test("interrupted compaction is completed on reopening and never resurrects dele
   assert.equal(restored.summary(s).chats,1);
   assert.equal(fs.existsSync(path.join(store.folder(s.id),"deletion.enc")),false);
 });
+test("a failed replay deletion barrier is recovered durably using the deletion calendar zone",async t=>{
+  const {store,directory,secure}=fixture(t),s=session('2026-10-01');
+  store.timeZone='America/Los_Angeles';const timestamp=Date.parse('2026-10-02T06:30:00Z');
+  chat(store,s,'2026-10-01','to-delete',timestamp);store.flush(s);
+  const atomic=store.atomic.bind(store);let fail=true;
+  store.atomic=(file,value)=>{if(fail&&file.endsWith('replay-exclusions.enc'))throw Error('fixture barrier failure');return atomic(file,value);};
+  await assert.rejects(store.deleteDates([s],['2026-10-01']),/fixture barrier failure/);
+  const intent=path.join(directory,s.id,'deletion.enc');assert.ok(fs.existsSync(intent));
+  const revision=store.decode(intent).exclusionRevision;assert.equal(typeof revision,'string');fail=false;
+  const recovered=new TimelineStore(directory,secure);recovered.timeZone='Asia/Seoul';
+  assert.deepEqual(recovered.replayExclusions(s),{revision,entries:[{date:'2026-10-01',timeZone:'America/Los_Angeles'}]});
+  assert.equal(fs.existsSync(intent),false);assert.equal((await recovered.query(s)).events.length,0);
+  assert.deepEqual(new TimelineStore(directory,secure).replayExclusions(s).entries,[{date:'2026-10-01',timeZone:'America/Los_Angeles'}]);
+});
+
 test("unchanged recording checkpoints are not rewritten during idle ticks",t=>{
   const {store}=fixture(t),s=session("2026-10-01");chat(store,s,"2026-10-01");store.flush(s);
   let writes=0;const atomic=store.atomic.bind(store);store.atomic=(...args)=>{writes++;return atomic(...args);};
@@ -177,6 +359,9 @@ test("day/week/month grouping uses Monday weeks across year boundaries and retai
   assert.equal(weekly[0].dates.length,3);
   assert.equal(exports.groupDays(days,"month").length,2);
   assert.equal(exports.groupDays(days,"day").length,4);
+  const shared = days.slice(0, 2).map(day => ({ ...day, bytes: 900, files: [{ id: "same-chunk", bytes: 900 }] }));
+  assert.equal(exports.groupDays(shared, "week")[0].bytes, 900);
+  assert.equal(exports.groupDays(shared, "day")[0].bytes, 900);
 });
 
 test("low-volume one-second flushes share a bounded day tail and recover sequences written after its checkpoint",async t=>{
@@ -187,6 +372,7 @@ test("low-volume one-second flushes share a bounded day tail and recover sequenc
     store.flush(s,false);
   }
   assert.equal(store.index(s).entries.length,1);
+  store.close(); // A recovered process starts after the crashed writer releases its SQLite handles.
   const restored=new TimelineStore(directory,secure);
   assert.equal(restored.summary(s).chats,65);
   assert.equal((await restored.queryAll([s],{limit:100})).events.length,65);

@@ -24,7 +24,7 @@
 
 Arrange tools across tabs and windows, and adjust text size to suit your screen.
 
-Use fullscreen with F11 or the toolbar button. Raffle names flow by their individual lengths with platform icons and −/+ size controls. Click a viewer to follow their public chat. The roster speaker saves automatic reading of viewer and winner messages; chat-window speakers share that saved setting. The optional face icon presents the winner as a modular pixel character with coordinated colors, speech bubbles and a subtle breathing idle; your choice is saved. Control slot-reel, roulette and winner-celebration effects under **설정 → 일반 → 추첨·룰렛 연출**. With speech enabled, the viewer and winner dialogs wait about 0.8 seconds, read the last displayed message once, then read incoming chat. After recruitment closes, resume with the same roster or reset the raffle. See the [v0.4.13 release notes](docs/releases/v0.4.13.md).
+Use fullscreen with F11 or the toolbar button. Raffle names flow by their individual lengths with platform icons and −/+ size controls. Click a viewer to follow their public chat. The roster speaker saves automatic reading of viewer and winner messages; chat-window speakers share that saved setting. The optional face icon presents the winner as a modular pixel character with coordinated colors, speech bubbles and a subtle breathing idle; your choice is saved. Control slot-reel, roulette and winner-celebration effects under **설정 → 일반 → 추첨·룰렛 연출**. With speech enabled, the viewer and winner dialogs wait about 0.8 seconds, read the last displayed message once, then read incoming chat. After recruitment closes, resume with the same roster or reset the raffle. See the [v0.4.14 release notes](docs/releases/v0.4.14.md).
 
 
 Choose live archive, deferred analysis or post-broadcast replay collection in **Settings → Broadcast recording**. Available Twitch/CHZZK replay chat can be merged per video. YouTube retains originals received through the official live API in every mode; full ended-chat collection is unavailable. Live viewer samples and participation remain independent. See [capture modes and official post-broadcast retrieval limits](docs/timeline-data.md).
@@ -35,9 +35,8 @@ Use **Windows 10/11 x64**. Find installers and changes for each version in [GitH
 
 Try the tools without connecting an account:
 
-1. Open **방송 타임라인 → 방송 기록 시작** (Timeline → Start recording).
-2. Turn on **설정 → 일반 → 테스트 채팅** (Settings → General → Test chat).
-3. Open **시청자 추첨**, **숫자 투표** or **룰렛** (Viewer raffle, Number vote or Roulette).
+1. Turn on **설정 → 일반 → 테스트 채팅** (Settings → General → Test chat).
+2. Start a **시청자 추첨** (viewer raffle), **숫자 투표** (number vote) or **도네 투표** (donation vote). To spin a roulette wheel, just enter its items.
 
 Test chat generates sample messages without payments or real poll publication. For a real broadcast, use **설정 → 플랫폼 연결**. Continue with the [user guide](docs/user-guide.md).
 
