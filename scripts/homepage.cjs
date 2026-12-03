@@ -5,7 +5,7 @@ const { siteConfig } = require("./site-config.cjs");
 const { alternateLinks, websiteStructuredData } = require("./site-seo.cjs");
 
 function homePage(english, publicUrl) {
-  const captureVersion = "0.4.11";
+  const captureVersion = "0.4.14";
   const t = (ko, en) => english ? en : ko;
   const privacy = english ? "privacy.en.html" : "privacy.html";
   const guide = "https://github.com/yechankun/streamer-assist/blob/main/docs/" + (english ? "user-guide.md" : "user-guide.ko.md");
@@ -24,7 +24,7 @@ function homePage(english, publicUrl) {
   const steps = [
     [t("설치하고 체험하세요", "Install and try it"), t("Windows 10/11 x64에서 실행합니다. 설정의 테스트 채팅으로 실제 계정이나 결제 없이 주요 도구를 체험할 수 있습니다.", "Run on Windows 10/11 x64. Generated test chat lets you try the main tools without connecting an account or making a payment.")],
     [t("방송 플랫폼을 연결하세요", "Connect your platform"), t("설정 → 플랫폼 연결에서 치지직 채널을 추가하거나 YouTube·Twitch 계정을 연결합니다. 실제 수신에는 플랫폼 권한과 지원되는 방송이 필요합니다.", "In Settings → Platform connections, add a CHZZK channel or connect YouTube/Twitch. Real reception requires platform permissions and a supported broadcast.")],
-    [t("기록과 참여를 시작하세요", "Start recording and participation"), t("타임라인에서 방송 기록을 시작하고 추첨·투표를 엽니다. AI 분석은 원할 때 연결한 서비스와 전송 범위를 선택해 직접 실행합니다.", "Start a broadcast record, then open raffles or polls. Optional AI analysis runs when you choose a connected service and record scope and start it.")],
+    [t("추첨과 투표를 시작하세요", "Start a raffle or poll"), t("방송 채팅이 연결되면 추첨과 투표를 열 수 있습니다. 채팅과 하이라이트를 보관하려면 타임라인에서 방송 기록을 켜세요.", "Once live chat connects, open a raffle or poll. To save chat and highlights, turn on recording in the timeline.")],
   ].map(([title, text], index) => `<li><span class="step-number">${index + 1}</span><div><h3>${escape(title)}</h3><p>${escape(text)}</p></div></li>`).join("\n");
   const platformCards = [
     [t("치지직", "CHZZK"), t("공개 채널 주소 또는 ID로 연결합니다. 공개 방송의 채팅을 읽어 기록·추첨·숫자 투표와 지원되는 치즈 후원 투표에 사용합니다. 비공식 읽기 방식을 사용하며 로그인 제한 방송은 지원하지 않습니다.", "Connect with a public channel URL or ID. Public chat supports archives, raffles, number votes and supported Cheese donation votes. The app uses an unofficial read-only connection and does not support login-restricted streams.")],

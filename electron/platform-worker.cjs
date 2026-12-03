@@ -2,11 +2,17 @@
 class PlatformWorker {
   constructor(platform) {
     this.platform = platform;
+    this.chatGeneration = 0;
     this.transport = null;
     this.timer = null;
     this.broadcast = null;
     this.broadcastRequest = null;
     this.broadcastRevision = 0;
+  }
+  invalidateBroadcast() {
+    this.broadcastRevision++;
+    this.broadcast = null;
+    this.broadcastRequest = null;
   }
   async readBroadcast(channel, now, reader, maxAgeMs = 0) {
     if (channel.platform !== this.platform) throw new Error("플랫폼 수집기를 확인하세요.");
@@ -24,6 +30,9 @@ class PlatformWorker {
     return request.promise.then(data => ({ ...data, ...channel }));
   }
   disconnectChat() {
+    this.chatGeneration++;
+    this.chatKey = "";
+    this.chatTask = null;
     clearTimeout(this.timer); this.timer = null;
     this.transport?.disconnect(); this.transport = null;
   }

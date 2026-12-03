@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Store uploads run only on a disposable GitHub-hosted runner.' }
 . (Join-Path $PSScriptRoot 'store-response-report.ps1')
 . (Join-Path $PSScriptRoot 'store-draft-backup.ps1')
+. (Join-Path $PSScriptRoot 'store-upload-assets.ps1')
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $reportPath = Join-Path $projectRoot 'release/store-submission-action.json'
 $report = [ordered]@{ productId = $env:MSSTORE_PRODUCT_ID; packageOnly = $true; oldDraftDeleted = $false; newDraftCreated = $false; commitRequested = $false; metadataUpdated = $false; filesUploaded = $false; settingsPreserved = $false; status = 'Preparing'; errorCodes = @() }
@@ -51,6 +52,8 @@ try {
   if ($packageName -cne $metadata.file -or $packageName -notmatch '^Streamer-Assist-[0-9]+\.[0-9]+\.[0-9]+-x64\.msix$') { throw 'Unexpected package filename.' }
   $packagePath = Join-Path $projectRoot ('release/' + $packageName)
   if (!(Test-Path -LiteralPath $packagePath)) { throw 'Verified package file is missing.' }
+  $expectedAppVersion = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json).version
+  & (Join-Path $PSScriptRoot 'verify-msix.ps1') -PackagePath $packagePath -MetadataPath (Join-Path $projectRoot 'release/store-package.json') -ExpectedAppVersion $expectedAppVersion
   $report.packageName = $packageName; $report.packageVersion = $metadata.packageVersion
   $body = @{ grant_type = 'client_credentials'; client_id = $env:MSSTORE_CLIENT_ID; client_secret = $env:MSSTORE_CLIENT_SECRET; resource = 'https://manage.devcenter.microsoft.com' }
   try { $token = Invoke-RestMethod -Method Post -Uri ('https://login.microsoftonline.com/' + $env:MSSTORE_TENANT_ID + '/oauth2/token') -ContentType 'application/x-www-form-urlencoded' -Body $body -TimeoutSec 30 }
@@ -75,19 +78,12 @@ try {
   $fingerprint = Get-StoreDraftContentFingerprint -Submission $draft
   $settingsFingerprint = Get-SettingsFingerprint -Submission $draft
   $payload = Get-MutableSubmission -Submission $draft
-  $packages = @(); $replaced = @()
-  foreach ($package in @($draft.applicationPackages)) {
-    if (!$package) { continue }
-    if ($package.fileName -ceq $packageName) { continue }
-    $owned = $package.fileName -match '^Streamer-Assist-[0-9]+\.[0-9]+\.[0-9]+-x64\.msix$'
-    if ($owned) { $replaced += $package.fileName }
-    $packages += [pscustomobject]@{ fileName = $package.fileName; fileStatus = if ($owned) { 'PendingDelete' } else { $package.fileStatus }; minimumDirectXVersion = if ($package.minimumDirectXVersion) { $package.minimumDirectXVersion } else { 'None' }; minimumSystemRam = if ($package.minimumSystemRam) { $package.minimumSystemRam } else { 'None' } }
-  }
-  $payload.applicationPackages = @($packages + [pscustomobject]@{ fileName = $packageName; fileStatus = 'PendingUpload'; minimumDirectXVersion = 'None'; minimumSystemRam = 'None' })
-  $report.replacedPackages = $replaced
+  $payload.applicationPackages = @(Get-StoreReplacementPackages -Packages $draft.applicationPackages -PackageName $packageName)
+  $report.replacedPackages = @($draft.applicationPackages | Where-Object { $_.fileName -cne $packageName -and $_.fileName -cmatch '^Streamer-Assist-[0-9]+\.[0-9]+\.[0-9]+-x64\.msix$' } | ForEach-Object { $_.fileName })
   $directory = Join-Path $projectRoot ('release/package-upload-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory($directory)
   Copy-Item -LiteralPath $packagePath -Destination (Join-Path $directory $packageName)
+  Assert-StoreUploadFiles -Submission $payload -Directory $directory
   $archive = $directory + '.zip'
   [IO.Compression.ZipFile]::CreateFromDirectory($directory, $archive, [IO.Compression.CompressionLevel]::NoCompression, $false)
   $freshApp = Request-Store -Method Get -Url $appUrl -Stage 'Recheck app'

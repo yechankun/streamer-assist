@@ -1,5 +1,8 @@
-const { createHmac } = require("node:crypto");
+const { createHmac, randomBytes } = require("node:crypto");
 const { rankedCounts } = require("./ranked-counts.cjs");
+const { RepeatCounts } = require('./repeat-counts.cjs');
+const { reactionFlags } = require('./chat-reactions.cjs');
+const ANALYSIS_VERSION = 6;
 const STOP_WORDS = new Set([
   "그리고",
   "그런데",
@@ -26,14 +29,6 @@ function participantKey(salt, platform, userId) {
     .update(platform + "\0" + userId)
     .digest("base64url");
 }
-function reactionFlags(text) {
-  return {
-    laugh: /ㅋ{2,}|ㅎ{2,}|\b(?:lol|lmao|rofl)\b/i.test(text),
-    question: /[?？]|(?:어떻게|무엇|뭐예요|인가요|나요|까요|어디)/.test(text),
-    excitement: /대박|미쳤|와[!ㅋㅎ\s]|최고|와우|\bwow\b/i.test(text),
-    link: /https?:\/\/|www\./i.test(text),
-  };
-}
 function tokens(text) {
   return (
     text
@@ -41,7 +36,7 @@ function tokens(text) {
       .toLowerCase()
       .match(/[\p{L}\p{N}]{2,30}/gu) || []
   )
-    .filter((word) => !STOP_WORDS.has(word) && !/^[ㅋㅎ]+$|^\d+$/.test(word))
+    .filter((word) => !STOP_WORDS.has(word) && !/^[ㅋㅎᄏᄒ]+$|^\d+$/.test(word))
     .slice(0, 50);
 }
 function profileOf(message, key, now) {
@@ -62,8 +57,28 @@ function profileOf(message, key, now) {
     observedAt: now,
   };
 }
+function observeParticipant(actor, event, at, history) {
+  const latest = at >= actor.lastSeenAt;
+  const name = event.displayName;
+  if (name) actor.nameChanges = (actor.nameChanges ?? Math.max(0, actor.names.length - 1)) + history.observe(actor.key, name, at, event.seq);
+  if (name && latest && actor.names.at(-1) !== name) actor.names.push(name);
+  if (name && !latest && !actor.names.includes(name)) actor.names.unshift(name);
+  if (actor.names.length > 20) actor.names.shift();
+  if (latest) {
+    if (event.displayName !== undefined) actor.displayName = event.displayName;
+    if (event.subscriber !== undefined) actor.subscriber = event.subscriber;
+    if (event.roles !== undefined) actor.roles = event.roles;
+    if (event.badges !== undefined) actor.badges = event.badges;
+    actor.observedAt = at;
+  }
+  actor.firstSeenAt = Math.min(actor.firstSeenAt, at);
+  actor.lastSeenAt = Math.max(actor.lastSeenAt, at);
+}
 class ChatAnalysis {
-  constructor(saved = {}) {
+  constructor(saved = {}, nameOptions = {}) {
+    this.nameOptions = nameOptions;
+    this.nameHistorySalt = saved.nameHistorySalt || randomBytes(32).toString('hex');
+    this.savedNameObservations = saved.nameObservations;
     this.chats = saved.chats || 0;
     this.donations = saved.donations || 0;
     this.reactions = saved.reactions || {
@@ -75,42 +90,47 @@ class ChatAnalysis {
     this.platforms = saved.platforms || {};
     this.money = saved.money || {};
     this.words = new Map(saved.words || []);
-    this.phrases = new Map(saved.phrases || []);
+    this.phrases = new RepeatCounts(saved.phrases || [],saved.phraseTexts || []);
     this.participants = new Map(saved.participants || []);
     this.bins = new Map(saved.bins || []);
     this.viewers = saved.viewers || [];
     this.limited = saved.limited || false;
   }
+  history() {
+    if (this.participants.nameHistory) return this.participants.nameHistory;
+    if (this.closed) throw Error('닫힌 참여자 분석을 사용할 수 없습니다.');
+    if(!this.nameHistory){
+      this.nameHistory=new (require('./name-history.cjs').NameHistory)({key:Buffer.from(this.nameHistorySalt,'hex'),file:this.nameOptions.file,through:this.nameOptions.through,seed:this.savedNameObservations});
+      this.nameOptions.through=undefined;
+    }
+    return this.nameHistory;
+  }
+  close() { this.nameHistory?.close(); this.closed = true; }
   accept(event, startedAt, {statistics = true} = {}) {
     if (event.type === "participant") {
-      const previous = this.participants.get(event.key);
-      const names = previous?.names || [];
-      if (event.displayName && names.at(-1) !== event.displayName)
-        names.push(event.displayName);
-      this.participants.set(event.key, {
-        ...previous,
-        ...event,
-        names: names.slice(-20),
-        firstSeenAt: previous?.firstSeenAt ?? event.observedAt,
-        lastSeenAt: event.observedAt,
-        chats: previous?.chats || 0,
-        donations: previous?.donations || 0,
-        money: previous?.money || {},
-      });
+      const actor = this.participants.get(event.key) || {
+        ...event, names: [], nameChanges: 0, firstSeenAt: event.observedAt, lastSeenAt: event.observedAt,
+        chats: 0, donations: 0, money: {},
+      };
+      observeParticipant(actor, event, event.observedAt, this.history());
+      this.participants.set(event.key, actor);
       return;
     }
     if (event.type === "viewers") {
       this.viewers.push(event);
-      if (this.viewers.length > 10000) {
-        this.viewers.shift();
-        this.limited = true;
-      }
       return;
     }
     if (!["chat", "donation"].includes(event.type)) return;
-    const actor =
+    let actor =
       event.participantKey && this.participants.get(event.participantKey);
-    if (actor) actor.lastSeenAt = Math.max(actor.lastSeenAt, event.timestamp);
+    if (event.participantKey && !actor) {
+      // Older archives can have an original without its preceding profile row.
+      // Recover only fields actually present in that original, never a native ID.
+      this.accept({type:'participant',seq:event.seq,key:event.participantKey,platform:event.platform,
+        displayName:event.displayName,subscriber:event.subscriber,roles:event.roles||[],badges:event.badges||[],observedAt:event.timestamp},startedAt);
+      actor = this.participants.get(event.participantKey);
+    }
+    if (actor) observeParticipant(actor, event, event.timestamp, this.history());
     if (event.type === "donation") {
       this.donations++;
       this.money[event.currency] =
@@ -127,10 +147,7 @@ class ChatAnalysis {
     this.platforms[event.platform] = (this.platforms[event.platform] || 0) + 1;
     if(!statistics)return;
     const flags = reactionFlags(event.text);
-    const minute = Math.max(
-      0,
-      Math.floor((event.timestamp - startedAt) / 60000),
-    );
+    const minute = Math.floor((event.timestamp - startedAt) / 60000);
     const bin = this.bins.get(minute) || {
       minute,
       chats: 0,
@@ -153,15 +170,21 @@ class ChatAnalysis {
         this.words.set(word, (this.words.get(word) || 0) + 1);
       else this.limited = true;
     }
-    const phrase = event.text
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, " ")
-      .slice(0, 200);
-    if (phrase && (this.phrases.has(phrase) || this.phrases.size < 10000))
-      this.phrases.set(phrase, (this.phrases.get(phrase) || 0) + 1);
+    if(!this.phrases.accept(event.text))this.limited=true;
   }
-  snapshot({ from = 0, to = Infinity, platform = "" } = {}) {
+  participantPage(input={}){
+    const {offset,limit}=require('./participant-page.cjs').participantRange(input),platform=input.platform||'';
+    let rows,total;
+    if(this.participants.page)({rows,total}=this.participants.page({offset,limit,platform}));
+    else{
+      const all=[...this.participants.values()].filter(person=>!platform||person.platform===platform)
+        .sort((a,b)=>b.chats-a.chats||(a.key<b.key?-1:a.key>b.key?1:0));
+      total=all.length;rows=all.slice(offset,offset+limit);
+    }
+    return{offset,total,items:rows.map(require('./participant-page.cjs').publicParticipant),hasMore:offset+rows.length<total};
+  }
+  snapshot({ from = -Infinity, to = Infinity, platform = "" } = {}) {
+    if (from == null || from === '') from = -Infinity;
     const bins = [...this.bins.values()]
       .filter((b) => b.minute * 60000 >= from && b.minute * 60000 <= to)
       .sort((a, b) => a.minute - b.minute);
@@ -169,18 +192,7 @@ class ChatAnalysis {
       .filter((p) => !platform || p.platform === platform)
       .sort((a, b) => b.chats - a.chats)
       .slice(0, 30)
-      .map((p) => ({
-        key: p.key,
-        platform: p.platform,
-        displayName: p.displayName,
-        chats: p.chats,
-        donations: p.donations,
-        subscriber: p.subscriber,
-        roles: p.roles,
-        firstSeenAt: p.firstSeenAt,
-        lastSeenAt: p.lastSeenAt,
-        nameChanges: Math.max(0, p.names.length - 1),
-      }));
+      .map(require('./participant-page.cjs').publicParticipant);
     return {
       method: "local-statistics-v1",
       chats: this.chats,
@@ -190,7 +202,7 @@ class ChatAnalysis {
       money: this.money,
       platforms: this.platforms,
       keywords: rankedCounts(this.words, 20),
-      repeats: rankedCounts(this.phrases, 10, 1),
+      repeats: this.phrases.ranked(),
       bins,
       participants,
       viewers: this.viewers.filter(
@@ -200,7 +212,10 @@ class ChatAnalysis {
     };
   }
   persisted() {
-    return {
+    this.nameHistory?.commit();
+    const standalone = !this.participants.nameHistory && (this.nameOptions.file || this.nameHistory || this.savedNameObservations);
+    const result = {
+      version: ANALYSIS_VERSION,
       chats: this.chats,
       donations: this.donations,
       reactions: this.reactions,
@@ -209,14 +224,20 @@ class ChatAnalysis {
       limited: this.limited,
       words: [...this.words],
       phrases: [...this.phrases],
+      phraseTexts: [...this.phrases.texts],
       ...(this.participants.descriptor ? {participantIndex:this.participants.descriptor()} : {participants:[...this.participants]}),
       bins: [...this.bins],
       viewers: this.viewers,
+      ...(standalone ? {nameHistorySalt:this.nameHistorySalt,
+        ...(!this.nameOptions.file ? {nameObservations:this.history().snapshot()} : {})} : {}),
     };
+    if(this.nameOptions.file&&this.nameHistory){this.nameHistory.close();this.nameHistory=null;}
+    return result;
   }
 }
 module.exports = {
   ChatAnalysis,
+  ANALYSIS_VERSION,
   participantKey,
   profileOf,
   reactionFlags,

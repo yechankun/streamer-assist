@@ -33,8 +33,11 @@ class TwitchChat {
     this.generation = 0;
     this.contexts = new Set();
     this.seen = new Set();
+    this.statusSeen = new Set();
     this.attempt = 0;
     this.liveRevision = 0;
+    this.lastLiveEventAt = -Infinity;
+    this.streamStartedAt = null;
   }
   async connect() {
     this.disconnect();
@@ -45,7 +48,12 @@ class TwitchChat {
         if (this.active && generation === this.generation && this.current?.ready)
           return this.queryLive(this.current, token);
       }).catch((error) => {
-        if (this.active && generation === this.generation) this.fail(this.current, error, error.code === "authorization_invalid");
+        if (!this.active || generation !== this.generation) return;
+        const terminal = ["authorization_invalid", "invalid_grant"].includes(error.code);
+        // A failed validation request is not a failed, otherwise healthy socket.
+        // Retry validation on the next interval; confirmed invalid grants still stop chat.
+        if (!terminal && this.current?.ready && !this.current.retired) return;
+        this.fail(this.current, error, terminal);
       });
     }, 60000);
     this.authTimer.unref?.();
@@ -64,8 +72,12 @@ class TwitchChat {
   open(url, token, generation, old = null) {
     if (!this.active || generation !== this.generation) return;
     let socket;
-    try { socket = new this.Socket(url); } catch (error) { this.fail(null, error); return; }
-    const context = { socket, token, generation, old, controller: new AbortController(), ready: false, retired: false };
+    try { socket = new this.Socket(url); } catch (error) {
+      if (old && !old.retired) this.retryHandoff(old, url, token, generation);
+      else this.fail(null, error);
+      return;
+    }
+    const context = { socket, url, token, generation, old, controller: new AbortController(), ready: false, retired: false };
     this.contexts.add(context);
     if (old) this.replacement = context;
     else this.current = context;
@@ -102,6 +114,7 @@ class TwitchChat {
       context.ready = true;
       this.attempt = 0;
       if (context.old) {
+        clearTimeout(this.handoffRetry);
         this.current = context;
         this.replacement = null;
         this.dispose(context.old);
@@ -123,15 +136,30 @@ class TwitchChat {
     } else if (type === "notification" && context.welcomed && ["stream.online", "stream.offline"].includes(payload.payload?.subscription?.type)) {
       if (payload.payload.event?.broadcaster_user_id !== this.userId) return;
       if (payload.payload.subscription.type === "stream.online" && payload.payload.event.type !== "live") return;
+      const sentAt = Date.parse(payload.metadata?.message_timestamp);
+      if (!Number.isFinite(sentAt) || sentAt < this.lastLiveEventAt || sentAt < (this.streamStartedAt ?? -Infinity)) return;
+      const id=payload.metadata?.message_id;
+      if(typeof id==='string'&&id&&id.length<=1024){
+        if(this.statusSeen.has(id))return;
+        this.statusSeen.add(id);if(this.statusSeen.size>20000)this.statusSeen.delete(this.statusSeen.values().next().value);
+      }
       context.streamUpdated = true;
       this.liveRevision++;
-      this.onLive(payload.payload.subscription.type === "stream.online");
+      this.lastLiveEventAt = sentAt;
+      const live = payload.payload.subscription.type === "stream.online", event = payload.payload.event;
+      const startedAt = live ? Date.parse(event.started_at) : NaN;
+      if (Number.isFinite(startedAt)) this.streamStartedAt = startedAt;
+      this.onLive(live, { source: "event",
+        ...(live && typeof event.id === "string" && event.id ? { broadcastId: event.id } : {}),
+        ...(Number.isFinite(startedAt) ? { startedAt } : {}),
+      });
     } else if (type === "session_reconnect" && context.ready && !this.replacement) {
       this.onStatus("재연결 중");
       this.open(reconnectUrl(payload.payload?.session?.reconnect_url), context.token, context.generation, context);
     } else if (type === "revocation") {
       const revoked = payload.payload?.subscription;
-      if (["stream.online", "stream.offline"].includes(revoked?.type)) { this.liveRevision++; this.onLive(false); return; }
+      // Losing a status subscription says nothing about whether the stream ended.
+      if (["stream.online", "stream.offline"].includes(revoked?.type)) return;
       if (revoked?.type !== "channel.chat.message") return;
       if (revoked.status === "authorization_revoked") this.auth.revokeTwitch?.(this.userId);
       this.fail(context, new Error("트위치 채팅 권한이 해제됐습니다. 계정을 다시 연결하세요."), true);
@@ -170,6 +198,7 @@ class TwitchChat {
       if (this.readBroadcast) {
         const data = await this.readBroadcast();
         if (context.retired || !this.active || context.generation !== this.generation || revision !== this.liveRevision) return;
+        if (data.live === true && Number.isFinite(data.startedAt)) this.streamStartedAt = data.startedAt;
         if (typeof data.live === "boolean") this.onLive(data.live);
         return;
       }
@@ -180,7 +209,12 @@ class TwitchChat {
       if (!response.ok) return;
       const data = await response.json();
       if (context.retired || !this.active || context.generation !== this.generation || revision !== this.liveRevision) return;
-      if (Array.isArray(data.data)) this.onLive(data.data.some((stream) => stream.user_id === this.userId && stream.type === "live"));
+      if (Array.isArray(data.data)) {
+        const stream = data.data.find(stream => stream.user_id === this.userId && stream.type === "live");
+        const startedAt = Date.parse(stream?.started_at);
+        if (Number.isFinite(startedAt)) this.streamStartedAt = startedAt;
+        this.onLive(!!stream);
+      }
     } catch {}
   }
   dispose(context) {
@@ -192,8 +226,32 @@ class TwitchChat {
     this.contexts.delete(context);
     context.socket.terminate();
   }
+  retryHandoff(old, url, token, generation) {
+    clearTimeout(this.handoffRetry);
+    this.handoffRetry = setTimeout(() => {
+      if (this.active && generation === this.generation && this.current === old && !old.retired && !this.replacement)
+        this.open(url, token, generation, old);
+    }, Math.min(30000, this.retryBaseMs * 2 ** Math.min(this.attempt++, 5)));
+  }
   fail(context, error, terminal = false) {
     if (!this.active || (context && (context.retired || context.generation !== this.generation))) return;
+    if (!terminal && context && context === this.replacement) {
+      const old = context.old;
+      this.dispose(context);
+      this.replacement = null;
+      if (old?.ready && !old.retired && this.current === old) {
+        this.onStatus("연결됨");
+        this.retryHandoff(old, context.url, context.token, context.generation);
+        return;
+      }
+    }
+    if (!terminal && context && context === this.current && this.replacement && !this.replacement.retired) {
+      this.dispose(context);
+      this.current = null;
+      this.onStatus("재연결 중");
+      return;
+    }
+    clearTimeout(this.handoffRetry);
     for (const item of this.contexts) this.dispose(item);
     this.current = null;
     this.replacement = null;
@@ -214,11 +272,15 @@ class TwitchChat {
     this.active = false;
     this.generation++;
     clearTimeout(this.retry);
+    clearTimeout(this.handoffRetry);
     clearInterval(this.authTimer);
     for (const item of this.contexts) this.dispose(item);
     this.current = null;
     this.replacement = null;
     this.seen.clear();
+    this.statusSeen.clear();
+    this.lastLiveEventAt = -Infinity;
+    this.streamStartedAt = null;
     this.attempt = 0;
     this.liveRevision++;
     this.onLive(false);

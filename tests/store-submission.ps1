@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../scripts/store-draft-backup.ps1')
+. (Join-Path $PSScriptRoot '../scripts/store-upload-assets.ps1')
 $fixtureBase = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.dev'))
 $fixtureRoot = Join-Path $fixtureBase ('store-submission-test-' + [Guid]::NewGuid().ToString('N'))
 $originalEnvironment = @{}
@@ -17,6 +18,7 @@ function New-TestSubmission {
     listings = [pscustomobject]@{}; applicationPackages = @(); notesForCertification = ''; trailers = @()
   }
   $state = $global:StoreSubmissionTestState
+  if ($state.savedManual) { $submission.targetPublishMode = 'Manual' }
   if ($state.longUserNotes) { $submission.notesForCertification = 'x' * 4000 }
   if ($state.published) { $submission.applicationCategory = 'UtilitiesAndTools'; $submission.notesForCertification = "Streamer-Assist v0.3.0 old walkthrough`nSupport: https://github.com/yechankun/streamer-assist/issues`nPublisher custom note" }
   if ($state.published -and $state.longManagedNotes) {
@@ -34,6 +36,18 @@ function New-TestSubmission {
   }
   if ($state.publisherPrefix) { $submission.notesForCertification = "Publisher original note`n`n" + $submission.notesForCertification.Trim() }
   if ($state.pendingTarget -or $state.publishedTarget) { $submission.applicationPackages=@([pscustomobject]@{fileName='test.msix';version='1.1.0.0';fileStatus='Uploaded'}) }
+  if ($state.pendingOld) {
+    $submission.applicationPackages = @(
+      [pscustomobject]@{ fileName='Streamer-Assist-0.4.11-x64.msix'; fileStatus='PendingUpload' },
+      [pscustomobject]@{ fileName='unrelated-arm64.msix'; fileStatus='Uploaded' })
+  }
+  if ($state.unknownPending) { $submission.applicationPackages = @([pscustomobject]@{ fileName='unknown-arm64.msix'; fileStatus='PendingUpload' }) }
+  if ($state.previousImages) {
+    foreach ($language in @('ko-kr','en-us')) {
+      $fileName = if ($state.sameImage) { $expectedScreens[$gallery[0].name] } else { 'Images/1.1.0.0-' + $gallery[0].name + '.png' }
+      $submission.listings.$language.baseListing.images += [pscustomobject]@{ id='same-version-old'; fileName=$fileName; fileStatus='Uploaded'; imageType='Screenshot'; description='Old caption' }
+    }
+  }
   if ($state.retry -and !$state.deleted) {
     $submission.status = 'CommitFailed'
     $submission.notesForCertification = 'Synthetic review notes'
@@ -90,7 +104,14 @@ function Invoke-RestMethod {
     return [pscustomobject]@{ status = 'Published'; statusDetails = [pscustomobject]@{ errors = @(); warnings = @() } }
   }
   $currentId = if (($state.retry -or $state.recover) -and $state.deleted) { '456' } else { '123' }
-  if ($Uri.AbsoluteUri -eq ($appUrl + ('/submissions/' + $currentId)) -and $Method -eq 'Get') { return New-TestSubmission }
+  if ($Uri.AbsoluteUri -eq ($appUrl + ('/submissions/' + $currentId)) -and $Method -eq 'Get') {
+    $state.draftReads++
+    $draft = New-TestSubmission
+    if ($state.concurrent -and $state.draftReads -gt 1) {
+      $draft.targetPublishMode = 'Manual'; $draft.notesForCertification = 'Concurrent publisher note'
+    }
+    return $draft
+  }
   if ($Uri.AbsoluteUri -eq ($appUrl + '/submissions/' + $currentId + '/status') -and $Method -eq 'Get') {
     return [pscustomobject]@{
       status = if ($state.inReview) { 'Certification' } elseif ($state.retry -and !$state.deleted) { 'CommitFailed' } elseif ($state.failCommit -and $state.committed) { 'CommitFailed' } elseif ($state.committed) { 'PreProcessing' } else { 'PendingCommit' }
@@ -113,16 +134,21 @@ function Invoke-RestMethod {
     if ($state.publisherPrefix -and $payload.notesForCertification -notlike '*Publisher original note*') { throw 'Publisher notes before the managed walkthrough were removed.' }
     if ($payload.applicationCategory -ne 'UtilitiesAndTools' -or $payload.pricing.priceId -ne 'Free' -or $payload.visibility -ne 'Public') { throw 'Original public settings were not restored.' }
     if ($payload.PSObject.Properties['id'] -or $payload.PSObject.Properties['status'] -or $payload.pricing.PSObject.Properties['isAdvancedPricingModel']) { throw 'Read-only data was sent to Store.' }
-    if (@($payload.listings.PSObject.Properties).Count -ne 2 -or @($payload.applicationPackages).Count -ne 1) { throw 'Incomplete listing/package payload.' }
+    $expectedPackageCount = if ($state.pendingOld) { 2 } else { 1 }
+    if (@($payload.listings.PSObject.Properties).Count -ne 2 -or @($payload.applicationPackages).Count -ne $expectedPackageCount) { throw 'Incomplete listing/package payload.' }
+    if ($state.pendingOld -and (@($payload.applicationPackages | Where-Object { $_.fileStatus -eq 'PendingUpload' }).Count -ne 1 -or @($payload.applicationPackages | Where-Object { $_.fileName -eq 'unrelated-arm64.msix' -and $_.fileStatus -eq 'Uploaded' }).Count -ne 1)) { throw 'Superseded pending package or unrelated architecture was not handled correctly.' }
+    if ($state.savedManual -and $payload.targetPublishMode -ne 'Manual') { throw 'Saved Manual publication changed.' }
     foreach ($language in @('ko-kr','en-us')) {
       $images = $payload.listings.$language.baseListing.images
       $activeScreens = @($images | Where-Object { $_.imageType -eq 'Screenshot' -and $_.fileStatus -ne 'PendingDelete' })
       if ($activeScreens.Count -ne $gallery.Count) { throw 'Incorrect gallery size.' }
       for ($i=0; $i -lt $gallery.Count; $i++) {
         $screen = $gallery[$i]
-        if ($activeScreens[$i].fileName -ne ('Images/1.1.0.0-' + $screen.name + '.png') -or $activeScreens[$i].fileStatus -ne 'PendingUpload' -or $activeScreens[$i].description -cne $screen.$language) { throw 'Incorrect screenshot asset or localized caption.' }
+        $expectedStatus = if ($state.sameImage -and $i -eq 0) { 'Uploaded' } else { 'PendingUpload' }
+        if ($activeScreens[$i].fileName -ne $expectedScreens[$screen.name] -or $activeScreens[$i].fileStatus -ne $expectedStatus -or $activeScreens[$i].description -cne $screen.$language) { throw 'Incorrect screenshot asset or localized caption.' }
       }
       if ($state.published -and (!@($images | Where-Object { $_.id -eq 'old-icon' -and $_.fileStatus -eq 'Uploaded' }).Count -or !@($images | Where-Object { $_.id -eq 'old-screen' -and $_.fileStatus -eq 'PendingDelete' }).Count)) { throw 'Store screenshot replacement must retire the old screenshot and preserve the logo.' }
+      if ($state.previousImages -and !$state.sameImage -and @($images | Where-Object { $_.id -eq 'same-version-old' -and $_.fileStatus -eq 'PendingDelete' }).Count -ne 1) { throw 'Same-version old screenshot was not retired.' }
     }
     foreach ($obsolete in @('privacyPolicy','supportContact','websiteUrl')) {
       if ($payload.listings.'en-us'.baseListing.PSObject.Properties[$obsolete]) { throw 'Obsolete listing fields cannot establish Properties completion.' }
@@ -132,6 +158,7 @@ function Invoke-RestMethod {
     }
     if ($payload.allowTargetFutureDeviceFamilies.Desktop -eq $state.resume -or $payload.allowTargetFutureDeviceFamilies.Mobile) { throw 'Desktop default or existing device flags were not preserved.' }
     $state.updated = $true
+    $state.payload = $payload
     return [pscustomobject]@{ status = 'PendingCommit'; fileUploadUrl = 'https://test.blob.core.windows.net/mock-upload?sig=synthetic' }
   }
   if ($Uri.AbsoluteUri -eq ($appUrl + '/submissions/' + $currentId + '/commit') -and $Method -eq 'Post') {
@@ -154,8 +181,16 @@ function Invoke-WebRequest {
   }
   $zip = [IO.Compression.ZipFile]::OpenRead($InFile)
   try {
-    if (!$zip.GetEntry('test.msix') -or !$zip.GetEntry('Images/icon-300.png') -or @($gallery | Where-Object { !$zip.GetEntry('Images/1.1.0.0-' + $_.name + '.png') }).Count) {
+    if (!$zip.GetEntry('test.msix') -or !$zip.GetEntry('Images/icon-300.png') -or @($gallery | Where-Object { !$zip.GetEntry($expectedScreens[$_.name]) }).Count) {
       throw 'Upload archive does not contain the expected package and images.'
+    }
+    foreach ($image in $gallery) {
+      $entry = $zip.GetEntry($expectedScreens[$image.name]); $stream = $entry.Open()
+      try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() } finally { $stream.Dispose() }
+      if (!$entry.FullName.EndsWith('-' + $hash + '.png') -or $hash -ne (Get-FileHash -LiteralPath (Join-Path $fixtureRoot ('docs/store-assets/screenshots/' + $image.name + '.png')) -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Submitted screenshot bytes or content-addressed name differ.' }
+    }
+    foreach ($resource in $global:StoreSubmissionTestState.payload.applicationPackages) {
+      if ($resource.fileStatus -eq 'PendingUpload' -and !$zip.GetEntry($resource.fileName)) { throw 'Pending package missing from uploaded ZIP.' }
     }
   } finally { $zip.Dispose() }
   $global:StoreSubmissionTestState.uploaded = $true
@@ -163,18 +198,23 @@ function Invoke-WebRequest {
 function Start-Sleep { param([int]$Seconds) }
 try {
   foreach ($directory in @('scripts','docs/store-assets/screenshots','release')) { [void][IO.Directory]::CreateDirectory((Join-Path $fixtureRoot $directory)) }
-  foreach ($name in @('prepare-store-submission.ps1','store-draft-backup.ps1','store-response-report.ps1','store-update-state.ps1')) {
+  foreach ($name in @('prepare-store-submission.ps1','store-draft-backup.ps1','store-response-report.ps1','store-update-state.ps1','store-upload-assets.ps1','verify-msix.ps1','verify-asar.cjs','store-config.cjs')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('../scripts/' + $name)) -Destination (Join-Path $fixtureRoot ('scripts/' + $name))
   }
   [ordered]@{ storeReady = $true; developmentIdentity = $false; googleConfigured = $true; productId = '9PKRWHZ2CWBG'; identityName = 'Test.Identity'; displayName = 'Test App'; publisher = 'CN=Test'; file = 'test.msix'; packageVersion = '1.1.0.0' } |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixtureRoot 'release/store-package.json') -Encoding utf8
-  Set-Content -LiteralPath (Join-Path $fixtureRoot 'release/test.msix') -Value 'synthetic package only'
+  & node (Join-Path $PSScriptRoot 'fixtures/store-package.cjs') $fixtureRoot '0.1.0' 'test.msix'
+  if ($LASTEXITCODE -ne 0) { throw 'Synthetic MSIX/ASAR fixture failed.' }
   Set-Content -LiteralPath (Join-Path $fixtureRoot 'docs/certification.en.md') -Value 'Synthetic review notes'
   Set-Content -LiteralPath (Join-Path $fixtureRoot 'docs/store-review-notes.txt') -Value 'Synthetic review notes'
   Set-Content -LiteralPath (Join-Path $fixtureRoot 'docs/store-assets/icon-300.png') -Value 'synthetic image only'
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../docs/store-portal-fields.json') -Destination (Join-Path $fixtureRoot 'docs/store-portal-fields.json')
   foreach ($screen in $gallery.name) {
     Set-Content -LiteralPath (Join-Path $fixtureRoot ('docs/store-assets/screenshots/' + $screen + '.png')) -Value 'synthetic image only'
+  }
+  $expectedScreens = @{}
+  foreach ($screen in $gallery.name) {
+    $expectedScreens[$screen] = Get-StoreScreenshotFile -Version '1.1.0.0' -Name $screen -Path (Join-Path $fixtureRoot ('docs/store-assets/screenshots/' + $screen + '.png'))
   }
   $locales = [ordered]@{}
   foreach ($language in @('ko-kr','en-us')) {
@@ -265,6 +305,22 @@ try {
     $report = Get-Content -LiteralPath (Join-Path $fixtureRoot 'release/store-submission-action.json') -Raw | ConvertFrom-Json
     if (!$caught -or $report.oldDraftDeleted -or $report.commitRequested -or $global:StoreSubmissionTestState.created) { throw "Recovery did not protect the existing draft: $case" }
     if ($case -in @('deleteDenied','differentBaseline') -and $report.status -ne 'PortalActionRequired') { throw 'Portal-only draft did not expose a concrete next action.' }
+  }
+  foreach ($case in @('concurrent','pendingOld','previousImages','sameImage','savedManual','unknownPending')) {
+    $global:StoreSubmissionTestState = @{ published=$true; resume=$true; created=$false; deleted=$false; updated=$false; uploaded=$false; committed=$false; draftReads=0 }
+    $global:StoreSubmissionTestState[$case] = $true
+    if ($case -eq 'sameImage') { $global:StoreSubmissionTestState.previousImages = $true }
+    $blocked = $false
+    try { & (Join-Path $fixtureRoot 'scripts/prepare-store-submission.ps1') -UpdatePublished -Commit } catch {
+      if ($case -eq 'concurrent') { $blocked = $_.Exception.Message -like '*draft changed during preparation*' }
+      elseif ($case -eq 'unknownPending') { $blocked = $_.Exception.Message -like '*pending upload without a local file*' }
+      else { throw }
+    }
+    $state = $global:StoreSubmissionTestState
+    if ($case -in @('concurrent','unknownPending')) {
+      if (!$blocked -or $state.updated -or $state.uploaded -or $state.committed -or $state.deleted) { throw ('Unsafe draft mutation: ' + $case) }
+    } elseif (!$state.updated -or !$state.uploaded -or !$state.committed) { throw ('Submission regression did not reach ZIP upload: ' + $case) }
+    Write-Output ('PASS Store asset/draft regression: ' + $case)
   }
 } finally {
   foreach ($name in $originalEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name]) }

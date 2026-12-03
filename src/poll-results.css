@@ -1,0 +1,25 @@
+.poll-results-trigger { align-self:flex-end; white-space:nowrap; }
+.poll-results-dialog { width:min(900px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--border-hover);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:0 24px 100px #0006; }
+.poll-results-dialog::backdrop { background:#0009;backdrop-filter:blur(5px); }
+.poll-results-dialog>header { display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px;border-bottom:1px solid var(--border); }
+.poll-results-dialog>header h2 { margin:0;font-size:1.25rem; }
+.poll-results-body { display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,2fr);min-height:260px; }
+.poll-results-body>nav { display:flex;flex-direction:column;gap:4px;max-height:55dvh;overflow:auto;padding:12px;border-right:1px solid var(--border); }
+.poll-results-body>nav button { display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:12px;border:1px solid transparent;border-radius:8px;background:transparent;min-width:0; }
+.poll-results-body>nav button[aria-pressed=true] { border-color:var(--accent-border);background:var(--accent-soft); }
+.poll-results-body>nav strong { width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.poll-results-body time { color:var(--muted);font-size:.85rem; }
+.poll-result-detail { min-width:0;padding:24px; }
+.poll-result-detail h3 { margin:8px 0;overflow-wrap:anywhere;font-size:1.5rem; }
+.poll-result-detail ol { list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:20px; }
+.poll-result-detail li { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center; }
+.poll-result-detail li>span { overflow-wrap:anywhere; }
+.poll-result-detail li>strong { white-space:nowrap;font-size:1.2rem; }
+.poll-result-track { grid-column:1/-1;height:6px;border-radius:3px;background:var(--border);overflow:hidden; }
+.poll-result-track i { display:block;height:100%;background:var(--accent); }
+.poll-result-total { display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);padding-top:16px;border-top:1px solid var(--border); }
+.poll-result-total strong { color:var(--text); }
+.poll-results-dialog>footer { display:flex;align-items:center;justify-content:center;gap:16px;padding:16px;border-top:1px solid var(--border); }
+.poll-results-empty,.poll-results-error { padding:24px;margin:0;color:var(--muted); }
+.poll-results-error { color:var(--youtube-ink); }
+@media(max-width:650px) { .poll-results-body { grid-template-columns:minmax(0,1fr); }.poll-results-body>nav { max-height:180px;border-right:0;border-bottom:1px solid var(--border); }.poll-result-detail { padding:16px; } }

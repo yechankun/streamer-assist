@@ -16,6 +16,30 @@ const video = (details, liveBroadcastContent = "live") => response({ items: [{
 }] });
 const auth = () => ({ getAccess: async () => "test-token" });
 
+test('removing YouTube preserves healthy monitor state and ignores an old in-flight result', async t => {
+  const held = Promise.withResolvers(), updates = []; let reads=0;
+  const monitor = new BroadcastMonitor({reader:{read:async channel=>{reads++;return channel.platform==='youtube'?held.promise:{...channel,live:true,viewers:7};}},
+    onUpdate: async infos=>updates.push(infos), schedule:()=>null, cancel:()=>{}});
+  t.after(()=>monitor.stop());
+  monitor.configure([{platform:'chzzk',channelId:'channel'},channel]);
+  await new Promise(setImmediate);
+  const healthy = {platform:'chzzk',channelId:'channel',live:true,viewers:3};monitor.status.chzzk=healthy;
+  monitor.removePlatform('youtube');
+  assert.equal(monitor.status.chzzk,healthy);assert.equal(monitor.active,true);
+  await new Promise(setImmediate);held.resolve({...channel,live:true,viewers:99});await new Promise(setImmediate);
+  assert.equal(monitor.status.youtube,undefined);assert.equal(monitor.status.chzzk.viewers,7);
+  assert.equal(updates.length,2);
+  assert.equal(updates[0].find(info=>info.platform==='chzzk').live,true,'the healthy source is published while YouTube is still pending');
+  assert.equal(updates[0].find(info=>info.platform==='youtube').live,null);
+  assert.deepEqual(updates[1].map(info=>info.platform),['chzzk']);assert.equal(reads,3);
+});
+test('removing YouTube from a manually stopped monitor never restarts it', async () => {
+  let reads=0;const monitor=new BroadcastMonitor({reader:{read:async channel=>{reads++;return{...channel,live:true};}},onUpdate:async()=>{},schedule:()=>null,cancel:()=>{}});
+  monitor.configure([{platform:'chzzk',channelId:'channel'},channel]);await new Promise(setImmediate);monitor.stop();const before=reads;
+  monitor.removePlatform('youtube');await new Promise(setImmediate);
+  assert.equal(monitor.active,false);assert.equal(reads,before);assert.deepEqual(monitor.channels.map(info=>info.platform),['chzzk']);
+});
+
 test("YouTube detects actual live timing despite delayed snippet and uses the active chat ID", async () => {
   let discoveries = 0;
   const reader = new BroadcastReaders(auth(), async url => {
@@ -30,6 +54,16 @@ test("YouTube detects actual live timing despite delayed snippet and uses the ac
   assert.equal(recordingDecision(null, [info], true, undefined, now).action, "start");
   await reader.read(channel, now + 30000);
   assert.equal(discoveries, 1, "ongoing broadcasts reuse the discovered video");
+});
+
+test('an explicitly active video without a chat ID suspends chat without reusing discovery metadata',async()=>{
+  let enabled=true,discoveries=0;const reader=new BroadcastReaders(auth(),async url=>{
+    if(url.includes('/liveBroadcasts')){discoveries++;return active();}
+    return video({actualStartTime:start,concurrentViewers:'7',...(enabled?{activeLiveChatId:'current-chat'}:{})});
+  });
+  assert.equal((await reader.read(channel,now)).liveChatId,'current-chat');enabled=false;
+  const disabled=await reader.read(channel,now+30000);assert.equal(disabled.live,true);assert.equal(disabled.liveChatId,null);assert.equal(disabled.broadcastId,'video');assert.equal(disabled.viewers,7);
+  enabled=true;assert.equal((await reader.read(channel,now+60000)).liveChatId,'current-chat');assert.equal(discoveries,1);
 });
 
 test("YouTube actual end overrides stale live snippet and chat metadata", async () => {

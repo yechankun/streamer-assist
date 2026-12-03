@@ -11,7 +11,10 @@ import { InformationSettings } from "./privacy";
 import { ToolsHome, RafflePage, DonationPage } from "./audience";
 import type { AudienceState } from "./audience-types";
 import { PollPresentation, changeScreen } from "./presentation";
-import { RoulettePage, type RouletteImport } from "./roulette";
+import { RoulettePage, type RouletteImport, type RouletteImportOption } from "./roulette";
+import {normalizeChoiceLabel,validChoiceLabel} from '../electron/choice-label.mjs';
+import {sessionLabel} from '../electron/session-label.mjs';
+import {keyboardFocusToken} from './keyboard-focus';
 import { Icon, PlatformIcon } from "./icons";
 import { shortcutFromKey, formatShortcut } from "./shortcut";
 import { platforms, platformLabel, type Platform, type ParticipationPlatform } from "./platforms";
@@ -21,11 +24,13 @@ const TimelineWorkspace = lazy(() => import("./timeline").then(module => ({defau
 const AiSettings = lazy(() => import("./ai-settings").then(module => ({default: module.AiSettings})));
 import { HelpTip } from "./help-tip";
 import { LiveOptionsDialog } from "./live-options";
+import { PollResultsButton } from "./poll-results";
+import { pollEntryState } from "../electron/poll-entry-state.mjs";
 import appearance from "../resources/appearance.json";
 import { TextSizeControl } from "./text-size-control";
 import { PollTimerInput, pollTimerSeconds } from "./poll-timer";
 import "./text-size.css";
-import type { TimelineSession } from "./timeline-types";
+import type { TimelineSession, TimelineView } from "./timeline-types";
 import type { ReplayState } from "./replay";
 
 type Marker = {
@@ -38,7 +43,7 @@ type Marker = {
     messages: number;
     unique: number;
     ratio: number;
-    samples: string[];
+    samples?: string[];
   };
 };
 type Session = TimelineSession;
@@ -46,6 +51,7 @@ type PollPlatform = ParticipationPlatform;
 const initialPollOptions = [{ id: 1, text: "" }, { id: 2, text: "" }];
 type Poll = {
   id: string;
+  resultsHidden?: boolean;
   settingsRevision?: number;
   timerDurationSeconds?: number|null;
   question: string;
@@ -53,6 +59,8 @@ type Poll = {
   counts: number[];
   youtubeCounts: number[] | null;
   youtubeTallyFinal?: boolean;
+  youtubeTallySource?: 'legacy-stored';
+  youtubeTallyUnavailable?: boolean;
   dataPlatforms?: PollPlatform[];
   active: boolean;
   mode: string;
@@ -62,9 +70,11 @@ type Poll = {
   youtubeId?: string;
   openedAt?: number;
   closedAt?: number;
+  closeRequestedAt?:number;
   endsAt?: number | null;
 };
 export type State = {
+  roundClocks?:{id:string;openedAt:number;time:number}[];
   appInfo?: { version: string; distribution: "development" | "msix" | "nsis" };
   audience: AudienceState;
   current: Session | null;
@@ -79,7 +89,7 @@ export type State = {
   noticeTone?: "warning" | "status";
   shortcut: string;
   monitoring?: { active: boolean; error?: string; platforms: Record<string,{live:boolean|null;error?:string}> };
-  recordStorage?: { pending: number; error: string; encrypted: boolean };
+  recordStorage?: { pending: number; error: string; encrypted: boolean; contentRevision?: number };
   replay?: ReplayState;
   settings: {
     textScale?: number;
@@ -217,15 +227,9 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
   const [pollTimerEnabled, setPollTimerEnabled] = useTabState("page.pollTimerEnabled", false);
   const [pollMinutes, setPollMinutes] = useTabState("page.pollMinutes", "1");
   const [pollSeconds, setPollSeconds] = useTabState("page.pollSeconds", "0");
+  // A tab owns the next-round draft. Running/finalized rounds are rendered
+  // directly from state.poll and must not write back into this draft.
   const timerSeconds = pollTimerSeconds(pollTimerEnabled, pollMinutes, pollSeconds);
-  useEffect(() => {
-    if (tab !== "poll" || !state.poll) return;
-    const duration = state.poll.timerDurationSeconds ?? (state.poll.endsAt && state.poll.openedAt
-      ? Math.round((state.poll.endsAt - state.poll.openedAt) / 1000) : 60);
-    setPollTimerEnabled(!!state.poll.endsAt);
-    setPollMinutes(String(Math.floor(duration / 60)));
-    setPollSeconds(String(duration % 60));
-  }, [tab, state.poll?.id, state.poll?.settingsRevision]);
   const [platformChoice, setPlatformDetails] = useState<Platform | null>(null);
   const platformDetails = platformChoice ?? platforms.find(id => id === state.auth.pending) ?? state.settings.broadcastProfile ?? "chzzk";
   const [settingsSection, setSettingsSection] = useState("general");
@@ -239,7 +243,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
     youtube: true,
     twitch: true,
   });
-  const [chatPrefix, setChatPrefix] = useTabState("page.chatPrefix", () => {
+  const [chatPrefix, setDraftChatPrefix] = useTabState("page.chatPrefix", () => {
     try {
       const saved = localStorage.getItem("streamer-assist-vote-prefix");
       return saved !== null && validVotePrefix(saved) ? saved : "!투표";
@@ -247,7 +251,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
       return "!투표";
     }
   });
-  const [youtubeMethod, setYoutubeMethod] = useTabState<"chat" | "native">("page.youtubeMethod", () => {
+  const [youtubeMethod, setDraftYoutubeMethod] = useTabState<"chat" | "native">("page.youtubeMethod", () => {
     try {
       return localStorage.getItem("streamer-assist-youtube-poll-method") ===
         "native"
@@ -257,28 +261,21 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
       return "chat";
     }
   });
-  useEffect(() => {
-    if (tab !== "poll") return;
+  function setChatPrefix(value: string) {
+    setDraftChatPrefix(value);
     try {
-      if (validVotePrefix(chatPrefix))
-        localStorage.setItem("streamer-assist-vote-prefix", chatPrefix);
-      localStorage.setItem(
-        "streamer-assist-youtube-poll-method",
-        youtubeMethod,
-      );
+      if (validVotePrefix(value)) localStorage.setItem("streamer-assist-vote-prefix", value);
     } catch {}
-  }, [tab, chatPrefix, youtubeMethod]);
-  useEffect(()=>{
-    const poll=state.poll;
-    if(tab!=="poll"||!poll?.settingsRevision)return;
-    setQuestion(poll.question);
-    setOptions(poll.options.map(text=>({id:nextOptionId.current++,text})));
-    setChatPrefix(poll.chatPrefix??"");
-    setPollPlatforms({chzzk:poll.platforms?.includes("chzzk")||false,youtube:poll.platforms?.includes("youtube")||false,twitch:poll.platforms?.includes("twitch")||false});
-  },[tab,state.poll?.id,state.poll?.settingsRevision]);
+  }
+  function setYoutubeMethod(value: "chat" | "native") {
+    setDraftYoutubeMethod(value);
+    try { localStorage.setItem("streamer-assist-youtube-poll-method", value); } catch {}
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useTabState("page.selected", "");
+  const [timelineView, setTimelineView] = useTabState<TimelineView>("timeline.view", "overview");
+  const [historyScope, setHistoryScope] = useTabState("history.scope", "");
   const [channelUrl, setChannelUrl] = useState("");
   const [youtubeConsentOpen, setYoutubeConsentOpen] = useState(false);
   const [youtubeConsentResume, setYoutubeConsentResume] = useState(false);
@@ -345,8 +342,8 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
   function openSettings(section = "general") {
     openTab("settings", { section });
   }
-  function sendToRoulette(title: string, items: { name: string; weight: number }[]) {
-    void window.assist?.workspace("roulette-import", { source: instanceId, title, items });
+  function sendToRoulette(title: string, items: { name: string; weight: number }[], result: {kind:'poll'|'donation';id:string}) {
+    void window.assist?.workspace("roulette-import", { source: instanceId, title, items, result,focus:keyboardFocusToken() });
   }
   function addOption() {
     if (options.length >= 4) return;
@@ -358,7 +355,8 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
       setError("데스크톱 앱에서 실행하세요. npm run dev");
       return false;
     }
-    setBusy(true);
+    const blocksInteraction=action!=="text-scale-set";
+    if(blocksInteraction)setBusy(true);
     setError("");
     try {
       const result = await window.assist.call(action, payload);
@@ -368,7 +366,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
       setError("앱과 통신하지 못했습니다.");
       return false;
     } finally {
-      setBusy(false);
+      if(blocksInteraction)setBusy(false);
     }
   }
   async function controlWindow(
@@ -380,14 +378,25 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
       setError("창 상태를 변경하지 못했습니다.");
     }
   }
-  const session = selected
-    ? state.sessions.find((s) => s.id === selected)
-    : state.current || state.sessions[0];
+  const sessionById = (id: string) => state.current?.id === id ? state.current : state.sessions.find(s => s.id === id);
+  const session = selected ? sessionById(selected) : state.current || state.sessions[0];
+  const historySession = historyScope ? sessionById(historyScope) : undefined;
+  useEffect(()=>{
+    // Wait for a real catalog snapshot before validating a cloned tab's draft.
+    if(state.appInfo && selected && !sessionById(selected))setSelected("");
+    if(state.appInfo && historyScope && !historySession)setHistoryScope("");
+  },[state.appInfo?.version,selected,session?.id,setSelected,historyScope,historySession?.id,setHistoryScope]);
+  const preparingTimeline = timelineView === "overview" && !state.current && (!selected || !session);
+  const exportId = preparingTimeline ? undefined : timelineView === "records" ? historySession?.id : session?.id;
+  const exportSession=exportId?sessionById(exportId):undefined;
+  const selectTimelineSession=(id:string)=>{setSelected(id);setHistoryScope(id);};
+  const selectHistorySession=(id:string)=>{setHistoryScope(id);if(id)setSelected(id);};
   const markers = session?.markers || [];
   const elapsed = state.current
     ? tc(Date.now() - state.current.startedAt)
     : "00:00:00";
   const poll = state.poll;
+  const pollEntry = pollEntryState(poll, state.connections, state.demo);
   const availablePlatforms = platforms.filter(
     (platform) => state.auth.accounts[platform].connected,
   );
@@ -401,13 +410,16 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
   const chatTargets = pollTargets.filter((platform): platform is Platform =>
     platform !== "demo" && (platform !== "youtube" || poll?.mode === "chat"),
   );
+  const chatDataTargets = [...new Set([...(poll?.dataPlatforms || []), ...pollTargets])].filter((platform): platform is Platform =>
+    platform !== "demo" && (platform !== "youtube" || poll?.mode === "chat"),
+  );
   const hasChatVotes = !!poll && (poll.mode === "demo" || chatTargets.length > 0);
   const hasYoutubePoll =
     poll?.mode === "native" && pollTargets.includes("youtube");
   const chatVoteLabel =
     poll?.mode === "demo"
       ? "테스트 채팅"
-      : chatTargets.length === 1 ? platformLabel(chatTargets[0]) + " 채팅" : "채팅 투표";
+      : chatDataTargets.length ? chatDataTargets.map(platformLabel).join(" · ") + " 채팅" : "채팅 투표";
   const selectedReady =
     state.demo ||
     selectedPlatforms.every(
@@ -432,30 +444,26 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
     : !availablePlatforms.length ? "플랫폼 연결 필요"
     : !livePollPlatforms.length ? "방송 대기" : "플랫폼 선택 필요";
   const prefixValid = validVotePrefix(chatPrefix);
-  const pollOptionTexts = options.map((option) => option.text.trim());
+  const pollOptionTexts = options.map((option) => normalizeChoiceLabel(option.text));
   const filledPollOptions = pollOptionTexts.filter(Boolean);
   const duplicatePollOptions = new Set(filledPollOptions).size !== filledPollOptions.length;
-  const incompletePoll = !question.trim() || options.length < 2 || pollOptionTexts.some((text) => !text);
+  const incompletePoll = !question.trim() || options.length < 2 || pollOptionTexts.some((text) => !validChoiceLabel(text));
   let pollStartHint = "";
-  let pollStartAction: "platforms" | "timeline" | undefined;
+  let showPollConnectionButton = false;
   if (poll?.active) pollStartHint = "진행 중인 투표를 먼저 종료하세요.";
   else if (duplicatePollOptions) pollStartHint = "선택지 이름이 겹칩니다. 서로 다르게 입력하세요.";
-  else if (!prefixValid) pollStartHint = "투표 설정에서 채팅 명령을 확인하세요.";
+  else if (!nativeOnly && !prefixValid) pollStartHint = "투표 설정에서 채팅 명령을 확인하세요.";
   else if (Number.isNaN(timerSeconds)) pollStartHint = "자동 종료 시간을 1초~24시간으로 설정하세요.";
   else if (!state.demo && !availablePlatforms.length) {
     pollStartHint = "투표에 사용할 플랫폼을 연결하세요.";
-    pollStartAction = "platforms";
+    showPollConnectionButton = true;
   }
   else if (!state.demo && !livePollPlatforms.length) pollStartHint = "연결된 채널의 방송이 시작되면 투표할 수 있습니다.";
   else if (!selectedPlatforms.length) pollStartHint = "참여할 플랫폼을 선택하세요.";
-  else if (selectedReady && !state.current) {
-    pollStartHint = "방송 기록을 먼저 시작하세요.";
-    pollStartAction = "timeline";
-  }
   const pollStartNotice = incompletePoll || busy ? "" : pollStartHint;
   const pollTimerLabel = timerSeconds === null ? "타이머 꺼짐"
     : Number.isNaN(timerSeconds) ? "시간 확인 필요" : `자동 종료 ${tc(timerSeconds * 1000)}`;
-  const hasChatTally = hasChatVotes || !!poll?.dataPlatforms?.some(p => p !== "youtube" && p !== "demo");
+  const hasChatTally = hasChatVotes || chatDataTargets.length > 0;
   const nativePending = !!hasYoutubePoll && (poll.youtubeCounts == null || (!poll.active && !poll.youtubeTallyFinal));
   const combined =
     poll?.counts.map(
@@ -465,7 +473,12 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
     ) || [];
   const total = combined.reduce((a, b) => a + b, 0);
   const canImportPoll =
-    !!poll && !poll.active && total > 0 && !nativePending && !rouletteSpinning;
+    !!poll && !poll.active && !poll.resultsHidden && total > 0 && !nativePending && !rouletteSpinning;
+  const rouletteSources:RouletteImportOption[]=[];
+  if(canImportPoll&&poll)rouletteSources.push({id:poll.id,kind:'poll',title:poll.question,total,hidden:poll.resultsHidden});
+  const donationSource=state.audience?.donationPoll;
+  if(!rouletteSpinning&&donationSource&&!donationSource.active&&!donationSource.resultsHidden&&donationSource.counts.some(count=>count>0))
+    rouletteSources.push({id:donationSource.id,kind:'donation',title:donationSource.question,total:donationSource.counts.reduce((sum,count)=>sum+count,0),hidden:donationSource.resultsHidden});
   const broadcastView = tab === "poll" && pollView === "broadcast" && !!poll;
   const visibleNotice =
     broadcastView &&
@@ -478,8 +491,14 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
   function importPoll() {
     if (!poll || !canImportPoll) return;
     changeScreen(() => {
-      sendToRoulette(poll.question, poll.options.map((name, index) => ({ name, weight: combined[index] })));
+      sendToRoulette(poll.question, poll.options.map((name, index) => ({ name, weight: combined[index] })),{kind:'poll',id:poll.id});
     });
+  }
+  function importRoulette(id?:string){
+    const source=rouletteSources.find(source=>source.id===id)||(!id&&rouletteSources.length===1?rouletteSources[0]:undefined);
+    if(!source)return;
+    if(source.kind==='poll'){importPoll();return;}
+    if(donationSource?.id===source.id)changeScreen(()=>sendToRoulette(donationSource.question,donationSource.options.map((name,index)=>({name,weight:donationSource.counts[index]})),{kind:'donation',id:donationSource.id}));
   }
   function newPoll() {
     changeScreen(() => {
@@ -493,7 +512,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
       question,
       options: pollOptionTexts,
       platforms: selectedPlatforms,
-      chatPrefix,
+      chatPrefix: nativeOnly ? "" : chatPrefix,
       youtubeMethod,
       timerSeconds,
     });
@@ -522,25 +541,26 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                         : "설정"}
                 </h1>
               </div>
-              {tab === "timeline" && session && (
+              {tab === "timeline" && (state.current || state.sessions.length > 0) && (
                 <div className="export-actions">
                   <button
                     className="secondary"
-                    disabled={busy || !session}
+                    disabled={busy || !exportId}
+                    title={exportSession ? "기록 내보내기 · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
                     onClick={() =>
-                      call("export", { sessionId: selected || undefined })
+                      call("export", { sessionId: exportId })
                     }
                   >
                     <Icon name="export" size={16} /> 기록 내보내기
                   </button>
                   <button
                     className="secondary json-export"
-                    disabled={busy || !session}
-                    title="JSON으로 내보내기"
+                    disabled={busy || !exportId}
+                    title={exportSession ? "JSON으로 내보내기 · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
                     aria-label="JSON으로 내보내기"
                     onClick={() =>
                       call("export", {
-                        sessionId: selected || undefined,
+                        sessionId: exportId,
                         format: "json",
                       })
                     }
@@ -566,26 +586,30 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
             <Suspense fallback={<div className="empty-state" role="status">방송 기록 화면을 준비하고 있습니다.</div>}><TimelineWorkspace current={state.current} session={session} sessions={state.sessions}
               chatCount={state.chatCount} recentCount={state.recentCount} autoRecord={state.settings.autoRecord ?? true}
               monitoring={state.monitoring} recordStorage={state.recordStorage} replayState={state.replay} busy={busy} shortcut={state.shortcut}
-              selected={selected} onSelect={setSelected} onAction={call} demo={state.demo}
+              selected={selected} onSelect={selectTimelineSession} onAction={call} demo={state.demo}
+              view={timelineView} setView={setTimelineView} historyScope={historyScope} setHistoryScope={selectHistorySession}
               onAiSettings={functionId => openTab("settings", { section: "ai", aiPage: "assignments", aiTarget: functionId })}/></Suspense>
           )}
           {broadcastView && poll && (
             <PollPresentation
               poll={poll}
               counts={nativePending && !hasChatTally ? null : combined}
-              hasChatCommands={hasChatVotes}
+              hasChatCommands={pollEntry.chat}
+              hasNativeEntry={pollEntry.native}
+              entryNotice={pollEntry.notice}
               busy={busy}
               nativePending={nativePending}
               canRoulette={canImportPoll}
               sources={[
-                ...(hasChatVotes ? [chatVoteLabel] : []),
+                ...(hasChatTally ? [chatVoteLabel] : []),
                 ...(hasYoutubePoll ? ["YouTube 기본 투표"] : []),
               ]}
               onCopy={() => void call("poll-copy")}
-              onStop={() => void call("poll-stop")}
+              onStop={() => void call("poll-stop", { id: poll.id })}
               onSetup={() => poll.active?setLivePollOptions(true):changeScreen(() => setPollView("setup"))}
               onNew={newPoll}
               onRoulette={importPoll}
+              onVisibilityChange={()=>void call('poll-results-visibility',{kind:'poll',id:poll.id,hidden:!poll.resultsHidden})}
             />
           )}
           {tab === "poll" && !broadcastView && (
@@ -719,7 +743,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                         )}
                       </div>
                     </div>
-                    <h3>채팅 투표 입력</h3>
+                    {!nativeOnly && <><h3>채팅 투표 입력</h3>
                     <div
                       className="vote-format-presets"
                       role="group"
@@ -770,6 +794,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                         ? voteCommands
                         : "앞 공백·줄바꿈 없이 12자 이하로 입력하세요."}
                     </p>
+                    </>}
                     {availablePlatforms.includes("youtube") && (
                       <div className="youtube-vote-method">
                         <span>YouTube 참여 방식</span>
@@ -804,8 +829,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 </details>
                 {pollStartNotice && <div className="poll-start-note">
                   <p id={pollStartStatusId} role="status">{pollStartNotice}</p>
-                  {pollStartAction === "timeline" && <button className="text-button" onClick={() => openTab("timeline")}>기록 화면 열기</button>}
-                  {pollStartAction === "platforms" && <button className="text-button" onClick={() => openSettings("platforms")}>플랫폼 연결</button>}
+                  {showPollConnectionButton && <button className="text-button" onClick={() => openSettings("platforms")}>플랫폼 연결</button>}
                 </div>}
                 <button
                   className="primary"
@@ -815,6 +839,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 >
                   <Icon name="play" size={16} /> 투표 시작
                 </button>
+                <PollResultsButton kind="poll" />
               </section>
               {poll && <section className="panel poll-result">
                 <div className="panel-heading">
@@ -827,7 +852,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 </div>
                     <h3 title={poll.question}>{poll.question}</h3>
                     <p className="poll-total">
-                      {nativePending && !hasChatTally ? "집계 대기" : <>{nativePending && "채팅 집계 "}<strong>{total.toLocaleString()}</strong>{nativePending ? "표" : "표 집계"}</>}
+                      {poll.resultsHidden ? "비공개" : nativePending && !hasChatTally ? "집계 대기" : <>{nativePending && "채팅 집계 "}<strong>{total.toLocaleString()}</strong>{nativePending ? "표" : "표 집계"}</>}
                     </p>
                     <div className="result-legend">
                       {hasChatTally && (
@@ -849,11 +874,11 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                               <span className="option-number">{i + 1}</span> {o}
                             </span>
                             <b>
-                              {nativePending ? (hasChatTally ? `채팅 ${combined[i]}표` : "집계 대기") :
+                              {poll.resultsHidden ? "—" : nativePending ? (hasChatTally ? `채팅 ${combined[i]}표` : "집계 대기") :
                                 `${combined[i]}표 · ${total ? Math.round((combined[i] / total) * 100) : 0}%`}
                             </b>
                           </div>
-                          {!nativePending && <div className="bar">
+                          {!poll.resultsHidden && !nativePending && <div className="bar">
                             {hasChatTally && (
                               <span
                                 className="chat-fill"
@@ -883,7 +908,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                               />
                             )}
                           </div>}
-                          {!nativePending && hasChatTally && hasYoutubePoll && <small>
+                          {!poll.resultsHidden && !nativePending && hasChatTally && hasYoutubePoll && <small>
                             {chatVoteLabel} {poll.counts[i]}표 · YouTube 투표 {poll.youtubeCounts?.[i]}표
                           </small>}
                         </div>
@@ -905,7 +930,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                       </button>
                       <button
                         className="secondary"
-                        disabled={busy}
+                        disabled={busy || !!pollEntry.notice}
                         onClick={() => call("poll-copy")}
                       >
                         <Icon name="message" size={16} /> 투표 안내 복사
@@ -913,7 +938,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                       <button
                         className="secondary"
                         disabled={busy || !poll.active}
-                        onClick={() => call("poll-stop")}
+                        onClick={() => call("poll-stop", { id: poll.id })}
                       >
                         <Icon name="stop" size={16} /> 투표 종료
                       </button>
@@ -955,8 +980,8 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                   <Icon name="info" size={16} /> 정보·데이터
                 </button>
               </div>
-              {settingsSection === "capture" && <section id="settings-capture" className="panel" style={{padding:20,overflow:"auto",minHeight:0}} role="tabpanel" aria-label="방송 기록 설정"><h2>방송 기록과 채팅 수집</h2>                      <div className="setting-row"><div><strong>채팅 수집 방식</strong><p>다음 방송부터 적용 · 투표·추첨·시청자 수는 유지합니다.</p></div><select aria-label="채팅 수집 방식" disabled={busy} value={state.settings.chatCaptureMode||"live"} onChange={e=>void call("capture-mode-set",{mode:e.target.value,autoAnalyze:state.settings.replayAutoAnalyze===true})}><option value="live">실시간 저장·분석</option><option value="deferred">실시간 원본 저장 · 종료 후 분석</option><option value="replay">실시간 기능만 · 종료 후 다시보기 수집</option></select></div>
-                      <div className="setting-row"><div><strong>종료 후 통계·하이라이트 자동 계산</strong><p>원본 또는 가져온 다시보기 채팅으로 계산합니다.</p></div><button className="switch" role="switch" aria-label="종료 후 자동 채팅 분석" aria-checked={state.settings.replayAutoAnalyze===true} disabled={busy} onClick={()=>void call("capture-mode-set",{mode:state.settings.chatCaptureMode||"live",autoAnalyze:!state.settings.replayAutoAnalyze})}><span/></button></div><p style={{fontSize:12,color:"var(--muted)",lineHeight:1.7}}>다시보기 수집은 Twitch·치지직을 지원하며 이 모드에서는 두 플랫폼의 실시간 원문을 저장하지 않습니다. YouTube는 종료 후 전체 채팅 조회 API가 없어 이 모드에서도 공식 API의 실시간 원본을 저장합니다. 투표·추첨·마커와 시청자 수 기록은 유지합니다.</p></section>}
+              {settingsSection === "capture" && <section id="settings-capture" className="panel" style={{padding:20,overflow:"auto",minHeight:0}} role="tabpanel" aria-label="방송 기록 설정"><h2>방송 기록과 채팅 수집</h2>                      <div className="setting-row"><div><strong>채팅 수집 방식</strong><p>다음 방송부터 적용 · 투표·추첨·시청자 수는 유지합니다.</p></div><select aria-label="채팅 수집 방식" disabled={busy} value={state.settings.chatCaptureMode||"live"} onChange={e=>void call("capture-mode-set",{mode:e.target.value})}><option value="live">실시간 저장·분석</option><option value="deferred">실시간 원본 저장 · 종료 후 분석</option><option value="replay">실시간 기능만 · 종료 후 다시보기 수집</option></select></div>
+                      <div className="setting-row"><div><strong>종료 후 통계·하이라이트 자동 계산</strong><p>원본 또는 가져온 다시보기 채팅으로 계산합니다.</p></div><button className="switch" role="switch" aria-label="종료 후 자동 채팅 분석" aria-checked={state.settings.replayAutoAnalyze===true} disabled={busy} onClick={()=>void call("capture-mode-set",{autoAnalyze:!state.settings.replayAutoAnalyze})}><span/></button></div><p style={{fontSize:12,color:"var(--muted)",lineHeight:1.7}}>다시보기 수집은 Twitch·치지직을 지원하며 이 모드에서는 두 플랫폼의 실시간 원문을 저장하지 않습니다. YouTube는 종료 후 전체 채팅 조회 API가 없어 이 모드에서도 공식 API의 실시간 원본을 저장합니다. 투표·추첨·마커와 시청자 수 기록은 유지합니다.</p></section>}
               {settingsSection === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 설정을 준비하고 있습니다.</div>}><AiSettings initialPage={aiSettingsPage} initialFunctionId={aiSettingsTarget} /></Suspense>}
               {settingsSection === "info" && (
                 <InformationSettings
@@ -1169,11 +1194,11 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                         <Icon name="activity" size={18} /> 연결 없이 체험하기
                       </h2>
                       <p>
-                        테스트 채팅으로 하이라이트 감지와 투표를 확인하세요.
+                        샘플 채팅과 후원으로 투표와 추첨을 체험하세요.
                       </p>
                       <button
                         className="secondary"
-                        disabled={busy || !state.current}
+                        disabled={busy}
                         onClick={() => call("demo")}
                       >
                         <Icon name={state.demo ? "stop" : "play"} size={15} />
@@ -1477,6 +1502,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
             fullscreen={state.windowFrame.fullscreen}
             nameSize={state.settings.raffleNameSize}
             characterEnabled={state.settings.raffleCharacterEnabled === true}
+            viewerChatOpen={!!state.viewerChat}
             active={active}
             raffle={state.audience?.raffle || null}
             available={availablePlatforms}
@@ -1497,15 +1523,16 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
             onRoulette={(title, items) =>
               changeScreen(() => {
                 if (rouletteSpinning) return;
-                sendToRoulette(title, items);
+                if(donationSource)sendToRoulette(title, items,{kind:'donation',id:donationSource.id});
               })
             }
           />}
           {tab === "roulette" && <RoulettePage
             active={active}
             imported={rouletteImport}
-            canImport={canImportPoll}
-            onImport={importPoll}
+            canImport={rouletteSources.length>0}
+            importOptions={rouletteSources}
+            onImport={importRoulette}
             onSpinningChange={() => {}}
           />}
           {state.demo && (tab !== "poll" || broadcastView) && <footer className="demo-status"><span><Icon name="activity" size={14} /> 테스트 데이터 · 실제 집계가 아닙니다.</span></footer>}

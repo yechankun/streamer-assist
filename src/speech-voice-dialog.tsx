@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { useChatSpeech } from "./use-chat-speech";
-import { availableBrowserVoices, sortVoices, voiceKey, type SpeechChoice, type SpeechVoice } from "./speech-voices";
+import { availableBrowserVoices, sortVoices, voiceKey, speechPreviewText, type SpeechChoice, type SpeechVoice } from "./speech-voices";
 import "./speech-voice.css";
 
 const languages = new Intl.DisplayNames(["ko"], { type: "language" });
@@ -14,12 +14,14 @@ function voiceName(voice: SpeechVoice) {
 const sourceName = (voice: SpeechChoice) => voice.backend === "browser" ? "브라우저" : "Windows";
 
 export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null), mounted = useRef(true), revision = useRef(0), onlineNotice = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null), mounted = useRef(true), revision = useRef(0), choiceRevision = useRef(0), onlineNotice = useRef<HTMLDivElement>(null);
   const [webVoices, setWebVoices] = useState<SpeechVoice[]>(availableBrowserVoices), [nativeVoices, setNativeVoices] = useState<SpeechVoice[]>([]);
   const [choice, setChoice] = useState<SpeechChoice | null>(null), [saved, setSaved] = useState<SpeechChoice | null>(null);
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState(""), [onlineAccepted, setOnlineAccepted] = useState(false);
+  const [selectionLoaded, setSelectionLoaded] = useState(false);
   const [filter, setFilter] = useState<"ko" | "all">("ko"), [query, setQuery] = useState(""), [previewKey, setPreviewKey] = useState<string | null>(null);
   const reader = useChatSpeech(channel, true);
+  const selectionRevision = useRef(-1);
   useLayoutEffect(() => {
     const e = dialog.current; e?.showModal();
     return () => { if (e?.open) e.close(); };
@@ -27,39 +29,60 @@ export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClo
   const refresh = async (initial = false) => {
     const request = ++revision.current; setLoading(true); setError(""); reader.clearError(); reader.stop(); setPreviewKey(null);
     setWebVoices(availableBrowserVoices());
+    if(initial){
+      const selectedRevision=choiceRevision.current;
+      void Promise.resolve(window.assist?.speech("selection",{channel})).then(reply=>{
+        if(!mounted.current||request!==revision.current)return;
+        if(!reply?.ok)throw Error(reply?.error||"음성 설정을 읽지 못했습니다.");
+        if ((reply.data?.revision ?? 0) < selectionRevision.current) return;
+        selectionRevision.current = reply.data?.revision ?? 0;
+        const selection=reply.data?.selection??null;setSaved(selection);
+        if(selectedRevision===choiceRevision.current){setChoice(selection);if(selection&&!korean(selection))setFilter("all");}
+        setSelectionLoaded(true);
+      }).catch(cause=>{if(mounted.current&&request===revision.current)setError(cause instanceof Error?cause.message:"음성 설정을 읽지 못했습니다.");});
+    }
     try {
       const reply = await window.assist?.speech("inventory", { channel });
       if (!mounted.current || request !== revision.current) return;
       if (!reply?.ok) throw Error(reply?.error || "음성 목록을 가져오지 못했습니다.");
       const installed: SpeechVoice[] = (reply.data?.voices || []).map(voice => ({ backend: "native", voice: voice.name, name: voice.name, lang: voice.lang, local: true }));
       setNativeVoices(installed);
-      if (initial) {
-        const selection = reply.data?.selection ?? null;
-        setChoice(selection); setSaved(selection);
-        if ((selection && !korean(selection)) || ![...availableBrowserVoices(), ...installed].some(korean)) setFilter("all");
-      }
-    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "음성 목록을 가져오지 못했습니다."); }
+      if(initial&&!choiceRevision.current&&![...availableBrowserVoices(),...installed].some(korean))setFilter("all");
+    } catch (cause) { if (mounted.current&&request===revision.current) setError(cause instanceof Error ? cause.message : "음성 목록을 가져오지 못했습니다."); }
     finally { if (mounted.current && request === revision.current) setLoading(false); }
   };
   useEffect(() => {
     mounted.current = true; void refresh(true);
     const changed = () => setWebVoices(availableBrowserVoices());
+    const unsubscribe = window.assist?.subscribeSpeech(status => {
+      if (status.channel !== "selection" || status.revision === undefined || status.revision <= selectionRevision.current) return;
+      selectionRevision.current = status.revision;
+      const selection = status.selection ?? null;
+      setSaved(selection); setOnlineAccepted(false); setSelectionLoaded(true);
+      reader.stop(); setPreviewKey(null);
+      if (!choiceRevision.current) { setChoice(selection); if(selection&&!korean(selection))setFilter("all"); }
+    });
     window.speechSynthesis?.addEventListener("voiceschanged", changed);
-    return () => { mounted.current = false; revision.current++; window.speechSynthesis?.removeEventListener("voiceschanged", changed); };
+    return () => { mounted.current = false; revision.current++; unsubscribe?.(); window.speechSynthesis?.removeEventListener("voiceschanged", changed); };
   }, []);
   const voices = sortVoices([...webVoices, ...nativeVoices], choice), selected = voices.find(voice => voiceKey(voice) === voiceKey(choice));
-  const missing = !!choice && !selected, selectionKey = voiceKey(choice), online = !!selected && !selected.local;
+  const missing = !!choice && !selected && !(loading&&choice.backend==="native"), selectionKey = voiceKey(choice), online = !!selected && !selected.local;
   const approved = (voice: SpeechChoice | null) => !voice || voice.local || (saved?.local === false && voiceKey(saved) === voiceKey(voice)) || (onlineAccepted && selectionKey === voiceKey(voice));
   const consented = approved(selected ?? choice);
-  const usable = !loading && !saving && !missing && consented && (!!selected || nativeVoices.length > 0);
+  const usable = selectionLoaded && !saving && !missing && consented && (!choice || selected?.backend==="browser" || !loading&&(!!selected || nativeVoices.length > 0));
   const playing = reader.enabled || reader.pending;
   const needle = query.trim().toLocaleLowerCase();
   const filtered = voices.filter(voice => (filter === "all" || korean(voice)) &&
     `${voice.name} ${voice.lang} ${languageName(voice.lang)} ${sourceName(voice)}`.toLocaleLowerCase().includes(needle));
+  const previewVisible = previewKey === "" ? !needle : filtered.some(voice => voiceKey(voice) === previewKey);
+  useEffect(() => {
+    if (playing && previewKey !== null && !previewVisible) { reader.stop(); setPreviewKey(null); }
+  }, [playing, previewKey, previewVisible]);
   useEffect(() => {
     if (!loading) dialog.current?.querySelector('input[type="radio"]:checked')?.closest(".speech-voice-card")?.scrollIntoView({ block: "nearest" });
   }, [selectionKey, loading]);
   const choose = (voice: SpeechVoice | null) => {
+    choiceRevision.current++;
     reader.stop(); reader.clearError(); setPreviewKey(null); setError(""); setOnlineAccepted(false); setChoice(voice);
   };
   useEffect(() => {
@@ -72,13 +95,12 @@ export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClo
     if (!allowed) return;
     reader.stop(); reader.clearError(); setError("");
     setPreviewKey(key);
-    if (await reader.start(voice, true)) await reader.speak(!voice || korean(voice)
-      ? "안녕하세요. 스트리머 어시스트의 채팅 음성입니다." : "Hello! This is the Streamer Assist chat voice.");
+    if (await reader.start(voice, true, selectionRevision.current)) await reader.speak(speechPreviewText(voice?.lang));
   };
   const save = async () => {
     setSaving(true); setError(""); reader.stop();
     try {
-      const reply = await window.assist?.speech("select", { channel, choice: selected ?? choice });
+      const reply = await window.assist?.speech("select", { channel, choice: selected ?? choice, revision: selectionRevision.current });
       if (!reply?.ok) throw Error(reply?.error || "음성 설정을 저장하지 못했습니다.");
       if (mounted.current) onClose();
     } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "음성 설정을 저장하지 못했습니다."); }
@@ -87,7 +109,7 @@ export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClo
   const card = (voice: SpeechVoice | null) => {
     const key = voiceKey(voice), checked = selectionKey === key, reading = previewKey === key && playing;
     const name = voice ? voiceName(voice) : "자동 선택";
-    const disabled = loading || saving || (!voice && !nativeVoices.length);
+    const disabled = saving || !selectionLoaded || (voice?.backend==="native" && (loading || !nativeVoices.length));
     return <div key={key} className={"speech-voice-card" + (checked ? " selected" : "") + (!voice ? " automatic" : "") + (reading ? " reading" : "")}
       data-voice={key} data-language={voice?.lang ?? "auto"}>
       <label className="speech-voice-pick">
@@ -97,7 +119,7 @@ export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClo
           {reading ? <span className="speech-voice-wave"><i /><i /><i /><i /></span> : voice ? korean(voice) ? "가" : "Aa" : <Icon name="sparkles" size={22} />}
         </span>
         <span className="speech-voice-copy"><strong title={voice?.name}>{name}</strong>
-          <span>{voice ? <>{languageName(voice.lang)}{voice.local && <><span aria-hidden="true"> · </span>기기 내</>}</> : "한국어 우선 · Windows 기본 음성"}</span>
+          <span>{voice ? <>{languageName(voice.lang)}{voice.local && <><span aria-hidden="true"> · </span>기기 내</>}</> : "기기 내 음성 · 한국어 우선"}</span>
           {voice && !voice.local && <span className="speech-voice-online">온라인</span>}
         </span>
         <span className="speech-voice-selected" aria-hidden="true">{checked && <Icon name="check" size={16} />}</span>
@@ -108,7 +130,7 @@ export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClo
         onClick={() => void preview(voice)}><Icon name={reading ? "stop" : "play"} size={18} /><span>{reading ? "중지" : "듣기"}</span></button>
       {checked && voice && !voice.local && <div ref={onlineNotice} className="speech-online-notice">
         <p>온라인 음성은 읽을 텍스트를 해당 음성 제공자에게 전송합니다.</p>
-        <label><input type="checkbox" checked={consented} disabled={saving} onChange={event => { reader.stop(); setSaved(null); setOnlineAccepted(event.target.checked); }} />텍스트 전송에 동의합니다.</label>
+        <label><input type="checkbox" checked={consented} disabled={saving} onChange={event => { reader.stop(); setSaved(null); if (!event.target.checked) choose(null); else setOnlineAccepted(true); }} />텍스트 전송에 동의합니다.</label>
       </div>}
     </div>;
   };
@@ -126,8 +148,8 @@ export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClo
         <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>전체 <span>{voices.length}</span></button>
       </div>
     </div>
-    <div className="speech-voice-scroll" aria-busy={loading}>
-      {loading ? <div className="speech-voice-empty" role="status"><Icon name="volume" size={28} /><p>사용 가능한 목소리를 불러오고 있어요…</p></div> : <>
+    <div className="speech-voice-scroll" aria-busy={loading&&!voices.length}>
+      {loading&&!voices.length ? <div className="speech-voice-empty" role="status"><Icon name="volume" size={28} /><p>사용 가능한 목소리를 불러오고 있어요…</p></div> : <>
         <div className={"speech-voice-list" + (filtered.length === 1 ? " single" : "")} role="radiogroup" aria-label="채팅 TTS 음성">
           {!needle && card(null)}
           {filtered.map(card)}
@@ -141,7 +163,7 @@ export function SpeechVoiceDialog({ channel, onClose }: { channel: string; onClo
       </>}
     </div>
     <footer><div className="speech-voice-current" role="status"><span>{previewKey === selectionKey && playing ? reader.pending ? "음성 준비 중…" : "미리듣는 중" : "선택한 목소리"}</span>
-      <strong title={selected?.name}>{missing ? "다른 목소리를 선택하세요" : selected ? voiceName(selected) : "자동 선택"}</strong>
+      <strong title={selected?.name}>{missing ? "다른 목소리를 선택하세요" : selected ? voiceName(selected) : choice?.voice||"자동 선택"}</strong>
       <span>{missing ? "이전에 선택한 음성을 찾을 수 없습니다." : selected ? `${languageName(selected.lang)} · ${selected.local ? "이 기기에서 재생" : "온라인 음성"}` : "한국어 우선"}</span></div>
       {(error || reader.error) && <p className="speech-voice-error" role="alert">{error || reader.error}</p>}
       <div className="speech-voice-actions"><button type="button" className="secondary" onClick={onClose}>취소</button><button type="button" className="primary" disabled={!usable} onClick={() => void save()}>{saving ? "저장 중…" : "이 음성 사용"}</button></div></footer>

@@ -4,10 +4,37 @@ const fs = require("node:fs"), os = require("node:os"), path = require("node:pat
 const { TABS, makeTab, normalize, visibleBounds, WorkspaceLayout } = require("../electron/workspace-layout.cjs");
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "streamer-workspace-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => {const resolved=fs.realpathSync(root);assert.equal(path.dirname(resolved),fs.realpathSync(os.tmpdir()));assert.ok(path.basename(resolved).startsWith('streamer-workspace-'));assert.equal(fs.lstatSync(root).isSymbolicLink(),false);fs.rmSync(resolved,{recursive:true,force:true});});
   const file = path.join(root, "workspace-layout.json");
   return { file, layout: new WorkspaceLayout(file) };
 }
+
+test("fullscreen F11 yields to shortcut capture and resumes after capture ends", () => {
+  const { WorkspaceWindows } = require("../electron/workspace-windows.cjs");
+  const { EventEmitter } = require("node:events");
+  let capturing = true, fullscreen = false, prevented = 0;
+  const windows = Object.create(WorkspaceWindows.prototype);
+  windows.isShortcutCapturing = () => capturing;
+  const win = new EventEmitter();
+  win.webContents = new EventEmitter();
+  win.isFullScreen = () => fullscreen;
+  win.isMaximized=()=>false;win.getNormalBounds=()=>({x:0,y:0,width:1000,height:700});
+  win.setFullScreen = value => { fullscreen = value; };
+  windows.trackBounds("main", win);
+  const input = { type: "keyDown", key: "F11" }, event = { preventDefault() { prevented++; } };
+  win.webContents.emit("before-input-event", event, input);
+  assert.equal(fullscreen, false);
+  assert.equal(prevented, 0);
+  capturing = false;
+  win.webContents.emit("before-input-event", event, input);
+  assert.equal(fullscreen, true);
+  assert.equal(prevented, 1);
+});
+test('fullscreen broadcasts observe the native flag after a synchronous transition event',async()=>{
+ const {WorkspaceWindows}=require('../electron/workspace-windows.cjs'),{EventEmitter}=require('node:events');
+ const manager=Object.create(WorkspaceWindows.prototype),win=new EventEmitter(),observed=[];let fullscreen=false,destroyed=false;win.webContents=new EventEmitter();win.isDestroyed=()=>destroyed;win.isMaximized=()=>false;win.getNormalBounds=()=>({x:0,y:0,width:1000,height:700});win.isFullScreen=()=>fullscreen;win.setFullScreen=value=>{win.emit(value?'enter-full-screen':'leave-full-screen');fullscreen=value;};manager.broadcast=()=>observed.push(fullscreen);manager.trackBounds('main',win);
+ win.setFullScreen(true);await new Promise(setImmediate);assert.equal(observed.at(-1),true);win.setFullScreen(false);await new Promise(setImmediate);assert.equal(observed.at(-1),false);const count=observed.length;win.emit('enter-full-screen');destroyed=true;await new Promise(setImmediate);assert.equal(observed.length,count);
+});
 test("v1 migrates order, closed tools and detached bounds without duplicating IDs", () => {
   const value = normalize({ version: 1, order: ["roulette", "poll", "raffle"], active: "poll", tabs: { poll: { mode: "detached", bounds: { x: -1000, y: 20, width: 1024, height: 740 } }, raffle: { mode: "unloaded" } } });
   assert.equal(value.version, 2);
@@ -120,6 +147,29 @@ test("restored windows remain reachable after a monitor is removed", () => {
   assert.deepEqual(visibleBounds({ x: 6000, y: -2000, width: 900, height: 650 }, displays), { x: 1020, y: 0, width: 900, height: 650 });
   assert.equal(visibleBounds({ x: -1600, y: 100, width: 1000, height: 740 }, [{ workArea: { x: -1920, y: 0, width: 1920, height: 1080 } }, ...displays]).x, -1600);
 });
+test('restored rectangles fit the selected work area, including smaller displays',()=>{
+ assert.deepEqual(visibleBounds({x:-1,y:-8,width:1922,height:1041},[{workArea:{x:0,y:0,width:1920,height:1032}}]),{x:0,y:0,width:1920,height:1032});
+ assert.deepEqual(visibleBounds({x:100,y:30,width:1000,height:700},[{workArea:{x:100,y:30,width:800,height:600}}]),{x:100,y:30,width:800,height:600});
+});
+
+test('a fully visible window spanning adjacent monitors keeps its stored position and size',()=>{
+ const areas=[{workArea:{x:0,y:0,width:960,height:1000}},{workArea:{x:960,y:0,width:960,height:1000}}],rectangle={x:600,y:64,width:900,height:650};assert.deepEqual(visibleBounds(rectangle,areas),rectangle);assert.deepEqual(visibleBounds(rectangle,[...areas].reverse()),rectangle);const wide={x:60,y:64,width:1800,height:650};assert.deepEqual(visibleBounds(wide,areas),wide);
+});
+test('negative coordinates and vertically adjacent work areas also preserve fully covered windows',()=>{
+ const left={x:-300,y:64,width:900,height:650};assert.deepEqual(visibleBounds(left,[{workArea:{x:-960,y:0,width:960,height:1000}},{workArea:{x:0,y:0,width:960,height:1000}}]),left);
+ const stacked={x:64,y:600,width:900,height:650};assert.deepEqual(visibleBounds(stacked,[{workArea:{x:0,y:0,width:1000,height:800}},{workArea:{x:0,y:800,width:1000,height:800}}]),stacked);
+});
+test('a gap or taskbar hole is not treated as visible combined monitor space',()=>{
+ const gap=[{workArea:{x:0,y:0,width:900,height:1000}},{workArea:{x:1000,y:0,width:900,height:1000}}],rectangle={x:500,y:64,width:900,height:650};assert.deepEqual(visibleBounds(rectangle,gap),{...rectangle,x:0});const taskbar=[{workArea:{x:0,y:0,width:960,height:1000}},{workArea:{x:960,y:0,width:960,height:900}}],low={x:600,y:600,width:900,height:400};assert.deepEqual(visibleBounds(low,taskbar),{...low,x:60});
+});
+test('maximize mode survives layout restart and clears after restore',t=>{
+ const {layout,file}=fixture(t);layout.update(next=>{next.windows[0].bounds={x:60,y:60,width:1000,height:700};next.windows[0].maximized=true;});const restored=new WorkspaceLayout(file);assert.equal(restored.window('main').maximized,true);assert.deepEqual(restored.window('main').bounds,{x:60,y:60,width:1000,height:700});restored.update(next=>{next.windows[0].maximized=false;});assert.equal(new WorkspaceLayout(file).window('main').maximized,undefined);assert.equal(normalize({version:2,windows:[{id:'main',tabs:[],active:'home',maximized:'yes'}]}).windows[0].maximized,undefined);
+});
+test('shutdown retains the latest normal size through maximized/fullscreen native bounds',()=>{
+ const {WorkspaceWindows}=require('../electron/workspace-windows.cjs'),{EventEmitter}=require('node:events');let maximized=false,fullscreen=false,rectangle={x:60,y:60,width:1000,height:700};const win=new EventEmitter();win.webContents=new EventEmitter();win.isDestroyed=()=>false;win.isMaximized=()=>maximized;win.isFullScreen=()=>fullscreen;win.getNormalBounds=()=>({...rectangle});
+ const manager=Object.create(WorkspaceWindows.prototype),state={windows:[{id:'main'}]};manager.windows=new Map([['main',win]]);manager.layout={update(fn){fn(state);}};manager.trackBounds('main',win);
+ rectangle={x:80,y:90,width:1100,height:750};manager.rememberBounds(win);const normal={...rectangle};maximized=true;rectangle={x:-1,y:-8,width:1922,height:1041};manager.rememberBounds(win);manager.shutdown();assert.deepEqual(state.windows[0].bounds,normal);maximized=false;fullscreen=true;rectangle={x:0,y:0,width:1920,height:1080};manager.shutdown();assert.deepEqual(state.windows[0].bounds,normal);fullscreen=false;rectangle={x:30,y:40,width:1000,height:700};manager.shutdown();assert.deepEqual(state.windows[0].bounds,rectangle);
+});
 
 test("topbar visibility is saved per window, copied to new windows and removes invisible drop targets", async t => {
   const { WorkspaceWindows } = require("../electron/workspace-windows.cjs");
@@ -128,7 +178,7 @@ test("topbar visibility is saved per window, copied to new windows and removes i
     next.windows[0].tabs.find(tab => tab.id === "poll").mode = "loaded";
     next.windows.push({ id: "child", tabs: [], active: "home", hideInactive: false });
   });
-  const fake = () => ({ isDestroyed: () => false, getNormalBounds: () => ({ x: 0, y: 0, width: 900, height: 650 }), getBounds: () => ({ x: 0, y: 0, width: 900, height: 650 }) });
+  const fake = () => ({ isDestroyed: () => false, isMaximized:()=>false,isFullScreen:()=>false,getNormalBounds: () => ({ x: 0, y: 0, width: 900, height: 650 }), getBounds: () => ({ x: 0, y: 0, width: 900, height: 650 }) });
   const main = fake(), child = fake(), manager = Object.create(WorkspaceWindows.prototype);
   Object.assign(manager, { layout, windows: new Map([["main", main], ["child", child]]), drafts: new Map(), strips: new Map([["main", {}]]), emit: () => {}, create: fake, drag: null });
   await manager.handle(main, "hide-topbar", { enabled: true });
@@ -146,7 +196,7 @@ test("topbar visibility is saved per window, copied to new windows and removes i
 });
 test("window reuse depends on local tabs while opacity depends on the total number of windows", async t => {
   const { WorkspaceWindows } = require("../electron/workspace-windows.cjs");
-  const fake = () => { const rectangle={x:0,y:0,width:900,height:650};let opacity=1;return {getNormalBounds:()=>rectangle,getBounds:()=>rectangle,isMaximized:()=>false,isDestroyed:()=>false,getOpacity:()=>opacity,setOpacity:value=>{opacity=value;}}; };
+  const fake = () => { const rectangle={x:0,y:0,width:900,height:650};let opacity=1;return {getNormalBounds:()=>rectangle,getBounds:()=>rectangle,isMaximized:()=>false,isFullScreen:()=>false,isDestroyed:()=>false,getOpacity:()=>opacity,setOpacity:value=>{opacity=value;}}; };
   for(const local of [1,2])for(const other of [undefined,0,1]){
     const {layout}=fixture(t);
     layout.update(next=>{next.windows[0].tabs.find(tab=>tab.id==="poll").mode="loaded";if(local===2)next.windows[0].tabs.find(tab=>tab.id==="timeline").mode="loaded";if(other!==undefined)next.windows.push({id:"child",tabs:other?[makeTab("roulette","child-roulette")]:[],active:"settings",hideInactive:true});});
@@ -209,7 +259,7 @@ function dragFixture(t, local = 2) {
   const {WorkspaceWindows}=require("../electron/workspace-windows.cjs"),{layout}=fixture(t);
   layout.update(next=>{next.windows[0].tabs.find(tab=>tab.id==="poll").mode="loaded";if(local===2)next.windows[0].tabs.find(tab=>tab.id==="timeline").mode="loaded";next.windows.push({id:"child",tabs:[makeTab("roulette","child-roulette")],active:"child-roulette",hideInactive:false,bounds:{x:1000,y:0,width:900,height:650}});});
   const counts={created:0,emits:0,moves:0,opacity:0,writes:0};
-  const fake=x=>{let bounds={x,y:0,width:900,height:650},opacity=1,throttling=true,destroyed=false;return{isDestroyed:()=>destroyed,isVisible:()=>true,isMinimized:()=>false,isMaximized:()=>false,getBounds:()=>bounds,getNormalBounds:()=>bounds,getContentBounds:()=>bounds,setPosition:(x,y)=>{counts.moves++;bounds={...bounds,x,y};},setBounds:value=>{bounds=value;},getOpacity:()=>opacity,setOpacity:value=>{counts.opacity++;opacity=value;},show(){},focus(){},destroy(){destroyed=true;},webContents:{send(){},getBackgroundThrottling:()=>throttling,setBackgroundThrottling:value=>{throttling=value;}}};};
+  const fake=x=>{let bounds={x,y:0,width:900,height:650},opacity=1,throttling=true,destroyed=false;return{isDestroyed:()=>destroyed,isVisible:()=>true,isMinimized:()=>false,isMaximized:()=>false,isFullScreen:()=>false,getBounds:()=>bounds,getNormalBounds:()=>bounds,getContentBounds:()=>bounds,setPosition:(x,y)=>{counts.moves++;bounds={...bounds,x,y};},setBounds:value=>{bounds=value;},getOpacity:()=>opacity,setOpacity:value=>{counts.opacity++;opacity=value;},show(){},focus(){},destroy(){destroyed=true;},webContents:{send(){},getBackgroundThrottling:()=>throttling,setBackgroundThrottling:value=>{throttling=value;}}};};
   const main=fake(0),child=fake(1000),manager=Object.create(WorkspaceWindows.prototype);
   Object.assign(manager,{main,layout,windows:new Map([["main",main],["child",child]]),strips:new Map([["main",{rect:{x:60,y:0,width:600,height:50},tabs:[]}],["child",{rect:{x:60,y:0,width:600,height:50},tabs:[]}]]),zOrder:["main","child"],drafts:new Map(),epochs:{},drag:null,broadcast(){}});
   manager.emit=()=>{counts.emits++;};
@@ -280,4 +330,42 @@ test("merging the primary window's last tab promotes the destination without rec
   assert.equal(manager.layout.tab("poll").window.id,"main");assert.equal(manager.layout.tab("child-roulette").window.id,"main");
   assert.equal(manager.drafts.get("poll")["page.question"],"이동한 투표");
   const restored=new WorkspaceLayout(file);assert.equal(restored.value.windows.length,1);assert.equal(restored.window("main").tabs.filter(tab=>tab.mode==="loaded").length,2);
+});
+
+test('a floating preview transfers its live draft but does not change committed ownership or write on cancellation',async t=>{
+ const {manager,main,file,counts}=dragFixture(t),original=structuredClone(manager.layout.value);manager.drafts.set('poll',{'page.question':'Accepted input'});
+ await manager.handle(main,'drag-start',{id:'poll',token:'preview',point:{x:200,y:20}});await manager.handle(main,'drag-move',{token:'preview',point:{x:300,y:180}});const floating=manager.windows.get(manager.drag.floatingId);
+ assert.equal(manager.layout.tab('poll').window.id,'main');assert.deepEqual(new WorkspaceLayout(file).value,original);assert.equal(manager.snapshot(main).tabs.some(tab=>tab.id==='poll'),false);assert.equal(manager.snapshot(floating).drafts.poll['page.question'],'Accepted input');
+ const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(to===file)throw Error('fixture cancellation must not save');return rename(from,to);};try{await manager.handle(main,'drag-cancel',{token:'preview'});}finally{fs.renameSync=rename;}
+ assert.equal(manager.drag,null);assert.equal(manager.windows.size,2);assert.equal(counts.writes,0);assert.equal(manager.snapshot(main).drafts.poll['page.question'],'Accepted input');assert.deepEqual(new WorkspaceLayout(file).value,original);
+});
+test('cancellation retains another windows option changes and a separately created window',async t=>{
+ const {manager,main,child,file}=dragFixture(t);await manager.handle(main,'drag-start',{id:'poll',token:'concurrent',point:{x:200,y:20}});await manager.handle(main,'drag-move',{token:'concurrent',point:{x:300,y:180}});
+ await manager.handle(child,'hide-inactive',{enabled:true});const copy=await manager.handle(child,'new-window',{id:'child-roulette'});await manager.handle(main,'drag-cancel',{token:'concurrent'});
+ assert.equal(manager.layout.window('child').hideInactive,true);assert.ok(manager.layout.window(copy.windowId));assert.ok(manager.windows.has(copy.windowId));assert.equal(manager.layout.tab('poll').window.id,'main');assert.equal(manager.windows.size,3);assert.deepEqual(new WorkspaceLayout(file).value,manager.layout.value);
+});
+test('a failed release removes only its preview, preserves ownership and permits another tab close and shutdown',async t=>{
+ const {manager,main,file}=dragFixture(t);manager.drafts.set('poll',{'page.question':'Kept on failed drop'});const original=fs.readFileSync(file);
+ await manager.handle(main,'drag-start',{id:'poll',token:'fail',point:{x:200,y:20}});await manager.handle(main,'drag-move',{token:'fail',point:{x:300,y:180}});const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(to===file)throw Error('fixture failed release');return rename(from,to);};try{await assert.rejects(manager.handle(main,'drag-end',{token:'fail',point:{x:1130,y:25}}),/저장/);}finally{fs.renameSync=rename;}
+ assert.equal(manager.drag,null);assert.equal(manager.windows.size,2);assert.equal(manager.layout.tab('poll').window.id,'main');assert.deepEqual(fs.readFileSync(file),original);assert.equal(manager.draft('poll')['page.question'],'Kept on failed drop');assert.equal(manager.snapshot(manager.windows.get('child')).drop,null);
+ await manager.handle(main,'close-tab',{id:'timeline'});manager.shutdown();const restored=new WorkspaceLayout(file);assert.equal(restored.tab('poll').window.id,'main');assert.equal(restored.tab('timeline').tab.mode,'unloaded');
+});
+test('drop and main-window promotion use one atomic write and retain unrelated window options',async t=>{
+ const {manager,main,child,counts,file}=dragFixture(t,1);await manager.handle(child,'hide-inactive',{enabled:true});const writes=counts.writes;await manager.handle(main,'drag-start',{id:'poll',token:'atomic',point:{x:200,y:20}});await manager.handle(main,'drag-end',{token:'atomic',point:{x:1130,y:25}});
+ assert.equal(counts.writes-writes,1);assert.equal(main.isDestroyed(),true);assert.equal(manager.main,child);const restored=new WorkspaceLayout(file);assert.equal(restored.value.windows.length,1);assert.equal(restored.window('main').hideInactive,true);assert.equal(restored.tab('poll').window.id,'main');
+});
+test('shutdown cancels a pending dock and restores original native bounds before saving',async t=>{
+ const {manager,main,file}=dragFixture(t,1),bounds={...main.getBounds()};await manager.handle(main,'hide-inactive',{enabled:true});await manager.handle(main,'drag-start',{id:'poll',token:'quit',point:{x:200,y:20}});await manager.handle(main,'drag-move',{token:'quit',point:{x:1130,y:25}});assert.equal(manager.drag.target.windowId,'child');manager.shutdown();
+ const restored=new WorkspaceLayout(file);assert.equal(restored.value.windows.length,2);assert.equal(restored.tab('poll').window.id,'main');assert.equal(restored.window('main').hideInactive,true);assert.deepEqual(restored.window('main').bounds,bounds);assert.equal(manager.drag,null);
+});
+test('moving an unloaded marker preserves its empty source window and each windows options',async t=>{
+ const {manager,main,child,file}=dragFixture(t,1);await manager.handle(main,'close-all');await manager.handle(child,'hide-inactive',{enabled:true});await manager.handle(main,'drag-start',{id:'raffle',token:'inactive',point:{x:200,y:20}});await manager.handle(main,'drag-end',{token:'inactive',point:{x:1130,y:25}});
+ assert.equal(main.isDestroyed(),false);assert.equal(manager.windows.size,2);const restored=new WorkspaceLayout(file);assert.equal(restored.tab('raffle').window.id,'child');assert.equal(restored.tab('raffle').tab.mode,'unloaded');assert.equal(restored.window('main').hideInactive,false);assert.equal(restored.window('child').hideInactive,true);
+});
+test('a successful standalone floating drop commits the new window once with the original draft',async t=>{
+ const {manager,main,counts,file}=dragFixture(t);manager.drafts.set('poll',{'page.question':'Standalone question'});await manager.handle(main,'drag-start',{id:'poll',token:'float',point:{x:200,y:20}});await manager.handle(main,'drag-move',{token:'float',point:{x:300,y:180}});const floating=manager.drag.floatingId;assert.equal(counts.writes,0);await manager.handle(main,'drag-end',{token:'float',point:{x:350,y:200}});
+ assert.equal(counts.writes,1);assert.equal(manager.drag,null);assert.ok(manager.windows.has(floating));const restored=new WorkspaceLayout(file);assert.equal(restored.value.windows.length,3);assert.equal(restored.tab('poll').window.id,floating);assert.equal(manager.draft('poll')['page.question'],'Standalone question');
+});
+test('a failed native preview creation leaves layout bytes and original draft unchanged',async t=>{
+ const {manager,main,file}=dragFixture(t),original=fs.readFileSync(file);manager.create=()=>{throw Error('fixture native window failure');};manager.drafts.set('poll',{'page.question':'Still here'});await manager.handle(main,'drag-start',{id:'poll',token:'create-fail',point:{x:200,y:20}});await assert.rejects(manager.handle(main,'drag-move',{token:'create-fail',point:{x:300,y:180}}),/native window failure/);assert.equal(manager.drag,null);assert.deepEqual(fs.readFileSync(file),original);assert.equal(manager.draft('poll')['page.question'],'Still here');
 });

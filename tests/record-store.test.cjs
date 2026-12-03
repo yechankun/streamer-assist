@@ -86,6 +86,19 @@ test("encryption failure preserves the legacy record and never falls back to pla
   assert.equal(fs.readFileSync(store.legacy, "utf8"), '{"safe":true}');
   assert.equal(fs.existsSync(store.file), false);
 });
+
+test('legacy backup failure cannot commit a new primary recording state before reporting failure',t=>{
+  const directory=fixture(t),store=new RecordStore(directory,storage);store.save({current:{id:'active'}});fs.writeFileSync(store.legacy,JSON.stringify({legacy:'private'}));
+  const rename=fs.renameSync;t.mock.method(fs,'renameSync',(from,to)=>{if(to.includes('records-legacy-'))throw Error('legacy backup locked');return rename(from,to);});
+  assert.throws(()=>store.save({current:null}),/legacy backup locked/);assert.deepEqual(store.load().current,{id:'active'});assert.ok(fs.existsSync(store.legacy));
+});
+
+test('a legacy unlink failure reports pending cleanup without misreporting a committed checkpoint as failed',t=>{
+  const directory=fixture(t),store=new RecordStore(directory,storage);store.save({current:{id:'active'}});fs.writeFileSync(store.legacy,JSON.stringify({legacy:'private'}));
+  const unlink=fs.unlinkSync;let locked=true;t.mock.method(fs,'unlinkSync',file=>{if(file===store.legacy&&locked)throw Error('legacy file locked');return unlink(file);});
+  store.save({current:null});assert.equal(store.load().current,null);assert.ok(store.cleanupError);assert.ok(fs.existsSync(path.join(directory,'records-legacy-sessions.json.enc')));
+  locked=false;store.clearRecovery();assert.deepEqual(fs.readdirSync(directory),['records.enc']);
+});
 test("damaged encrypted data is backed up and history clearing removes only owned recovery files", (t) => {
   const directory = fixture(t),
     store = new RecordStore(directory, storage);
@@ -95,6 +108,8 @@ test("damaged encrypted data is backed up and history clearing removes only owne
   store.backupCorrupt();
   fs.writeFileSync(path.join(directory, "accounts.enc"), "keep-account");
   store.save({ sessions: [] });
+  fs.writeFileSync(store.file+'.tmp','stale encrypted metadata');
+  fs.writeFileSync(path.join(directory,'records-legacy-sessions.json.enc.tmp'),'stale encrypted recovery');
   store.clearRecovery();
   assert.deepEqual(store.load(), { sessions: [] });
   assert.equal(

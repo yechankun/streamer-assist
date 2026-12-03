@@ -4,7 +4,7 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path"),
   crypto = require("node:crypto");
-const { TimelineStore } = require("../electron/timeline-store.cjs");
+const { TimelineStore } = require("./timeline-resources.cjs");
 const { Engine } = require("../electron/engine.cjs");
 const {
   recordingDecision,
@@ -42,6 +42,7 @@ function fixture(t) {
     ),
     secure = storage();
   t.after(() => {
+    TimelineStore.closeUnder(directory);
     const resolved = fs.realpathSync(directory);
     assert.ok(
       resolved.startsWith(
@@ -55,6 +56,49 @@ function fixture(t) {
   engine.start("분석 테스트", 0, 100000);
   return { directory, secure, journal, engine };
 }
+
+test('viewer history retains an early peak past ten thousand samples and restores it from encrypted storage',async t=>{
+  const {engine,journal,directory,secure}=fixture(t),session=engine.current;
+  for(let i=0;i<10001;i++)engine.sampleViewers([{platform:'chzzk',live:true,viewers:i===0?777:7}],session.startedAt+i);
+  assert.equal(journal.summary(session).viewers.length,10001);
+  assert.equal(journal.summary(session).viewers[0].sources[0].count,777);
+  journal.flush(session);const restored=new TimelineStore(directory,secure);
+  assert.equal(restored.summary(session).viewers.length,10001);
+  const scoped=await restored.analyze(session,{platform:'chzzk',from:0,to:20000});
+  assert.equal(Math.max(...scoped.viewers.map(point=>point.sources[0].count)),777);
+  assert.equal(scoped.viewers.length,10001);
+});
+
+test('viewer statistics rebuild a truncated legacy checkpoint from the original encrypted samples',t=>{
+  const {engine,journal,directory,secure}=fixture(t),session=engine.current;
+  for(let i=0;i<10001;i++)engine.sampleViewers([{platform:'chzzk',live:true,viewers:i===0?777:7}],session.startedAt+i);
+  journal.flush(session);const file=path.join(journal.folder(session.id),'summary.enc'),checkpoint=journal.decode(file);
+  checkpoint.analysis.version=2;checkpoint.analysis.viewers=checkpoint.analysis.viewers.slice(-10000);checkpoint.analysis.limited=true;
+  fs.writeFileSync(file,journal.encode(checkpoint));const restored=new TimelineStore(directory,secure),summary=restored.summary(session);
+  assert.equal(summary.viewers.length,10001);assert.equal(summary.viewers[0].sources[0].count,777);assert.equal(summary.limited,false);
+});
+
+test('viewer totals exclude never-live accounts and retain missing sources of the recorded broadcast', t => {
+  const { engine, journal } = fixture(t);
+  const chzzk = { platform: 'chzzk', channelId: 'a', key: 'chzzk:a', broadcastId: 'one', live: true, viewers: 120 };
+  engine.attachSources([chzzk]);
+  engine.sampleViewers([chzzk, { platform: 'twitch', live: null, viewers: null }], 101000);
+  assert.deepEqual(journal.summary(engine.current).viewers.at(-1).sources.map(source => source.platform), ['chzzk']);
+  const youtube = { platform: 'youtube', channelId: 'b', key: 'youtube:b', broadcastId: 'two', live: true, viewers: 80 };
+  engine.attachSources([chzzk, youtube]);
+  engine.sampleViewers([chzzk, youtube], 102000);
+  engine.sampleViewers([chzzk], 103000);
+  let sources = journal.summary(engine.current).viewers.at(-1).sources;
+  assert.equal(sources.find(source => source.platform === 'youtube').count, null);
+  assert.equal(sources.find(source => source.platform === 'youtube').available, false);
+  engine.sampleViewers([chzzk, { ...youtube, live: false, viewers: null }], 104000);
+  sources = journal.summary(engine.current).viewers.at(-1).sources;
+  assert.equal(sources.find(source => source.platform === 'youtube').count, 0);
+  assert.equal(sources.find(source => source.platform === 'youtube').available, true);
+  engine.stop(105000);engine.start('next', 0, 106000);
+  engine.attachSources([chzzk]);engine.sampleViewers([chzzk], 107000);
+  assert.deepEqual(journal.summary(engine.current).viewers.at(-1).sources.map(source => source.platform), ['chzzk']);
+});
 test("any live platform starts recording; only confirmed all-offline ends; errors and manual notes remain active", () => {
   const live = [
     { platform: "youtube", live: false },
@@ -84,6 +128,30 @@ test("any live platform starts recording; only confirmed all-offline ends; error
   );
   assert.equal(recordingDecision(null, live, false).action, "none");
   assert.equal(recordingDecision(null, live, true, () => false).action, "none");
+});
+
+test('a suppressed broadcast does not keep another automatic recording open or start it at the old origin',()=>{
+  const held={platform:'chzzk',channelId:'c',key:'c-old',live:true,startedAt:1000,title:'old'};
+  const next={platform:'twitch',channelId:'t',key:'t-new',broadcastId:'new',live:true,startedAt:5000,title:'new'};
+  const allow=info=>info.key!==held.key,session={recordingMode:'automatic',sources:[next]};
+  assert.deepEqual(recordingDecision(null,[held,next],true,allow),{action:'start',title:'new',startedAt:5000});
+  assert.equal(recordingDecision(session,[held,{...next,live:false}],true,allow).action,'stop');
+  assert.equal(recordingDecision(session,[held,{...next,live:null}],true,allow).action,'none');
+  assert.equal(recordingDecision({...session,recordingMode:'manual'},[held,{...next,live:false}],true,allow).action,'none');
+});
+
+test('recording exclusions isolate originals and viewer sources without disabling participation or manual capture',t=>{
+  const {engine,journal}=fixture(t);engine.current.recordingMode='automatic';
+  const held={platform:'chzzk',key:'c-old',live:true,viewers:160,startedAt:1000},next={platform:'twitch',key:'t-new',live:true,viewers:40,startedAt:engine.current.startedAt};
+  engine.setRecordingExclusions(['chzzk','youtube']);const revision=engine.revision;engine.setRecordingExclusions(['youtube','chzzk','chzzk']);assert.equal(engine.revision,revision);
+  engine.attachSources([held,next,{platform:'youtube',key:'yt-old',live:true,startedAt:1000}]);assert.deepEqual(engine.current.sources.map(row=>row.platform),['twitch']);assert.equal(engine.current.youtubeRetentionStartedAt,undefined);
+  const now=engine.current.startedAt+1000;engine.createPoll('Independent tool',['A','B'],'chat',['chzzk'],'!',null,now);
+  engine.ingest({platform:'chzzk',kind:'chat',id:'held',userId:'held',text:'!1'},now+1);engine.ingest({platform:'twitch',kind:'chat',id:'new',userId:'new',text:'record me'},now+2);
+  assert.deepEqual(engine.poll.counts,[1,0]);assert.equal(engine.chatCount,1);assert.equal(journal.summary(engine.current).chats,1);
+  engine.sampleViewers([held,next],now+3);assert.deepEqual(journal.summary(engine.current).viewers.at(-1).sources.map(row=>[row.platform,row.count]),[['twitch',40]]);
+  const restored=new Engine(structuredClone(engine.checkpoint()));assert.equal(restored.canRecord({platform:'chzzk'}),false);assert.equal(restored.canRecord({platform:'twitch'}),true);
+  engine.setRecordingExclusions([]);engine.ingest({platform:'chzzk',kind:'chat',id:'returned',userId:'new-c',text:'record new broadcast'},now+4);assert.equal(journal.summary(engine.current).chats,2);
+  engine.current.recordingMode='manual';engine.current.excludedRecordingPlatforms=['chzzk'];engine.ingest({platform:'chzzk',kind:'chat',id:'manual',userId:'manual',text:'explicit manual'},now+5);assert.equal(journal.summary(engine.current).chats,3);
 });
 test("monitor continues polling, separates failures from offline, and ignores stale configuration replies", async () => {
   let now = 1000,
@@ -131,6 +199,18 @@ test("monitor continues polling, separates failures from offline, and ignores st
   finish({ live: true });
   await new Promise((r) => setImmediate(r));
   assert.equal(stale.active, false);
+});
+
+test('automatic recording rollover requires every original broadcast to be confirmed replaced or offline',()=>{
+  const a={platform:'chzzk',channelId:'a',broadcastId:'first'},b={platform:'youtube',channelId:'b',broadcastId:'yt'};
+  const session={recordingMode:'automatic',sources:[a,b]};
+  const next={...a,broadcastId:'second',live:true,title:'next',startedAt:2000};
+  assert.equal(recordingDecision(session,[next,{...b,live:true}],true).action,'none');
+  assert.equal(recordingDecision(session,[next,{...b,live:null}],true).action,'none');
+  assert.deepEqual(recordingDecision(session,[next,{...b,live:false}],true),{action:'restart',title:'next',startedAt:2000});
+  assert.equal(recordingDecision({recordingMode:'automatic',sources:[{...a,broadcastId:null}]},[next],true).action,'none');
+  assert.equal(recordingDecision({...session,recordingMode:'manual'},[next,{...b,live:false}],true).action,'none');
+  assert.equal(recordingDecision(session,[next,{...b,live:false}],false).action,'none');
 });
 test("chat and paid events persist encrypted with original time, stable viewer identities, profile changes, and replay dedup", async (t) => {
   const f = fixture(t),
@@ -298,6 +378,7 @@ test("checkpoint crash recovery keeps flushed events added after the last summar
     102000,
   );
   f.journal.flush(f.engine.current, false);
+  f.journal.close(); // A crashed process releases its derived SQLite handles.
   const recovered = new TimelineStore(f.directory, f.secure);
   assert.equal(recovered.summary(f.engine.current).chats, 2);
   recovered.clear();
@@ -333,6 +414,9 @@ test("AI JSONL export preserves timing and stable speakers while default identit
     102000,
   );
   const file = path.join(f.directory, "analysis.jsonl");
+  f.engine.audience.startDonation({question:"후원 투표",options:["A","B"],platforms:["chzzk"],chatPrefix:"!",currency:"KRW",minimumMicros:1e6,plural:false,timerSeconds:null},101000);
+  f.engine.ingest({platform:"chzzk",kind:"donation",userId:"donation-viewer",id:"donation-vote",text:"!2",currency:"KRW",amountMicros:1e6,timestamp:102000},102000);
+  f.engine.audience.stopDonation(103000);
   await exportTimeline(f.journal, f.engine.current, file);
   const text = fs.readFileSync(file, "utf8"),
     lines = text
@@ -342,10 +426,31 @@ test("AI JSONL export preserves timing and stable speakers while default identit
   assert.ok(!text.includes("private-public-id"));
   assert.ok(!text.includes("진짜 닉네임"));
   assert.equal(lines[0].identities, "pseudonymous");
+  assert.deepEqual(lines[0].session.polls.find(poll=>poll.mode==="donation").counts,[0,1]);
   assert.equal(lines.find((line) => line.type === "chat").at, 1000);
   assert.equal(lines.find((line) => line.type === "chat").text, "원문 유지");
   await exportTimeline(f.journal, f.engine.current, file, true);
   assert.ok(fs.readFileSync(file, "utf8").includes("private-public-id"));
+});
+
+test("a timeline read failure mid-export preserves the destination and removes the partial output", async (t) => {
+  const f = fixture(t);
+  const { exportTimeline } = require("../electron/timeline-export.cjs");
+  const journal = {
+    exportSnapshot: async () => ({ summary: { participants: [] }, seq: 1 }),
+    async *events() {
+      yield { type: "chat", seq: 1, text: "x".repeat(131072) };
+      throw new Error("archive read failed");
+    },
+  };
+  const file = path.join(f.directory, "export.jsonl");
+  fs.writeFileSync(file, "existing export\n");
+  const files = fs.readdirSync(f.directory);
+  for (const destination of [file, path.join(f.directory, "new.jsonl")]) {
+    await assert.rejects(exportTimeline(journal, f.engine.current, destination), /archive read failed/);
+    assert.deepEqual(fs.readdirSync(f.directory), files);
+    assert.equal(fs.readFileSync(file, "utf8"), "existing export\n");
+  }
 });
 
 test("live metadata readers keep actual starts, hidden YouTube viewers and valid zero/offline counts", async () => {
@@ -382,7 +487,7 @@ test("live metadata readers keep actual starts, hidden YouTube viewers and valid
             {
               id: "video",
               snippet: { title: "live", liveBroadcastContent: "live" },
-              liveStreamingDetails: { actualStartTime: "2026-10-06T01:00:00Z" },
+              liveStreamingDetails: { actualStartTime: "2026-10-06T01:00:00Z",activeLiveChatId:"chat" },
             },
           ],
         }),
@@ -465,4 +570,15 @@ test("anonymous CHZZK donations and YouTube paid stickers retain money and priva
   assert.equal(paid.text, "박수");
   assert.equal(paid.providerType, "super-sticker");
   assert.equal(paid.amountMicros, 2500000);
+});
+test("refreshing broadcast detection replaces the next scheduled poll", async () => {
+  const timers = new Set();
+  const monitor = new BroadcastMonitor({
+    reader:{read:async channel => ({...channel, live:false})}, onUpdate:async () => {},
+    schedule:callback => { timers.add(callback); return callback; }, cancel:timer => timers.delete(timer)
+  });
+  monitor.active = true; monitor.channels = [{channelId:"one", platform:"chzzk"}];
+  await monitor.poll(); await monitor.poll(); await monitor.poll();
+  assert.equal(timers.size, 1);
+  monitor.stop(); assert.equal(timers.size, 0);
 });

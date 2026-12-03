@@ -176,7 +176,7 @@ apiModule.runApi = async ({ provider, key, prompt, model, effort, onText }) => {
   onText?.(FIXTURE_TEXT);
   return {
     text: FIXTURE_TEXT,
-    usage: { inputTokens: 1234, outputTokens: 678, cachedInputTokens: 34, reasoningTokens: 12, totalTokens: 1912 },
+    usage: { inputTokens: 1234, outputTokens: 678, cachedInputTokens: 34, thinkingTokens: 12, totalTokens: 1912 },
     cost: { amount: 0.001234, currency: "USD", estimated: true, source: "smoke-fixture", checkedAt: Date.now() },
     providerId: provider.id,
     model,
@@ -317,7 +317,7 @@ app.on("browser-window-created", (_event, window) => {
         await waitFor(() => script(() => document.querySelector(".ai-login-status.succeeded") !== null), provider.id + " logout completed");
         const signedOutProvider = (await call("ai-state")).providers.find(row => row.id === provider.id);
         assert.equal(signedOutProvider.login.operation, "logout");
-        assert.equal(signedOutProvider.model, "", "logout clears the previously authorized model");
+        assert.equal(signedOutProvider.model, provider.id==='deepseek'?"":provider.apiModel, "CLI logout preserves independently configured API models; the key-based bridge clears both");
         assert.equal(signedOutProvider.hasKey, provider.id !== "deepseek", provider.id === "deepseek" ? "DeepSeek bridge sign-out removes its API key" : "CLI logout preserves the separately stored API key");
         await assertLayout(window, provider.id + " logout dialog");
         await script(() => document.querySelector('[aria-label="AI 로그인 창 닫기"]')?.click());
@@ -840,6 +840,7 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(job.usage.outputTokens, 678);
       assert.equal(job.cost.amount, 0.001234);
       await waitFor(() => script(() => document.querySelector(".ai-usage-strip")?.textContent.includes("1,234 / 678")), "usage and cost display");
+      assert.ok(await script(() => document.querySelector(".ai-usage-strip")?.textContent.includes("34 / 12")), "reported thinking tokens appear beside cached tokens");
       await rendered(window);
       await waitFor(() => script(() => {
         const area = document.querySelector(".ai-result-reader"), pre = area?.querySelector("pre");

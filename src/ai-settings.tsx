@@ -26,11 +26,23 @@ function AiConnections() {
   const checkGeneration = useRef(0);
   const addedProviders = state.providers.filter(row => row.added);
   const provider = addedProviders.find(row => row.id === selected) || addedProviders[0];
+  const savedSelection=useRef<{id:string;mode:AiMode;model:string;effort:string}|null>(null);
   useEffect(() => { setProviderPage(page => Math.min(page, Math.max(0, Math.ceil(addedProviders.length / 6) - 1))); }, [addedProviders.length]);
   useEffect(() => {
     if (!provider) { setKey(""); setModel(""); setManageComponents(false); return; }
     setMode(provider.mode); setModel(provider.model || ""); setEffort(provider.effort || "default"); setKey(""); setMessage(""); setManageComponents(false); setRuntimeDetails(false);
   }, [provider?.id]);
+  useEffect(()=>{
+    if(!provider){savedSelection.current=null;return;}
+    const previous=savedSelection.current,next={id:provider.id,mode:provider.mode,model:provider.model||"",effort:provider.effort||"default"};
+    // Refresh fields that are still untouched drafts, retaining explicit edits.
+    if(previous?.id===next.id){
+      setMode(value=>value===previous.mode?next.mode:value);
+      setModel(value=>value===previous.model?next.model:value);
+      setEffort(value=>value===previous.effort?next.effort:value);
+    }
+    savedSelection.current=next;
+  },[provider?.id,provider?.mode,provider?.model,provider?.effort]);
   useEffect(() => () => setKey(""), []);
   const act = async (action: string, payload: Record<string, unknown> = {}, success = "") => {
     setPending(true); setMessage("");

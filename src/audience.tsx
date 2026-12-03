@@ -1,21 +1,27 @@
 import { useTabState } from "./workspace-state";
+import {normalizeChoiceLabel,validChoiceLabel} from '../electron/choice-label.mjs';
+import {donationCurrencies,donationAmountStep,validDonationAmount,defaultDonationPrice} from '../electron/donation-amount.mjs';
 import { PollTimerInput, pollTimerSeconds } from "./poll-timer";
 import { ToolSettings } from "./tool-setup";
 import { LiveOptionsDialog } from "./live-options";
-import { RaffleTitle, RaffleRuleToggles, RafflePlatformToggles, RaffleTimerControl, type RaffleChanges } from "./raffle-live-controls";
+import { PollResultsButton } from "./poll-results";
+import { RaffleTitle, RaffleRuleToggles, RafflePlatformToggles, RaffleTimerControl, type RaffleChanges, type RaffleTimerExpectation } from "./raffle-live-controls";
 import { ChatSpeechToggle } from "./chat-speech-preference";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {keyboardFocusToken,canRestoreKeyboardFocus,type KeyboardFocusToken} from './keyboard-focus';
 import { platformLabel, supportsDonation, type Platform } from "./platforms";
 import { Icon, PlatformIcon } from "./icons";
 import { HelpTip } from "./help-tip";
 import { RaffleReel } from "./raffle-reel";
 import { RaffleRoster } from "./raffle-roster";
 import { raffleEntryNotice } from "../electron/raffle-entry-notice.mjs";
+import { pollEntryState } from "../electron/poll-entry-state.mjs";
 import { participantCount } from "./participant-count";
 import appearance from "../resources/appearance.json";
 import { RaffleWinner } from "./raffle-winner";
 import { CharacterToggle } from "./winner-character";
-import { useActivityClock, useDrawAnimations } from "./activity";
+import { useRoundActivityClock, useDrawAnimations } from "./activity";
+import {roundNow} from './round-clock.mjs';
 import { AnimatedNumber, changeScreen, PollPresentation } from "./presentation";
 import type {
   AudiencePlatform,
@@ -385,10 +391,12 @@ export function RafflePage({
   fullscreen,
   nameSize = appearance.defaultRaffleNameSize,
   characterEnabled = false,
+  viewerChatOpen = false,
   ...connection
-}: ConnectionProps & { active: boolean; raffle: RaffleState | null; fullscreen?: boolean; nameSize?: number; characterEnabled?: boolean }) {
+}: ConnectionProps & { active: boolean; raffle: RaffleState | null; fullscreen?: boolean; nameSize?: number; characterEnabled?: boolean; viewerChatOpen?: boolean }) {
   const drawAnimations = useDrawAnimations();
   const [view, setView] = useTabState<"setup" | "stage">("raffle.view", "setup");
+  const [shownRound, setShownRound] = useTabState("raffle.roundSource", "");
   const [title, setTitle] = useTabState("raffle.title", ""),
     [entryMode, setEntryMode] = useTabState<"any" | "keyword">("raffle.entryMode", "any"),
     [keyword, setKeyword] = useTabState("raffle.keyword", "!참여");
@@ -399,31 +407,36 @@ export function RafflePage({
     [seconds, setSeconds] = useTabState("raffle.seconds", "60");
   const { selected, ready } = useTargets(connection, platforms);
   const { busy, error, setError, run } = useActions();
-  const now = useActivityClock(active && (!!raffle?.active || !!raffle?.latestDraw && Date.now() < raffle.latestDraw.endsAt), raffle?.latestDraw?.endsAt, true);
-  const previousRaffle = useRef(raffle?.id);
+  const drawButton=useRef<HTMLButtonElement>(null),winnerCloseFocus=useRef<{token:KeyboardFocusToken;raffleId:string;drawId:string}|null>(null);
+  const [rosterReady,setRosterReady]=useState<{id:string;revision:number}|null>(null);
+  useLayoutEffect(()=>{
+    const request=winnerCloseFocus.current;
+    if(!request)return;
+    if(!active||raffle?.id!==request.raffleId||raffle.latestDraw?.id!==request.drawId){winnerCloseFocus.current=null;return;}
+    if(busy||raffle.winnerChat?.drawId===request.drawId)return;
+    winnerCloseFocus.current=null;
+    if(canRestoreKeyboardFocus(request.token,drawButton.current)){
+      const target=drawButton.current?.disabled?drawButton.current.parentElement?.querySelector<HTMLButtonElement>('button:not(:disabled)'):drawButton.current;
+      target?.focus();
+    }
+  },[active,busy,raffle?.id,raffle?.latestDraw?.id,raffle?.winnerChat?.drawId]);
+  const pendingDraw = !!raffle?.latestDraw && roundNow(raffle.id) < raffle.latestDraw.endsAt;
+  const now = useRoundActivityClock(raffle?.id,active && (!!raffle?.active || pendingDraw), pendingDraw ? raffle!.latestDraw!.endsAt : raffle?.active ? raffle.endsAt ?? undefined : undefined, pendingDraw);
   useEffect(() => {
-    const hadRaffle = !!previousRaffle.current;
-    previousRaffle.current = raffle?.id;
     if (!raffle) {
-      if (hadRaffle) {
-        setTitle(""); setEntryMode("any"); setKeyword("!참여");
-        setSubscribersOnly(false); setExcludeWinners(true); setPlatforms(defaultRafflePlatforms);
-        setTimerEnabled(false); setSeconds("60"); setError(""); setView("setup");
-      }
+      if (shownRound) { setShownRound(""); setError(""); setView("setup"); }
       return;
     }
-    setTitle(raffle.title);
-    setEntryMode(raffle.config.entryMode);
-    setKeyword(raffle.config.keyword);
-    setSubscribersOnly(raffle.config.subscribersOnly);
-    setExcludeWinners(raffle.config.excludeWinners);
-    setPlatforms(raffle.config.platforms);
-    setTimerEnabled(raffle.config.timerSeconds !== null);
-    setSeconds(String(raffle.config.timerSeconds ?? 60));
+    // Showing a shared round is separate from each tab's next-round draft.
+    // Transfer the shown ID with cloned/moved tabs, preserving their view too.
+    if (shownRound === raffle.id) return;
+    setShownRound(raffle.id);
     const timer = setTimeout(() => { if (active) changeScreen(() => setView("stage")); else setView("stage"); }, 0);
     return () => clearTimeout(timer);
-  }, [raffle?.id,raffle?.settingsRevision]);
-  const drawing = !!raffle?.latestDraw && now < raffle.latestDraw.endsAt;
+  }, [raffle?.id]);
+  // A completed/instant redraw must not compare against the stopped clock's
+  // previous sample and get stuck in the drawing state.
+  const drawing = !!raffle?.latestDraw && pendingDraw && now < raffle.latestDraw.endsAt;
   const result = raffle?.latestDraw;
   const entryNotice = raffle && raffleEntryNotice(raffle, connection.connections, connection.demo);
   const canStart =
@@ -439,8 +452,10 @@ export function RafflePage({
     try { await invoke(action, { id: raffle?.id, ...payload }); return true; }
     catch (cause) { setError(cause instanceof Error ? cause.message : "모집 설정을 변경하지 못했습니다."); return false; }
   }
-  const configure = (changes: RaffleChanges) => updateInline("raffle-configure", { changes });
-  const toggle = (field: "subscribersOnly" | "excludeWinners" | "platforms", platform?: AudiencePlatform) => updateInline("raffle-toggle", { field, platform });
+  const configure = (changes: RaffleChanges, timer?: RaffleTimerExpectation) => updateInline("raffle-configure", { changes, ...timer });
+  const toggle = (field: "subscribersOnly" | "excludeWinners" | "platforms", platform?: AudiencePlatform) => updateInline("raffle-toggle", { field, platform,
+    enabled:field==='platforms'?!raffle?.config.platforms.includes(platform!):!raffle?.config[field],
+    ...(field==='platforms'?{visiblePlatforms:connection.demo?['demo']:connection.available}:{}) });
   const settingsSummary = [
     targetSummary(selected, connection.demo),
     subscribersOnly ? "구독자·멤버십" : "전체 시청자",
@@ -457,6 +472,12 @@ export function RafflePage({
       platforms: selected,
       timerSeconds: timerEnabled ? Number(seconds) : null,
     });
+  }
+  async function reset() {
+    if (!await run("raffle-reset", { id: raffle?.id })) return;
+    setTitle(""); setEntryMode("any"); setKeyword("!참여");
+    setSubscribersOnly(false); setExcludeWinners(true); setPlatforms(defaultRafflePlatforms);
+    setTimerEnabled(false); setSeconds("60"); setView("setup");
   }
   return (
     <section
@@ -587,7 +608,7 @@ export function RafflePage({
                 <div className="stage-phase">
                   <span className={raffle.active && !entryNotice ? "stage-status live" : "stage-status"}><i className="dot"/>{drawing ? "추첨 중" : !raffle.active ? "모집 종료" : entryNotice ?? "참여자 모집 중"}</span>
                   {raffle.active && !entryNotice && <div className="stage-participation raffle-guidance" data-open>
-                    <span className="stage-participation-text">{raffle.config.entryMode === "keyword" ? <>채팅 맨 앞에 <strong>{raffle.config.keyword}</strong> 입력</> : "채팅을 남기면 추첨에 참여됩니다."}</span>
+                    <span className="stage-participation-text"><span className="stage-entry-platforms" role="group" aria-label="참여 가능한 채팅 플랫폼">{raffle.config.platforms.map(platform => <span key={platform} data-platform={platform} role="img" aria-label={(platform === "demo" ? "테스트" : platformLabel(platform)) + " 채팅"} title={(platform === "demo" ? "테스트" : platformLabel(platform)) + " 채팅"}>{platform === "demo" ? <Icon name="viewers" size={16}/> : <PlatformIcon platform={platform} size={16}/>}</span>)}</span>{raffle.config.entryMode === "keyword" ? <>채팅 맨 앞에 <strong>{raffle.config.keyword}</strong> 입력</> : "채팅을 남기면 추첨에 참여됩니다."}</span>
                   </div>}
                 </div>
               </div>
@@ -607,18 +628,18 @@ export function RafflePage({
                 <ChatSpeechToggle />
                 <CharacterToggle enabled={characterEnabled} disabled={busy} onChange={enabled => void run("raffle-character-set", { enabled })} />
                 <div className="raffle-name-size" role="group" aria-label="참여자 이름 크기">
-                  <button type="button" className="icon-button" aria-label="참여자 이름 작게" title="이름 작게" disabled={busy || nameSize <= appearance.raffleNameSizes[0]} onClick={() => void run("raffle-name-size-set", { size: nameSize - appearance.raffleNameSizeStep })}><Icon name="minimize" size={17} /></button>
-                  <button type="button" className="icon-button raffle-name-size-reset" aria-label="참여자 이름 기본 크기로" title={`이름 크기 ${nameSize}px · 누르면 기본 크기`} disabled={busy || nameSize === appearance.defaultRaffleNameSize} onClick={() => void run("raffle-name-size-set", { size: appearance.defaultRaffleNameSize })}><span aria-hidden="true">가</span></button>
-                  <button type="button" className="icon-button" aria-label="참여자 이름 크게" title="이름 크게" disabled={busy || nameSize >= appearance.raffleNameSizes[appearance.raffleNameSizes.length - 1]} onClick={() => void run("raffle-name-size-set", { size: nameSize + appearance.raffleNameSizeStep })}><Icon name="plus" size={17} /></button>
+                  <button type="button" className="icon-button" aria-label="참여자 이름 작게" title="이름 작게" disabled={busy} aria-disabled={nameSize <= appearance.raffleNameSizes[0]} onClick={() => {if(nameSize > appearance.raffleNameSizes[0])void updateInline("raffle-name-size-set", { delta: -appearance.raffleNameSizeStep });}}><Icon name="minimize" size={17} /></button>
+                  <button type="button" className="icon-button raffle-name-size-reset" aria-label="참여자 이름 기본 크기로" title={`이름 크기 ${nameSize}px · 누르면 기본 크기`} disabled={busy} aria-disabled={nameSize === appearance.defaultRaffleNameSize} onClick={() => {if(nameSize!==appearance.defaultRaffleNameSize)void updateInline("raffle-name-size-set", { size: appearance.defaultRaffleNameSize });}}><span aria-hidden="true">가</span></button>
+                  <button type="button" className="icon-button" aria-label="참여자 이름 크게" title="이름 크게" disabled={busy} aria-disabled={nameSize >= appearance.raffleNameSizes[appearance.raffleNameSizes.length - 1]} onClick={() => {if(nameSize < appearance.raffleNameSizes[appearance.raffleNameSizes.length - 1])void updateInline("raffle-name-size-set", { delta: appearance.raffleNameSizeStep });}}><Icon name="plus" size={17} /></button>
                 </div>
                 <button className="icon-button raffle-fullscreen" aria-label={fullscreen ? "추첨 전체화면 종료" : "추첨 전체화면"} title={fullscreen ? "전체화면 종료 (F11)" : "전체화면 (F11)"} aria-pressed={!!fullscreen}
                   onClick={() => { void window.assist?.windowControl("toggle-fullscreen").catch(() => setError("전체화면을 변경하지 못했습니다.")); }}><Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} size={20} /></button>
               </div>
             </div>
             <div className="raffle-stage-main">
-              <RaffleRoster key={raffle.id} raffle={raffle} active={active} drawing={drawing} nameSize={nameSize} />
+              <RaffleRoster key={raffle.id} raffle={raffle} active={active} drawing={drawing} nameSize={nameSize} onReady={setRosterReady} />
               {drawing && result && <section className="raffle-pick drawing" aria-label="추첨 중" aria-live="polite">
-                <div className="raffle-slot"><RaffleReel key={result.id} draw={result} active={active} /></div>
+                <div className="raffle-slot"><RaffleReel key={result.id} draw={result} active={active} clockId={raffle.id} /></div>
               </section>}
             </div>
             </div>
@@ -629,15 +650,15 @@ export function RafflePage({
             )}
             <div className="broadcast-controls">
               <div className="raffle-primary-controls">
-              <button className="primary raffle-draw" disabled={busy || drawing || raffle.eligibleCount === 0}
-                onClick={() => void run("raffle-draw", { reducedMotion: !drawAnimations })}>
+              <button ref={drawButton} className="primary raffle-draw" disabled={busy || drawing || raffle.eligibleCount === 0 || rosterReady?.id!==raffle.id || rosterReady?.revision!==(raffle.eligibilityRevision||0)}
+                onClick={() => void run("raffle-draw", { id: raffle.id, eligibilityRevision:raffle.eligibilityRevision||0, reducedMotion: !drawAnimations })}>
                 <Icon name="sparkles" size={19} />{drawing ? "추첨 중…" : result ? "다시 추첨하기" : "추첨하기"}
               </button>
                 {raffle.active ? (
                   <button
                     className="secondary"
                     disabled={busy}
-                    aria-label="모집 종료" title="모집 종료" onClick={() => void run("raffle-stop")}
+                    aria-label="모집 종료" title="모집 종료" onClick={() => void run("raffle-stop", { id: raffle.id })}
                   >
                     <Icon name="stop" size={17} /> 모집 종료
                   </button>
@@ -656,12 +677,12 @@ export function RafflePage({
               </div>
               {!raffle.active && <button className="secondary raffle-reset" disabled={drawing || busy}
                 title="참여자 명단과 당첨 기록을 비우고 새 추첨을 준비합니다"
-                onClick={() => void run("raffle-reset", { id: raffle.id })}><Icon name="refresh" size={17} /> 추첨 초기화</button>}
+                onClick={() => void reset()}><Icon name="refresh" size={17} /> 추첨 초기화</button>}
             </div>
           </div>
         )
       )}
-      {result && raffle?.winnerChat?.drawId === result.id && !drawing && <RaffleWinner key={result.id} draw={result} chat={raffle.winnerChat} active={active} busy={busy} characterEnabled={characterEnabled} onCharacterChange={enabled => void run("raffle-character-set", { enabled })} onClose={() => void run("raffle-winner-close", { id: result.id })} />}
+      {result && raffle?.winnerChat?.drawId === result.id && !raffle.winnerChat.loading && !drawing && <RaffleWinner key={result.id} draw={result} chat={raffle.winnerChat} active={active && !viewerChatOpen} busy={busy} characterEnabled={characterEnabled} onCharacterChange={enabled => void run("raffle-character-set", { enabled })} onClose={() => {const token=keyboardFocusToken();winnerCloseFocus.current=token?{token,raffleId:raffle.id,drawId:result.id}:null;void run("raffle-winner-close", { id: result.id });}} />}
     </section>
   );
 }
@@ -686,6 +707,7 @@ export function DonationPage({
   onRoulette: (title: string, items: RouletteItem[]) => void;
 }) {
   const [view, setView] = useTabState<"setup" | "stage">("donation.view", "setup");
+  const [appliedPollSource,setAppliedPollSource]=useTabState("donation.pollSource","");
   const [liveOptions,setLiveOptions]=useState(false);
   const [question, setQuestion] = useTabState("donation.question", ""),
     [options, setOptions] = useTabState<{ id: number; text: string }[]>("donation.options", [{ id: 1, text: "" }, { id: 2, text: "" }]);
@@ -693,6 +715,7 @@ export function DonationPage({
     [currency, setCurrency] = useTabState("donation.currency", "KRW"),
     [price, setPrice] = useTabState("donation.price", "1000"),
     [plural, setPlural] = useTabState("donation.plural", false);
+  const [currencyPrices,setCurrencyPrices]=useTabState<Record<string,string>>("donation.currencyPrices",{});
   const [timerEnabled, setTimerEnabled] = useTabState("donation.timerEnabled", false),
     [minutes, setMinutes] = useTabState("donation.timerMinutes", "1"),
     [seconds, setSeconds] = useTabState("donation.timerSeconds", "0"),
@@ -713,29 +736,22 @@ export function DonationPage({
   const frozen = !!poll?.active;
   useEffect(() => {
     if (!poll) return;
-    setQuestion(poll.question);
-    setOptions(poll.options.map((text) => ({ id: nextId.current++, text })));
-    setPrefix(poll.chatPrefix);
-    setCurrency(poll.donation.currency);
-    setPrice(String(poll.donation.minimumMicros / 1000000));
-    setPlural(poll.donation.plural);
-    setPlatforms(poll.platforms);
-    setTimerEnabled(!!poll.endsAt);
-    const duration = poll.timerDurationSeconds ?? (poll.endsAt ? Math.round((poll.endsAt - poll.openedAt) / 1000) : 60);
-    setMinutes(String(Math.floor(duration / 60)));
-    setSeconds(String(duration % 60));
-    const timer = setTimeout(() => changeScreen(() => setView("stage")), 0);
+    // Live settings belong to the shared round, not the pending form. Accept
+    // the older id:revision marker when restoring a cloned/moved draft.
+    const source=poll.id;if(source===appliedPollSource.split(":")[0])return;
+    setAppliedPollSource(source);
+    const timer = setTimeout(() => {if(active)changeScreen(() => setView("stage"));else setView("stage");}, 0);
     return () => clearTimeout(timer);
-  }, [poll?.id,poll?.settingsRevision]);
+  }, [poll?.id]);
   const minimumMicros = decimalMicros(price);
   const timerSeconds = pollTimerSeconds(timerEnabled, minutes, seconds);
   const prefixValid =
     prefix.length <= 12 &&
     !/^\s/.test(prefix) &&
     !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(prefix);
-  const complete = !!question.trim() && options.length >= 2 && options.every(o => o.text.trim());
-  const duplicate = new Set(options.map(o => o.text.trim())).size !== options.length;
-  const priceValid = minimumMicros >= 1 && minimumMicros <= 1e15;
+  const complete = !!question.trim() && options.length >= 2 && options.every(o => validChoiceLabel(o.text));
+  const duplicate = new Set(options.map(o => normalizeChoiceLabel(o.text))).size !== options.length;
+  const priceValid = validDonationAmount(currency,minimumMicros);
   const valid = ready && complete && options.length <= 4 && !duplicate && prefixValid && priceValid && !Number.isNaN(timerSeconds);
   const startNotice = error || (complete && !frozen ? !ready ? "연결된 방송 채팅을 선택하세요."
     : duplicate ? "서로 다른 선택지를 입력하세요."
@@ -763,7 +779,7 @@ export function DonationPage({
   async function start() {
     await run("donation-start", {
       question,
-      options: options.map((o) => o.text.trim()),
+      options: options.map((o) => normalizeChoiceLabel(o.text)),
       platforms: selected,
       chatPrefix: prefix,
       currency,
@@ -774,7 +790,7 @@ export function DonationPage({
   }
   return (
     <section hidden={!active} className="donation-page" aria-label="도네 투표">
-      {view === "setup" ? (
+      {view === "setup" || !poll ? (
         <div className="donation-setup tool-setup page-body screen-enter">
           <section className="audience-editor donation-editor tool-composer">
             <div className="tool-heading">
@@ -862,17 +878,13 @@ export function DonationPage({
                     value={currency}
                     disabled={frozen}
                     onChange={(e) => {
-                      setCurrency(e.target.value);
-                      setPrice(
-                        e.target.value === "KRW"
-                          ? "1000"
-                          : e.target.value === "JPY"
-                            ? "100"
-                            : "1",
-                      );
+                      const next=e.target.value;
+                      setCurrencyPrices({...currencyPrices,[currency]:price});
+                      setCurrency(next);
+                      setPrice(currencyPrices[next]??defaultDonationPrice(next));
                     }}
                   >
-                    {["KRW", "USD", "JPY", "EUR", "GBP", "CAD", "AUD"].map(
+                    {donationCurrencies.map(
                       (c) => (
                         <option key={c} value={c}>
                           {c}
@@ -886,9 +898,10 @@ export function DonationPage({
                   <input
                     aria-label="도네 투표 금액"
                     type="number"
-                    min="0.000001"
+                    min={donationAmountStep(currency)}
                     max="1000000000"
-                    step={currency === "KRW" || currency === "JPY" ? 1 : 0.01}
+                    step={donationAmountStep(currency)}
+                    aria-invalid={!priceValid}
                     value={price}
                     disabled={frozen}
                     onChange={(e) => setPrice(e.target.value)}
@@ -896,11 +909,12 @@ export function DonationPage({
                 </label>
               </div>
               <div className="entry-method">
-                <span className="field-caption">투표수 계산 <HelpTip label="도네 투표 집계 안내">1인 1표는 최소 금액 이상의 후원만 집계하며, 다시 후원하면 선택이 변경됩니다. 금액 배수는 후원 건마다 내림 계산하며 남은 금액을 이월하지 않습니다. 선택한 통화의 신규 후원 메시지만 집계합니다.</HelpTip></span>
+                <span className="field-caption">투표수 계산 <HelpTip label="도네 투표 집계 안내">1인 1표는 최소 금액 이상의 후원만 집계하며, 다시 후원하면 이 방식으로 받은 한 표만 이동합니다. 이전 금액 배수 표는 유지됩니다. 금액 배수는 후원 건마다 내림 계산하며 남은 금액을 이월하지 않습니다. 선택한 통화의 신규 후원 메시지만 집계합니다.</HelpTip></span>
                 <div className="segmented-buttons">
                   <button
                     type="button"
                     className={!plural ? "selected" : ""}
+                    aria-pressed={!plural}
                     disabled={frozen}
                     onClick={() => setPlural(false)}
                   >
@@ -909,6 +923,7 @@ export function DonationPage({
                   <button
                     type="button"
                     className={plural ? "selected" : ""}
+                    aria-pressed={plural}
                     disabled={frozen}
                     onClick={() => setPlural(true)}
                   >
@@ -941,6 +956,7 @@ export function DonationPage({
                 <Icon name="play" size={17} />{frozen ? "투표 현황 보기" : "도네 투표 시작"}
               </button>
               {poll && !frozen && <button className="secondary" onClick={() => changeScreen(() => setView("stage"))}>이전 투표 현황</button>}
+              <PollResultsButton kind="donation" />
             </div>
           </section>
         </div>
@@ -950,8 +966,10 @@ export function DonationPage({
             <PollPresentation
               poll={poll}
               counts={poll.counts}
-              hasChatCommands
-              sources={poll.platforms.map((p) =>
+              hasChatCommands={pollEntryState(poll, connection.connections, connection.demo).chat}
+              hasNativeEntry={false}
+              entryNotice={pollEntryState(poll, connection.connections, connection.demo).notice}
+              sources={[...new Set([...(poll.dataPlatforms || []), ...poll.platforms])].map((p) =>
                 p === "chzzk"
                   ? "치지직 치즈"
                   : p === "youtube"
@@ -964,7 +982,8 @@ export function DonationPage({
                 canRoulette && !poll.active && poll.counts.some((c) => c > 0)
               }
               onCopy={() => void run("donation-copy")}
-              onStop={() => void run("donation-stop")}
+              onStop={() => void run("donation-stop", { id: poll.id })}
+              onVisibilityChange={()=>void run('poll-results-visibility',{kind:'donation',id:poll.id,hidden:!poll.resultsHidden})}
               onSetup={() => poll.active?setLiveOptions(true):changeScreen(() => setView("setup"))}
               onNew={reset}
               onRoulette={() =>

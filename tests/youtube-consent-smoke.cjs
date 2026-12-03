@@ -15,6 +15,9 @@ process.env.STREAMER_ASSIST_GOOGLE_CLIENT_ID = "mock-client";
 process.env.STREAMER_ASSIST_GOOGLE_CLIENT_SECRET = "mock-desktop-config";
 process.env.STREAMER_ASSIST_SHORTCUT = "CommandOrControl+Alt+Shift+F15";
 let confirmation = 0, revokeCalls = 0, networkCalls = 0, offline = true, prompts = 0, sessionId, oldSessionId;
+let ingress;
+const queueModule=require('../electron/ingress-queue.cjs'),restoreIngress=queueModule.IngressQueue.prototype.restore;
+queueModule.IngressQueue.prototype.restore=async function(){ingress=this;return restoreIngress.call(this);};
 dialog.showMessageBox = async (_window, options) => {
   prompts++; assert.equal(options.defaultId, 0); assert.equal(options.cancelId, 0);
   assert.ok(options.detail.includes("되돌릴 수 없습니다")); return { response: confirmation };
@@ -57,6 +60,10 @@ app.on("browser-window-created", (_event, window) => window.webContents.once("di
   const state = () => js(async () => { let value; const off = window.assist.subscribe(s => { value = s; }); await window.assist.call("state"); off(); return value; });
   try {
     window.webContents.setBackgroundThrottling(false);
+    const receiptName=String(Date.now()*1000).padStart(16,'0')+'-'+require('node:crypto').randomUUID()+'.enc';
+    const recoveryRows=[['old','youtube',Date.now()-31*86400000],['recent','youtube',Date.now()],['other','chzzk',Date.now()-31*86400000]].map(([id,platform,now])=>({sessionId:'missing',now,message:{id,platform,text:'private unmatched '+id}}));
+    ingress.unmatched=await ingress.rpc('quarantine',receiptName,recoveryRows);
+    const recoveryFile=path.join(ingress.spoolDirectory,'unmatched',receiptName),readRecovery=()=>require('../electron/capture-codec.cjs').decode(fs.readFileSync(recoveryFile),ingress.store.key).map(row=>row.message.id);
     await waitFor(() => js(() => !!document.querySelector("nav")), "main renderer");
     await js(() => [...document.querySelectorAll("nav button")].find(button => button.textContent.includes("설정")).click());
     await delay(150);
@@ -86,20 +93,23 @@ app.on("browser-window-created", (_event, window) => window.webContents.once("di
     await js(() => document.querySelectorAll(".youtube-consent-checks input").forEach(input => input.click()));
     await waitFor(() => js(() => !document.querySelector(".youtube-consent-actions .primary").disabled), "explicit acceptance enables resume");
     await js(() => document.querySelector(".youtube-consent-actions .primary").click());
-    await waitFor(async () => (await state()).auth.accounts.youtube.paused === false, "consent and migration finish before resume");
+    await waitFor(async () => {const account=(await state()).auth.accounts.youtube;return account.paused===false&&!account.maintenancePending&&!account.consentRequired;}, "consent and migration finish before resume");
     assert.equal((await state()).auth.accounts.youtube.paused, false);
     const migrated = new RecordStore(profile, safeStorage).load().sessions.find(session => session.id === oldSessionId);
     assert.equal(migrated.telemetry.chats, 1); assert.equal(migrated.markers[0].label, "오래된 수동 메모");
+    assert.deepEqual(readRecovery(),['other','recent'],'acceptance removes expired unmatched YouTube data while preserving fresh and other-platform records');
     await call("auth-youtube-pause", { paused: true });
     assert.equal((await state()).auth.accounts.youtube.paused, true);
     assert.equal(revokeCalls, 0);
     assert.equal((await call("auth-youtube-revoke")).canceled, true);
+    assert.deepEqual(readRecovery(),['other','recent'],'canceling revocation preserves recovery originals');
     assert.equal((await state()).auth.accounts.youtube.connected, true);
     assert.equal(revokeCalls, 0);
     confirmation = 1;
     const failed = await request("auth-youtube-revoke"); assert.equal(failed.ok, false); assert.match(failed.error, /데이터는 삭제/);
     const pending = (await state()).auth.accounts.youtube;
     assert.equal(pending.connected, false); assert.equal(pending.removalPending, true); assert.equal(pending.localDataDeleted, true);
+    assert.deepEqual(readRecovery(),['other'],'offline revocation also deletes unmatched YouTube originals');
     const disk = new RecordStore(profile, safeStorage).load();
     assert.equal(disk.sessions[0].telemetry.chats, 1);
     assert.equal(disk.sessions[0].markers[0].label, "보존할 수동 메모");

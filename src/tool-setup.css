@@ -132,7 +132,7 @@
   font-size: calc(14px * var(--text-scale));
 }
 .tool-setup .check-label { font-size: calc(13px * var(--text-scale)); }
-.tool-command-preview { color: var(--muted); font-size: calc(13px * var(--text-scale)); }
+.tool-command-preview { color: var(--muted); font-size: calc(13px * var(--text-scale)); white-space:pre-wrap; }
 .tool-setup .audience-form-bottom,
 .tool-setup .roulette-form-bottom {
   align-items: center;
@@ -248,6 +248,14 @@
 .roulette-item-color { width: 6px; height: 24px; flex: none; border-radius: 3px; }
 .roulette-item-chance { color: var(--muted); font-size: calc(13px * var(--text-scale)); text-align: center; font-variant-numeric: tabular-nums; }
 .tool-heading .roulette-import { min-height: 36px; font-size: calc(12px * var(--text-scale)); }
+.roulette-import-picker { position: relative; flex: none; }
+.roulette-import-menu { position: absolute; z-index: 30; right: 0; top: calc(100% + 6px); width: 300px; max-width: calc(100vw - 40px); padding: 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-raised); box-shadow: 0 8px 24px #0004; }
+.roulette-import-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; padding: 10px; text-align: left; border: 0; border-radius: 6px; background: transparent; }
+.roulette-import-menu button:hover, .roulette-import-menu button:focus-visible { background: var(--accent-soft); }
+.roulette-import-menu button > span { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.roulette-import-menu small { color: var(--muted); font-size: calc(11px * var(--text-scale)); }
+.roulette-import-menu strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--text-scale)); }
+.roulette-import-menu b { flex: none; font-size: calc(12px * var(--text-scale)); font-variant-numeric: tabular-nums; }
 .content:has(.tool-setup) > .demo-status { display: none; }
 
 @media (max-height: 760px) {

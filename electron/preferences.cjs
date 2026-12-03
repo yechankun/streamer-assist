@@ -1,5 +1,5 @@
 const fs = require("node:fs");
-const { defaultTextScale, textScales, defaultRaffleNameSize, raffleNameSizes } = require("../resources/appearance.json");
+const { defaultTextScale, textScales, defaultRaffleNameSize, raffleNameSizes, raffleNameSizeStep } = require("../resources/appearance.json");
 
 const modifiers = ["CommandOrControl", "Alt", "Shift", "Super"];
 const namedKeys = new Set([
@@ -57,6 +57,8 @@ function normalizeShortcut(value) {
     ...modifiers.filter((part) => parts.includes(part)),
     key,
   ].join("+");
+  if (normalized === "F11")
+    throw new Error("F11은 전체화면 전환에 사용합니다. 다른 단축키를 눌러 주세요.");
   if (
     [
       "Alt+F4",
@@ -88,12 +90,14 @@ class Preferences {
     defaultShortcut,
     shortcuts,
     onMark,
+    onShortcutState = () => {},
     write = atomicWrite,
   }) {
     this.file = file;
     this.defaultShortcut = normalizeShortcut(defaultShortcut);
     this.shortcuts = shortcuts;
     this.onMark = onMark;
+    this.onShortcutState=onShortcutState;
     this.write = write;
     this.capturing = false;
     this.value = {
@@ -137,14 +141,33 @@ class Preferences {
     }
   }
   register(value = this.value.shortcut) {
-    return (
+    if(this.closed)return false;
+    const registered=(
       this.shortcuts.isRegistered(value) ||
       this.shortcuts.register(value, this.onMark)
     );
+    if(value===this.value.shortcut){
+      this.cancelShortcutRetry();
+      if(!registered&&!this.capturing)this.retryShortcut();
+      this.notifyShortcut();
+    }
+    return registered;
+  }
+  notifyShortcut(){
+    const state=this.snapshot(),signature=JSON.stringify([state.shortcut,state.shortcutCapturing,state.shortcutRegistered]);
+    if(signature!==this.shortcutState){this.shortcutState=signature;this.onShortcutState(state);}
+  }
+  cancelShortcutRetry(){clearTimeout(this.shortcutRetry);this.shortcutRetry=null;}
+  retryShortcut(){
+    if(this.closed||this.capturing||this.shortcutRetry)return;
+    this.shortcutRetry=setTimeout(()=>{this.shortcutRetry=null;if(this.closed||this.capturing)return;try{this.register();}catch{this.retryShortcut();this.notifyShortcut();}},1000);
+    this.shortcutRetry.unref?.();
   }
   beginCapture() {
+    this.cancelShortcutRetry();
     this.capturing = true;
     this.shortcuts.unregister(this.value.shortcut);
+    this.notifyShortcut();
   }
   cancelCapture() {
     this.capturing = false;
@@ -174,6 +197,7 @@ class Preferences {
       if (next !== previous) this.shortcuts.unregister(previous);
       this.value.shortcut = next;
       this.capturing = false;
+      this.cancelShortcutRetry();this.notifyShortcut();
     } catch (error) {
       this.capturing = false;
       this.register();
@@ -207,6 +231,11 @@ class Preferences {
     this.write(this.file, { ...this.value, chatSpeechEnabled: enabled });
     this.value.chatSpeechEnabled = enabled;
   }
+  adjustRaffleNameSize(delta) {
+    if(delta!==raffleNameSizeStep&&delta!==-raffleNameSizeStep)throw new Error("지원하는 참여자 이름 크기를 선택하세요.");
+    const index=raffleNameSizes.indexOf(this.value.raffleNameSize),next=Math.min(raffleNameSizes.length-1,Math.max(0,index+Math.sign(delta)));
+    if(next!==index)this.setRaffleNameSize(raffleNameSizes[next]);
+  }
   setRaffleNameSize(size) {
     if (!raffleNameSizes.includes(size)) throw new Error("지원하는 참여자 이름 크기를 선택하세요.");
     this.write(this.file, { ...this.value, raffleNameSize: size });
@@ -235,9 +264,11 @@ class Preferences {
       shortcutRegistered: this.shortcuts.isRegistered(this.value.shortcut),
     };
   }
+  close(){this.closed=true;this.cancelShortcutRetry();}
   setCaptureMode(mode,autoAnalyze){
-    if(!["live","deferred","replay"].includes(mode)||typeof autoAnalyze!=="boolean")throw Error("채팅 수집 방식을 확인하세요.");
-    this.write(this.file,{...this.value,chatCaptureMode:mode,replayAutoAnalyze:autoAnalyze});this.value.chatCaptureMode=mode;this.value.replayAutoAnalyze=autoAnalyze;
+    if(mode===undefined&&autoAnalyze===undefined || mode!==undefined&&!["live","deferred","replay"].includes(mode) || autoAnalyze!==undefined&&typeof autoAnalyze!=="boolean")throw Error("채팅 수집 방식을 확인하세요.");
+    const next={...this.value,...(mode!==undefined?{chatCaptureMode:mode}:{}),...(autoAnalyze!==undefined?{replayAutoAnalyze:autoAnalyze}:{})};
+    this.write(this.file,next);this.value=next;
   }
 }
 function atomicWrite(file, value) {

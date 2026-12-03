@@ -1,4 +1,5 @@
 const { randomInt } = require("node:crypto");
+const {normalizeChoiceLabel,validChoiceLabel}=require('./choice-label.mjs');
 const DEFAULT_TIMING = Object.freeze({ minDurationMs: 4000, maxDurationMs: 7000 });
 function rouletteTiming(input = DEFAULT_TIMING) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("룰렛 회전 시간 범위를 확인하세요.");
@@ -22,15 +23,13 @@ function rouletteItems(input) {
   const items = input.map((item) => {
     if (
       !item ||
-      typeof item.name !== "string" ||
-      !item.name.trim() ||
-      item.name.length > 50 ||
+      !validChoiceLabel(item.name) ||
       !Number.isSafeInteger(item.weight) ||
       item.weight < 0 ||
       item.weight > 1000000000
     )
       throw new Error("항목은 50자 이하, 가중치는 0~10억의 정수로 입력하세요.");
-    return { name: item.name.trim(), weight: item.weight };
+    return { name: normalizeChoiceLabel(item.name), weight: item.weight };
   });
   if (new Set(items.map((item) => item.name)).size !== items.length)
     throw new Error("룰렛 항목은 서로 달라야 합니다.");

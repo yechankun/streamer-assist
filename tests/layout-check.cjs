@@ -138,7 +138,7 @@ async function rendered(window) {
 }
 async function settleUI(window) {
   let timeout;
-  const settling = window.webContents.executeJavaScript("("+ (async () => {
+  const settling = window.webContents.executeJavaScript("("+ (async nativeVisible => {
     window.__testSettleStage = "frames";
     if (!window.__testTransitions) {
       window.__testTransitions = new Set();
@@ -154,7 +154,9 @@ async function settleUI(window) {
       }
     }
     const frame = () => new Promise(resolve => {
-      if (document.visibilityState === "hidden") setTimeout(resolve,0);
+      // CDP focus emulation can report a visible document inside a hidden
+      // BrowserWindow. Its compositor still throttles animation frames.
+      if (!nativeVisible || document.visibilityState === "hidden") setTimeout(resolve,0);
       else requestAnimationFrame(resolve);
     });
     await frame(); await frame();
@@ -177,7 +179,7 @@ async function settleUI(window) {
     window.__testSettleStage = "final frame";
     await frame();
     window.__testSettleStage = "complete";
-  }).toString()+")()");
+  }).toString()+")("+JSON.stringify(window.isVisible())+")");
   try {
     await Promise.race([settling, new Promise((_, reject) => { timeout = setTimeout(() => reject(Error("UI did not settle within 8 seconds")), 8000); })]);
   } catch (error) {

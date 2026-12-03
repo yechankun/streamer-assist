@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), crypto = require("node:crypto");
 const { AuthManager } = require("../electron/oauth.cjs");
 const { CaptureStore } = require("../electron/capture-store.cjs");
-const { TimelineStore } = require("../electron/timeline-store.cjs");
+const { TimelineStore } = require("./timeline-resources.cjs");
 const { Engine } = require("../electron/engine.cjs");
 const { RecordStore } = require("../electron/record-store.cjs");
 const { stripYoutubeRecords, cleanRecordRecovery } = require("../electron/youtube-data.cjs");
@@ -23,7 +23,7 @@ function fixture(t, fetcher = async () => ({ ok: true })) {
     for (const dispose of disposers) await dispose();
     assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir()));
     assert.match(path.basename(root), /^assist-youtube-consent-/);
-    fs.rmSync(root, { recursive: true, force: true });
+    require('./timeline-resources.cjs').closeUnder(root);fs.rmSync(root, { recursive: true, force: true });
   });
   return { root, storage, auth, makeAuth, disposers };
 }
@@ -152,13 +152,17 @@ test("session metadata, mixed results and encrypted legacy recovery remove YouTu
     seen: ["record:chat:youtube:secret", "twitch:keep"], voters: [["youtube:private", 1], ["twitch:keep", 0]],
     audience: { raffle: { platforms: ["youtube", "twitch"], candidates: [{ platform: "youtube" }, { platform: "twitch" }], draws: [] }, donationPoll: { platforms: ["youtube", "twitch"] } } };
   const clean = stripYoutubeRecords(saved);
-  assert.equal(JSON.stringify(clean).includes("youtube"), false);
+  const {youtubeChatPosition,...cleanContent}=clean;
+  assert.equal(youtubeChatPosition,null);
+  assert.equal(JSON.stringify(cleanContent).includes("youtube"), false);
   assert.deepEqual(clean.sessions[0].markers, [{ kind: "manual", label: "keep" }]);
   assert.equal(clean.sessions[0].polls.length, 1); assert.equal(clean.audience.raffle.candidates[0].platform, "twitch");
   const records = new RecordStore(root, storage); records.save(saved);
   const backup = path.join(root, "records.enc.corrupt-1"); fs.copyFileSync(records.file, backup);
   cleanRecordRecovery(records);
-  assert.equal(storage.decryptString(Buffer.from(fs.readFileSync(backup, "utf8"), "base64")).includes("youtube"), false);
+  const {youtubeChatPosition:recoveryPosition,...recoveryContent}=JSON.parse(storage.decryptString(Buffer.from(fs.readFileSync(backup, "utf8"), "base64")));
+  assert.equal(recoveryPosition,null);
+  assert.equal(JSON.stringify(recoveryContent).includes("youtube"), false);
   const separate = { id: "separate", sources: [{ platform: "twitch" }], markers: [{ kind: "auto", label: "keep twitch analysis" }], analysisComputedAt: 5000 };
   const preserved = stripYoutubeRecords({ sessions: [separate] }, [{ id: "separate", removed: false, telemetry: { chats: 3 } }]);
   assert.deepEqual(preserved.sessions[0].markers, separate.markers);

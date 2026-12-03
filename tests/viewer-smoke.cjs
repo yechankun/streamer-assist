@@ -81,6 +81,10 @@ app.on("browser-window-created", (_event, win) => {
       if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS !== "0") { await settleUI(win); fs.writeFileSync(path.join(__dirname, "../release/raffle-feedback-preview.png"), (await win.webContents.capturePage()).toPNG()); }
       await click('.raffle-speech-toggle');
       assert.equal(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')).chatSpeechEnabled,true,'toolbar preference is saved');
+      // The raffle retains its entrant's chat even after 500 other accounts
+      // evict it from the general preview cache. Opening still reads that chat.
+      for(let i=0;i<500;i++)engine.viewerChats.ingest({platform:'chzzk',userId:'cache-other-'+i,id:'cache-'+i,text:'other',timestamp:Date.now()},Date.now());
+      assert.equal(engine.viewerChats.recent.size,500);
       const viewerOpenedAt = performance.now();
       await js(() => document.querySelector(".raffle-participants .platform-badge.chzzk").closest("button").click()); await state();
       await waitFor(() => js(() => document.querySelector(".viewer-chat-dialog")?.open), "selected viewer chat");
@@ -99,6 +103,13 @@ app.on("browser-window-created", (_event, win) => {
       await click(".viewer-chat-dialog .chat-speech-toggle"); assert.equal(speech.owner, null); assert.equal(speech.queue.length, 0);
       assert.equal(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')).chatSpeechEnabled,false,'muting a chat changes the saved default too');
       ingest("chzzk", "same-id", "muted", "음소거 후 채팅"); await state(); await settleUI(win); assert.equal(spoken.length, 2);
+      await js(()=>window.assist.speech('select',{channel:'test',choice:{backend:'native',voice:'Removed voice',lang:'ko-KR',local:true}}));
+      await click('.viewer-chat-dialog .chat-speech-toggle');
+      await waitFor(()=>js(()=>document.querySelector('.viewer-chat-dialog .chat-speech-error')?.textContent.includes('선택한 음성이 없습니다')),'missing saved voice error');
+      assert.equal(await js(()=>document.querySelector('.viewer-chat-dialog .chat-speech-toggle').getAttribute('aria-label')),'채팅 TTS 끄기','a failed enabled voice can still be switched off');
+      await click('.viewer-chat-dialog .chat-speech-toggle');
+      assert.equal(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')).chatSpeechEnabled,false,'missing voices cannot trap the saved preference on');
+      assert.equal(await js(()=>!!document.querySelector('.viewer-chat-dialog .chat-speech-error')),false,'muting dismisses the playback error');
       await js(() => window.assist.speech('select', { channel:'test', choice:{ backend:'native',voice:'Microsoft Heami Desktop',lang:'ko-KR',local:true } }));
       await click(".viewer-chat-dialog .chat-voice-settings");
       await waitFor(() => js(() => document.querySelector('.speech-voice-dialog')?.dataset.loading === 'false'), "voice inventory");
@@ -139,7 +150,9 @@ app.on("browser-window-created", (_event, win) => {
       await click('.speech-online-notice input');
       assert.equal(await js(() => document.querySelector('[aria-label="Google 한국의 미리듣기"]').disabled), false);
       await click('.speech-online-notice input');
-      assert.equal(await js(() => document.querySelector('.speech-voice-dialog .primary').disabled), true, "withdrawing consent disables apply");
+      assert.equal(await js(() => document.querySelector('.speech-voice-dialog .primary').disabled), false, "withdrawing consent can be saved without selecting another provider");
+      assert.equal(await js(() => document.querySelector('.speech-voice-pick input:checked').getAttribute('aria-label').includes('자동 선택')), true, "withdrawing consent selects device-only automatic speech");
+      assert.equal(await js(() => document.querySelector('[aria-label="Google 한국의 미리듣기"]').disabled), true, "withdrawing consent still blocks remote previews");
       await chooseVoice('자동 선택'); await settleUI(win);
       await click('[aria-label="Yuna 미리듣기"]');
       await waitFor(() => js(() => window.__testSpeech.spoken.length === 1), "Web Speech preview");
@@ -204,12 +217,20 @@ app.on("browser-window-created", (_event, win) => {
       assert.deepEqual(spoken.slice(2), [engine.viewerChats.snapshot(win.id).lastMessage.text], 'reopening reads the latest displayed message once');
       await click('[aria-label="시청자 채팅 닫기"]');await waitFor(()=>speech.owner===null,'closing viewer releases speech');
       const drawnAt = performance.now();
-      const draw = engine.audience.drawRaffle(true);
+      const draw = engine.audience.drawRaffle(false);
       const spokenBeforeDraw = spoken.length;
       // A stable cosmetic seed exercises the corrected ponytail and a palette.
       draw.id = 'character-v9-43'; engine.audience.reel.id = draw.id; engine.audience.winnerChat.drawId = draw.id;
       await state();
-      await waitFor(() => js(() => document.querySelector(".raffle-winner-dialog")?.open), "winner dialog");
+      await waitFor(() => js(() => !!document.querySelector('.raffle-stage[data-draw-state="drawing"]')), "draw animation starts");
+      ingest(draw.winner.platform, draw.winner.userId, "during-reel", "추첨 중 채팅"); await state();
+      assert.equal(await js(() => !!document.querySelector(".raffle-winner-dialog")?.open), false);
+      assert.equal(spoken.length, spokenBeforeDraw);
+      await js(()=>window.assist.workspace('open',{id:'timeline'}));await state();
+      await waitFor(()=>js(()=>!!document.querySelector('.raffle-winner-dialog')&&!document.querySelector('.raffle-winner-dialog').open),'winner becomes ready in an inactive tab',6000);
+      assert.equal(spoken.length,spokenBeforeDraw,'hidden winners do not speak');
+      await js(()=>window.assist.workspace('open',{id:'raffle'}));await state();
+      await waitFor(() => js(() => document.querySelector(".raffle-winner-dialog")?.open), "winner dialog", 6000);
       assert.equal(await js(() => !!document.querySelector('.winner-character-stage')), false, 'existing winner view is the default');
       await click('.raffle-winner-dialog .winner-character-toggle');
       await waitFor(() => js(() => !!document.querySelector('.winner-character-mode .winner-character-stage')), 'optional character view');
@@ -263,10 +284,14 @@ app.on("browser-window-created", (_event, win) => {
       assert.equal(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'preferences.json'), 'utf8')).raffleCharacterEnabled, true, 'character preference is saved on disk');
       await waitFor(() => js(() => document.querySelector(".raffle-winner-dialog .chat-speech-toggle")?.getAttribute("aria-pressed") === "true"), "winner TTS automatically uses the same saved preference");
       assert.deepEqual(spoken.slice(spokenBeforeDraw), [engine.audience.winnerChat.lastMessage.text], "reads the displayed pre-draw message once");
-      assert.ok(spokenAt[spokenBeforeDraw] - drawnAt >= 790, "waits about 800 ms before reading the winner chat");
+      assert.ok(spokenAt[spokenBeforeDraw] - drawnAt >= draw.endsAt - draw.startedAt + 750, "opening delay starts after the draw animation");
+      await waitFor(() => speech.queue.some(row => row.text === "추첨 중 채팅"), "queues the winner's message from the reel");
       ingest(draw.winner.platform, draw.winner.userId, "winner-live", "당첨 감사합니다!"); await state();
       speech.complete(speech.owner, speech.active.id);
+      await waitFor(() => spoken.at(-1) === "추첨 중 채팅", "speaks the message from the reel before live chat");
+      speech.complete(speech.owner, speech.active.id);
       await waitFor(() => spoken.at(-1) === "당첨 감사합니다!", "winner chat TTS");
+      assert.deepEqual(spoken.slice(spokenBeforeDraw), [engine.audience.winnerChat.lastMessage.text, "추첨 중 채팅", "당첨 감사합니다!"]);
       assert.equal(await js(() => document.querySelector('.winner-character-stage').dataset.outfit), outfit, 'new chat keeps the same outfit');
       const spokenBeforeToggle = spoken.length;
       await click('.raffle-winner-dialog .winner-character-toggle');
@@ -291,6 +316,8 @@ app.on("browser-window-created", (_event, win) => {
       await waitFor(() => speech.owner === null, "hidden chat cancels TTS");
       await waitFor(()=>js(()=>{const style=getComputedStyle(document.querySelector('.character-idle-breath'));return style.animationName==='none'||style.animationPlayState==='paused';}),'hidden winner has no running breathing animation');
       await click(".raffle-winner-close"); await state();
+      await waitFor(() => js(platform => !!document.querySelector('.raffle-participant-button.ineligible .platform-badge.' + platform), draw.winner.platform),
+        "the roster marks the drawn winner as excluded");
       await js(() => { Object.defineProperty(document, "hidden", { configurable:true,get:()=>false }); Object.defineProperty(document, "visibilityState", { configurable:true,get:()=> 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
       engine.audience.stopRaffle();
       engine.audience.startRaffle({title:'명단 전체 확인',platforms:['chzzk','youtube','twitch'],entryMode:'any',keyword:'',subscribersOnly:false,excludeWinners:true,timerSeconds:null},Date.now());
@@ -326,12 +353,14 @@ app.on("browser-window-created", (_event, win) => {
       await click('[aria-label="참여자 이름 작게"]');assert.equal(await nameFont(),26);
       await click('[aria-label="참여자 이름 기본 크기로"]');assert.equal(await nameFont(),28);
       await call('raffle-name-size-set',{size:48});await settleUI(win);
-      assert.equal(await js(()=>document.querySelector('[aria-label="참여자 이름 크게"]').disabled),true);
+      assert.equal(await js(()=>document.querySelector('[aria-label="참여자 이름 크게"]').getAttribute('aria-disabled')),'true');
+      await click('[aria-label="참여자 이름 크게"]');assert.equal(await nameFont(),48,'the upper boundary stays focusable without increasing the saved size');
       win.setSize(900,650);await call('text-scale-set',{scale:150});await settleUI(win);await assertLayout(win,'largest participant names with 150 percent interface');
       await assertNameFlow('large names remain within the narrow viewport');
       await call('text-scale-set',{scale:100});win.setSize(1240,850);
       await call('raffle-name-size-set',{size:18});await settleUI(win);
-      assert.equal(await js(()=>document.querySelector('[aria-label="참여자 이름 작게"]').disabled),true);
+      assert.equal(await js(()=>document.querySelector('[aria-label="참여자 이름 작게"]').getAttribute('aria-disabled')),'true');
+      await click('[aria-label="참여자 이름 작게"]');assert.equal(await nameFont(),18,'the lower boundary stays focusable without decreasing the saved size');
       await click('[aria-label="참여자 이름 기본 크기로"]');
       await waitFor(()=>js(()=>document.querySelector('.raffle-participants .participant-display-name')?.textContent==='참여자000'),'default size roster loaded');
       await waitFor(()=>js(()=>{const name=document.querySelector('.raffle-participants .participant-display-name')?.textContent;return !!name&&name!=='참여자000';}),'automatic roster page rotation',10000);

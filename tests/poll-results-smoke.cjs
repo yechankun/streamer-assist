@@ -1,0 +1,80 @@
+// Real renderer, IPC, encrypted records and export; platform events are fixtures.
+const {app,clipboard,dialog,safeStorage}=require('electron');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {waitFor,settleUI,assertLayout}=require('./layout-check.cjs');
+const profile=process.env.STREAMER_ASSIST_TEST_PROFILE||path.join(__dirname,'../release/poll-results-profile-'+Date.now());
+fs.mkdirSync(profile,{recursive:true});app.setPath('userData',profile);
+fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRecord:false,trayEnabled:false}));
+process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F21';
+clipboard.writeText=()=>{};
+const platforms=require('../electron/platforms.cjs'),Original=platforms.Platforms;
+let engine,main,phase='startup';
+platforms.Platforms=class extends Original{constructor(...args){super(...args);engine=this.engine;}};
+const timeout=setTimeout(()=>{console.error('Poll results timed out at '+phase);app.exit(1);},45000);
+app.on('browser-window-created',(_,win)=>{
+  if(main)return;main=win;win.setOpacity(0);win.webContents.setBackgroundThrottling(false);
+  win.webContents.once('did-finish-load',async()=>{
+    const web=win.webContents;
+    const js=(fn,...args)=>web.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')');
+    const call=async(action,payload={})=>{const reply=await js((action,payload)=>window.assist.call(action,payload),action,payload);assert.ok(reply.ok,reply.error);return reply.data;};
+    const click=async selector=>{await js(selector=>{const button=document.querySelector(selector);button.focus();button.click();},selector);await settleUI(win);};
+    const tab=async text=>{await call('state');await js(text=>[...document.querySelectorAll('nav button')].find(button=>button.textContent.includes(text)).click(),text);await settleUI(win);};
+    const paid=(id,text,amount)=>({id,platform:'chzzk',userId:id,text,kind:'donation',currency:'KRW',amountMicros:amount});
+    const donation={question:'지난 후원 투표',options:['사과','배'],platforms:['chzzk'],chatPrefix:'!',currency:'KRW',minimumMicros:1e9,plural:false,timerSeconds:null};
+    try{
+      win.setContentSize(1100,780);web.debugger.attach('1.3');
+      await web.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      await waitFor(()=>js(()=>!!document.querySelector('[data-workspace-ready="true"]')),'workspace');
+      phase='donation archive and original recording export';
+      await call('start',{title:'첫 방송'});const owner=engine.current.id;
+      const first=engine.audience.startDonation(donation);
+      engine.ingest(paid('first','!1',1e9));
+      await call('donation-update',{id:first.id,revision:0,question:first.question,options:first.options,optionIndices:[0,1],platforms:first.platforms,chatPrefix:'!',currency:'KRW',minimumMicros:2e9,plural:false});
+      engine.ingest(paid('too-small','!2',1e9));engine.ingest(paid('second','!2',2e9));
+      await call('donation-stop');await call('stop',{sessionId:owner});
+      const saveDialog=dialog.showSaveDialog,file=path.join(profile,'first-session.json');
+      dialog.showSaveDialog=async()=>({canceled:false,filePath:file});
+      await call('export',{sessionId:owner,format:'json'});dialog.showSaveDialog=saveDialog;
+      assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).polls[0].counts,[1,1]);
+      phase='standalone pending tally in an open result dialog';
+      const native=engine.createPoll('이전 YouTube 투표',['노래','게임'],'native',['youtube']);
+      native.youtubeId='fixture-native';engine.endPoll();
+      const current=engine.createPoll('현재 투표',['C','D'],'chat',['chzzk']);
+      // Persist fixture results through their own state action. Entry-copy is
+      // unavailable without a ready chat and is covered by the availability suite.
+      await call('poll-results-visibility',{kind:'poll',id:current.id,hidden:false});await tab('숫자 투표');
+      await click('[aria-label="숫자 투표 지난 결과"]');
+      await waitFor(()=>js(()=>document.querySelector('.poll-result-detail h3')?.textContent==='이전 YouTube 투표'),'previous native result');
+      assert.match(await js(()=>document.querySelector('.poll-result-detail').innerText),/최종 집계 대기/);
+      engine.updateYoutubePoll({id:native.youtubeId,snippet:{pollDetails:{status:'closed',metadata:{options:[{tally:'3'},{tally:'1'}]}}}});
+      await call('poll-results-visibility',{kind:'poll',id:current.id,hidden:false});
+      await waitFor(()=>js(()=>document.querySelector('.poll-result-total')?.textContent.includes('4표')),'late final tally refresh');
+      assert.ok(engine.poll.active);assert.equal(engine.poll.id,current.id);
+      await js(()=>document.querySelector('.poll-results-dialog').dispatchEvent(new Event('cancel',{cancelable:true})));
+      await settleUI(win);
+      assert.equal(await js(()=>document.activeElement?.getAttribute('aria-label')),'숫자 투표 지난 결과');
+      phase='previous donation result after starting another recording and donation';
+      await call('start',{title:'다음 방송'});engine.audience.startDonation({...donation,question:'새 도네 투표'});
+      await tab('도네 투표');await click('[aria-label="도네 투표 지난 결과"]');
+      await waitFor(()=>js(()=>document.querySelector('.poll-result-detail h3')?.textContent==='지난 후원 투표'),'previous donation result');
+      assert.deepEqual(await js(()=>[...document.querySelectorAll('.poll-result-detail li>strong')].map(el=>el.textContent)),['1표','1표']);
+      const stored=new(require('../electron/record-store.cjs').RecordStore)(profile,safeStorage).load();
+      const restored=new(require('../electron/engine.cjs').Engine)(stored);
+      assert.deepEqual(restored.listPollResults({id:first.id}).items[0].counts,[1,1]);
+      assert.deepEqual(restored.listPollResults({id:native.id}).items[0].youtubeCounts,[3,1]);
+      await assertLayout(win,'poll result archive');
+      if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==='1')fs.writeFileSync(path.join(__dirname,'../release/poll-results-preview.png'),(await web.capturePage()).toPNG());
+      win.setContentSize(900,650);await call('text-scale-set',{scale:150});await settleUI(win);await assertLayout(win,'poll result archive 900px/150%');
+      phase='clearing records removes results from an already open history dialog';
+      await call('poll-stop');await call('donation-stop');await call('stop');
+      await call('history-clear',{confirm:true});
+      await waitFor(()=>js(()=>!document.querySelector('.poll-result-detail')),'cleared history removes stale results');
+      assert.equal((await call('poll-results')).total,0);
+      if(!await js(()=>!!document.querySelector('.poll-results-dialog[open]')))await click('[aria-label="도네 투표 지난 결과"]');
+      await waitFor(()=>js(()=>document.querySelector('.poll-results-empty')?.textContent.includes('없습니다')),'reopened history is empty');
+      console.log('PASS: donation results and original recording export, standalone late native tally, restored encrypted results, read-only history dialog, focus return, 900px/150% layout and clearing stale results.');
+      clearTimeout(timeout);app.quit();
+    }catch(error){console.error(phase+': '+error.stack);clearTimeout(timeout);app.exit(1);}
+  });
+});
+require('../electron/main.cjs');

@@ -11,6 +11,14 @@ const chatMessage = (id = "message", text = "!투표1") => packet("notification"
   subscription: { type: "channel.chat.message" },
   event: { broadcaster_user_id: "123", chatter_user_id: "456", chatter_user_name: "Viewer", message_id: id, message: { text }, badges: [{ set_id: "subscriber", id: "1" }] },
 });
+
+test('a duplicate prior Twitch offline notification cannot override a newer online notification',async t=>{
+  const f=fixture(t);await f.client.connect();f.sockets[0].receive(welcome('one'));await turn();
+  const offline=packet('notification',{subscription:{type:'stream.offline'},event:{broadcaster_user_id:'123'}});offline.metadata.message_id='old-offline';
+  const online=packet('notification',{subscription:{type:'stream.online'},event:{broadcaster_user_id:'123',type:'live'}});online.metadata.message_id='new-online';
+  f.sockets[0].receive(offline);assert.equal(f.live.at(-1),false);f.sockets[0].receive(online);assert.equal(f.live.at(-1),true);const updates=f.live.length;
+  f.sockets[0].receive(offline);assert.equal(f.live.at(-1),true);assert.equal(f.live.length,updates);
+});
 function fixture(t, overrides = {}) {
   const sockets = [], statuses = [], messages = [], requests = [], live = [];
   class Socket extends EventEmitter {
@@ -32,6 +40,50 @@ function fixture(t, overrides = {}) {
   t.after(() => client.disconnect());
   return { client, sockets, statuses, messages, requests, live };
 }
+
+test('unique older broadcast notifications cannot undo a newer stream and carry stream identity to the shared monitor',async t=>{
+  const observations=[],f=fixture(t,{onLive:(live,info)=>observations.push({live,...info})});await f.client.connect();f.sockets[0].receive(welcome('one'));await turn();
+  const base=Date.now()-5000;
+  const send=(live,id,at)=>{const value=packet('notification',{subscription:{type:live?'stream.online':'stream.offline'},event:{broadcaster_user_id:'123',...(live?{type:'live',id,started_at:new Date(at).toISOString()}:{})}});value.metadata.message_id='unique-'+id;value.metadata.message_timestamp=new Date(at).toISOString();f.sockets[0].receive(value);};
+  send(true,'B',base+2000);assert.deepEqual(observations.at(-1),{live:true,source:'event',broadcastId:'B',startedAt:base+2000});const count=observations.length;
+  send(false,'old-end',base+1000);send(true,'old-start',base);assert.equal(observations.length,count);
+  send(false,'new-end',base+3000);assert.equal(observations.at(-1).live,false);
+  send(true,'C',base+3000);assert.equal(observations.at(-1).broadcastId,'C','distinct events in the same millisecond remain valid');
+});
+
+test('revoking only broadcast subscriptions does not revoke chat or assert that the live broadcast ended',async t=>{
+  let revoked=0;const f=fixture(t,{readBroadcast:async()=>({live:true})});f.client.auth.revokeTwitch=()=>revoked++;
+  await f.client.connect();f.sockets[0].receive(welcome('one'));await turn();assert.equal(f.live.at(-1),true);const updates=f.live.length;
+  for(const type of ['stream.online','stream.offline'])f.sockets[0].receive(packet('revocation',{subscription:{type,status:'authorization_revoked'}}));
+  assert.equal(f.live.length,updates);assert.equal(f.live.at(-1),true);assert.equal(revoked,0);assert.equal(f.client.current.ready,true);assert.equal(f.statuses.at(-1),'연결됨');
+  f.sockets[0].receive(chatMessage('after-status-revocation'));assert.equal(f.messages.length,1);
+  await f.client.queryLive(f.client.current,'token');assert.equal(f.live.at(-1),true);
+});
+
+test('a live query with a known stream start protects against an earlier unique offline notification',async t=>{
+  const startedAt=Date.now()-1000,f=fixture(t,{readBroadcast:async()=>({live:true,startedAt})});await f.client.connect();f.sockets[0].receive(welcome('one'));await turn();
+  const old=packet('notification',{subscription:{type:'stream.offline'},event:{broadcaster_user_id:'123'}});old.metadata.message_timestamp=new Date(startedAt-1).toISOString();old.metadata.message_id='earlier-unique-end';
+  const count=f.live.length;f.sockets[0].receive(old);assert.equal(f.live.length,count);assert.equal(f.live.at(-1),true);
+});
+
+test('periodic validation outages keep a ready socket while invalid authorization still terminates it',async t=>{
+  t.mock.timers.enable({apis:['setInterval']});
+  for(const failure of [Object.assign(Error('service unavailable'),{status:503,code:'request_failed'}),TypeError('network unavailable')]){
+    const f=fixture(t);let error=null,validations=0;f.client.auth.getAccess=async()=>{validations++;if(error)throw error;return 'token';};
+    await f.client.connect();f.sockets[0].receive(welcome('one'));await turn();const socket=f.sockets[0],subscriptions=f.requests.length;
+    error=failure;t.mock.timers.tick(60000);await turn();assert.equal(validations,2);assert.notEqual(socket.closed,true);assert.equal(f.client.current.socket,socket);assert.equal(f.statuses.at(-1),'연결됨');
+    socket.receive(chatMessage('during-validation-outage'));assert.equal(f.messages.length,1);
+    error=null;t.mock.timers.tick(60000);await turn();assert.equal(validations,3);assert.equal(f.sockets.length,1);assert.equal(f.requests.length,subscriptions);
+    error=Object.assign(Error('authorization revoked'),{code:'authorization_invalid'});t.mock.timers.tick(60000);await turn();assert.equal(socket.closed,true);assert.equal(f.client.active,false);f.client.disconnect();
+  }
+});
+
+test('a validation rejection from an old connection cannot close its replacement',async t=>{
+  t.mock.timers.enable({apis:['setInterval']});const f=fixture(t),held=Promise.withResolvers();let hold=false;
+  f.client.auth.getAccess=async()=>hold?held.promise:'token';await f.client.connect();f.sockets[0].receive(welcome('one'));await turn();
+  hold=true;t.mock.timers.tick(60000);await turn();f.client.disconnect();hold=false;await f.client.connect();f.sockets[1].receive(welcome('two'));await turn();
+  held.reject(Object.assign(Error('old authorization failure'),{code:'authorization_invalid'}));await turn();assert.equal(f.client.active,true);assert.equal(f.client.current.socket,f.sockets[1]);assert.notEqual(f.sockets[1].closed,true);assert.equal(f.statuses.at(-1),'연결됨');
+});
 test("Twitch chat subscribes after welcome and normalizes local subscriber messages", async (t) => {
   const f = fixture(t);
   await f.client.connect();
@@ -181,6 +233,46 @@ test("keepalive timeout reconnects and a keepalive message renews the deadline",
 test("server reconnect URLs cannot redirect the app to another host or protocol", () => {
   for (const value of ["ws://eventsub.wss.twitch.tv/ws", "wss://example.com/ws", "wss://user@eventsub.wss.twitch.tv/ws", "wss://eventsub.wss.twitch.tv/other"])
     assert.throws(() => reconnectUrl(value), /주소/);
+});
+
+test('a failed handoff socket keeps healthy Twitch chat and retries the transfer without new subscriptions',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']});
+  const f=fixture(t);await f.client.connect();
+  const old=f.sockets[0];old.receive(welcome('original'));await turn();
+  old.receive(packet('session_reconnect',{session:{reconnect_url:'wss://eventsub.wss.twitch.tv/ws?session=handoff'}}));
+  f.sockets[1].emit('error',Error('handshake failed'));
+  assert.notEqual(old.closed,true,'the still healthy transport must survive the replacement failure');
+  old.receive(chatMessage('old-after-failure'));
+  assert.equal(f.messages.length,1);assert.equal(f.requests.length,3);
+  t.mock.timers.tick(5);await turn();
+  assert.equal(f.sockets.length,3);
+  f.sockets[2].receive(welcome('replacement'));await turn();
+  f.sockets[2].receive(chatMessage('new-after-retry'));
+  assert.equal(f.messages.length,2);assert.equal(f.requests.length,3,'transferred subscriptions are reused');
+  assert.equal(old.closed,true);assert.equal(f.client.current.socket,f.sockets[2]);
+});
+
+test('loss of the old Twitch socket during handoff does not close its in-flight replacement',async t=>{
+  const f=fixture(t);await f.client.connect();
+  const old=f.sockets[0];old.receive(welcome('original'));await turn();
+  old.receive(packet('session_reconnect',{session:{reconnect_url:'wss://eventsub.wss.twitch.tv/ws?session=handoff'}}));
+  old.terminate();
+  assert.notEqual(f.sockets[1].closed,true,'the transfer handshake is still usable');
+  f.sockets[1].receive(welcome('replacement'));await turn();
+  f.sockets[1].receive(chatMessage('after-handoff'));
+  assert.equal(f.messages.length,1);assert.equal(f.sockets.length,2);assert.equal(f.requests.length,3);
+  assert.equal(f.client.current.socket,f.sockets[1]);
+});
+
+test('a synchronous handoff socket creation failure leaves the original Twitch transport running',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']});
+  const f=fixture(t);await f.client.connect();
+  const old=f.sockets[0];old.receive(welcome('one'));await turn();
+  const Socket=f.client.Socket;f.client.Socket=class{constructor(){throw Error('socket creation failed');}};
+  old.receive(packet('session_reconnect',{session:{reconnect_url:'wss://eventsub.wss.twitch.tv/ws?session=retry'}}));
+  assert.notEqual(old.closed,true);old.receive(chatMessage('still-connected'));assert.equal(f.messages.length,1);
+  f.client.Socket=Socket;t.mock.timers.tick(5);assert.equal(f.sockets.length,2);
+  f.sockets[1].receive(welcome('two'));await turn();assert.equal(f.requests.length,3);
 });
 test("Twitch broadcast state comes from Streams and online/offline events, independently of chat", async (t) => {
   const f = fixture(t, { fetcher: async (url, options) => {

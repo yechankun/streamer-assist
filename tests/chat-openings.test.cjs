@@ -1,0 +1,56 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
+const {Engine}=require('../electron/engine.cjs'),{RecordStore}=require('../electron/record-store.cjs'),{HistoryClear}=require('../electron/history-clear.cjs');
+const {previewSource}=require('../electron/chat-preview-source.cjs'),{stripYoutubeRecords,expireYoutubeRecords}=require('../electron/youtube-data.cjs');
+function recruit(openedAt=1000){const engine=new Engine();engine.audience.startRaffle({title:'current round',platforms:['chzzk','youtube','twitch'],entryMode:'any',keyword:'',subscribersOnly:false,excludeWinners:false},openedAt);return engine;}
+function chat(engine,platform,userId,text,at=2000,id=text){engine.ingest({platform,userId,name:'Same name',text,id,timestamp:at},at);}
+function fixture(t){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'streamer-opening-cache-')),key=crypto.randomBytes(32);
+ t.after(()=>{const resolved=fs.realpathSync(root);assert.ok(resolved.startsWith(fs.realpathSync(os.tmpdir())+path.sep+'streamer-opening-cache-'));assert.ok(!fs.lstatSync(root).isSymbolicLink());fs.rmSync(resolved,{recursive:true,force:true});});
+ const storage={isEncryptionAvailable:()=>true,encryptString(value){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv),data=Buffer.concat([cipher.update(value),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),data]);},decryptString(bytes){const cipher=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));cipher.setAuthTag(bytes.subarray(12,28));return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString();}};
+ return{root,storage,records:new RecordStore(root,storage)};
+}
+test('encrypted restart checkpoint restores exact unrecorded accounts, latest chat and provenance without saving a dialog stream',t=>{
+ const {records}=fixture(t),engine=recruit();chat(engine,'chzzk','a','older opening');chat(engine,'chzzk','a','latest opening',2100);chat(engine,'chzzk','b','same name, different account',2200);chat(engine,'youtube','a','same ID, different platform',2300);
+ const room=engine.openViewerChat(1,{platform:'chzzk',userId:'a',name:'Same name'},2400);chat(engine,'chzzk','a','live update',2500);assert.equal(engine.viewerChats.snapshot(1).messages.length,1);
+ records.save(engine.checkpoint());assert.ok(!fs.readFileSync(records.file,'utf8').includes('live update'));const saved=records.load();assert.equal(saved.liveChatOpenings.rows.length,3);assert.ok(!JSON.stringify(saved.liveChatOpenings).includes('token'));assert.ok(!JSON.stringify(engine.persisted()).includes('live update'));assert.ok(!JSON.stringify(engine.snapshot()).includes('latest opening'));
+ const restored=new Engine(saved);assert.equal(restored.current,null);assert.equal(restored.sessions.length,0);assert.equal(restored.viewerChats.channels.size,0);assert.equal(restored.audience.winnerChat,null);
+ for(const [key,text]of [['chzzk:a','live update'],['chzzk:b','same name, different account'],['youtube:a','same ID, different platform']]){const row=restored.audience.lastChats.get(key);assert.equal(row.text,text);assert.equal(previewSource(row).recordingId,null);assert.equal(previewSource(row).platform,key.split(':')[0]);}
+ assert.notEqual(restored.audience.lastChats.get('chzzk:a').token,engine.audience.lastChats.get('chzzk:a').token);assert.equal(restored.openViewerChat(2,{platform:'chzzk',userId:'a',name:'Same name'},400000).lastMessage.text,'live update');assert.notEqual(room.id,restored.viewerChats.snapshot(2).id);
+});
+test('recorded originals and previews deleted at their source are excluded from the unrecorded checkpoint',()=>{
+ const engine=recruit();chat(engine,'chzzk','recorded','entry');const person=engine.viewerParticipant({platform:'chzzk',userId:'recorded'}),recordingId=crypto.randomUUID();engine.restoredChat(person,{sessionId:recordingId,platform:'chzzk',participantKey:require('../electron/chat-analysis.cjs').participantKey(engine.identitySalt,'chzzk','recorded'),text:'archived original',timestamp:2500,receivedAt:2500});chat(engine,'youtube','deleted','deleted original',2600);previewSource(engine.audience.lastChats.get('youtube:deleted')).deleted=true;chat(engine,'twitch','keep','unrecorded keep',2700);
+ const checkpoint=engine.checkpoint();assert.deepEqual(checkpoint.liveChatOpenings.rows.map(row=>row.key),['twitch:keep']);assert.ok(!JSON.stringify(checkpoint).includes('archived original'));assert.ok(!JSON.stringify(checkpoint).includes('deleted original'));
+});
+test('opening restore rejects stale rounds, unknown accounts and invalid message records',()=>{
+ const engine=recruit();chat(engine,'chzzk','a','valid original');const saved=engine.checkpoint(),row=saved.liveChatOpenings.rows[0];
+ for(const item of [null,{...row,key:'chzzk:unknown'},{...row,text:' '},{...row,text:'x'.repeat(10001)},{...row,timestamp:999},{...row,receivedAt:Infinity}]){const value=structuredClone(saved);value.liveChatOpenings.rows=[item];assert.equal(new Engine(value).audience.lastChats.size,0);}
+ const stale=structuredClone(saved);stale.liveChatOpenings.raffleId=crypto.randomUUID();assert.equal(new Engine(stale).audience.lastChats.size,0);const duplicate=structuredClone(saved);duplicate.liveChatOpenings.rows.push({...row,text:'forged duplicate'});assert.equal(new Engine(duplicate).audience.lastChats.get('chzzk:a').text,'valid original');
+});
+test('new recruitment and a prepared state without that raffle cannot retain old opening text',()=>{
+ const engine=recruit();chat(engine,'chzzk','a','retire this text');assert.equal(engine.checkpoint({audience:{raffle:null}}).liveChatOpenings,null);engine.audience.stopRaffle(3000);engine.audience.startRaffle({title:'new',platforms:['chzzk'],entryMode:'any',keyword:'',subscribersOnly:false,excludeWinners:false},4000);assert.equal(new Engine(engine.checkpoint()).audience.lastChats.size,0);assert.ok(!JSON.stringify(engine.checkpoint()).includes('retire this text'));
+});
+test('interrupted winner restores the frozen pre-draw opening while viewer dialogs retain newer chat',()=>{
+ const engine=recruit();chat(engine,'chzzk','a','before draw',2000);const draw=engine.audience.drawRaffle(false,2100,()=>0);chat(engine,'chzzk','a','after draw',2200);const restored=new Engine(engine.checkpoint());assert.equal(restored.audience.winnerChat.drawId,draw.id);assert.equal(restored.audience.winnerChat.lastMessage.text,'before draw');assert.equal(restored.openViewerChat(1,{platform:'chzzk',userId:'a',name:'Same name'},2300).lastMessage.text,'after draw');assert.equal(restored.audience.raffle.draws.length,1);restored.audience.closeWinnerChat(draw.id);assert.equal(new Engine(restored.checkpoint()).audience.winnerChat,null);
+});
+test('only an explicitly pending current result resumes; legacy results and stale dismissal cannot reopen or dismiss it',()=>{
+ const engine=recruit();chat(engine,'chzzk','a','before',2000);const first=engine.audience.drawRaffle(false,2100,()=>0),saved=engine.checkpoint(),legacy=structuredClone(saved);delete legacy.audience.raffle.pendingDrawId;assert.equal(new Engine(legacy).audience.winnerChat,null);const invalid=structuredClone(saved);invalid.audience.raffle.pendingDrawId=crypto.randomUUID();assert.equal(new Engine(invalid).audience.winnerChat,null);
+ const second=engine.audience.drawRaffle(false,6000,()=>0);assert.throws(()=>engine.audience.closeWinnerChat(first.id),/현재 당첨/);const restored=new Engine(engine.checkpoint());assert.equal(restored.audience.winnerChat.drawId,second.id);assert.equal(restored.audience.raffle.draws.length,2);restored.audience.closeWinnerChat(second.id);assert.equal(restored.checkpoint().liveChatOpenings.winner,undefined);assert.equal(new Engine(restored.checkpoint()).audience.winnerChat,null);
+});
+test('YouTube cleanup also retires a mixed pending result without discarding retained CHZZK chat',()=>{
+ const engine=recruit();chat(engine,'chzzk','a','retained opening',2000);chat(engine,'youtube','y','YouTube opening',2010);engine.audience.drawRaffle(false,2100,()=>0);const saved=engine.checkpoint();assert.ok(saved.liveChatOpenings.winner);
+ for(const cleaned of [stripYoutubeRecords(saved),expireYoutubeRecords(saved,[],3000)]){const restored=new Engine(cleaned);assert.equal(restored.audience.winnerChat,null);assert.equal(restored.audience.raffle.pendingDrawId,null);assert.equal(cleaned.liveChatOpenings.winner,null);assert.ok(!JSON.stringify(cleaned).includes('YouTube opening'));assert.equal(restored.audience.lastChats.get('chzzk:a').text,'retained opening');}
+});
+test('a newer last chat dirties the checkpoint even when the profile observation timestamp is unchanged',()=>{
+ const engine=recruit();chat(engine,'chzzk','a','first',2000);const revision=engine.revision;chat(engine,'chzzk','a','same-time new message',2000,'second-id');assert.ok(engine.revision>revision);assert.equal(new Engine(engine.checkpoint()).audience.lastChats.get('chzzk:a').text,'same-time new message');
+});
+test('YouTube revocation and retention also scrub unrecorded openings while preserving CHZZK',()=>{
+ const engine=recruit();chat(engine,'youtube','a','YouTube secret');chat(engine,'chzzk','a','CHZZK retained');const saved=engine.checkpoint();
+ for(const cleaned of [stripYoutubeRecords(saved),expireYoutubeRecords(saved,[],3000)]){assert.ok(!JSON.stringify(cleaned).includes('YouTube secret'));const restored=new Engine(cleaned);assert.equal(restored.audience.lastChats.has('youtube:a'),false);assert.equal(restored.audience.lastChats.get('chzzk:a').text,'CHZZK retained');}
+ const recent=recruit(5000);chat(recent,'youtube','a','recent YouTube opening',6000);assert.equal(new Engine(expireYoutubeRecords(recent.checkpoint(),[],4000)).audience.lastChats.get('youtube:a').text,'recent YouTube opening');
+});
+test('a failed encrypted checkpoint preserves the old opening and a retry commits the latest one',t=>{
+ const {records,storage}=fixture(t),engine=recruit();chat(engine,'chzzk','a','saved opening');records.save(engine.checkpoint());chat(engine,'chzzk','a','new opening',2100);const encrypt=storage.encryptString;storage.encryptString=()=>{throw Error('fixture encryption failure');};assert.throws(()=>records.save(engine.checkpoint()),/fixture/);assert.equal(new Engine(records.load()).audience.lastChats.get('chzzk:a').text,'saved opening');storage.encryptString=encrypt;records.save(engine.checkpoint());assert.equal(new Engine(records.load()).audience.lastChats.get('chzzk:a').text,'new opening');
+});
+test('full history clearing removes encrypted opening caches and their previous checkpoints',async t=>{
+ const {root,records,storage}=fixture(t),engine=recruit();chat(engine,'chzzk','a','clear this opening');records.save(engine.checkpoint());fs.copyFileSync(records.file,records.file+'.corrupt-123');const cleaner=new HistoryClear(root,storage,records);await cleaner.execute(({id,temporary})=>records.save({...new Engine().checkpoint(),historyGeneration:id},{temporary}));assert.equal(new Engine(records.load()).audience.lastChats.size,0);assert.ok(!JSON.stringify(records.load()).includes('clear this opening'));assert.deepEqual(fs.readdirSync(root),['records.enc']);
+});

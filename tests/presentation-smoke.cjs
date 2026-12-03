@@ -22,6 +22,9 @@ const deadline = setTimeout(() => {
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.on("browser-window-created", (_event, window) => {
   window.webContents.once("did-finish-load", async () => {
+    // This suite asserts rendered reel/wheel motion, so its native surface
+    // must be shown even when the runner uses a hidden-startup profile.
+    window.showInactive();
     const js = (fn, ...args) =>
       window.webContents.executeJavaScript(
         "(" +
@@ -48,9 +51,11 @@ app.on("browser-window-created", (_event, window) => {
         off();
         return snapshot;
       });
+    let rouletteInstance = null;
     const tab = async (label, settle = true) => {
       stage = "tab " + label;
-      await js(
+      if(label==='룰렛'&&rouletteInstance)await js(id=>window.assist.workspace('open',{id}),rouletteInstance);
+      else await js(
         (label) =>
           [...document.querySelectorAll("nav button")]
             .find((button) => button.textContent.includes(label))
@@ -63,7 +68,7 @@ app.on("browser-window-created", (_event, window) => {
     const click = async (selector) => {
       stage = "click " + selector;
       await js(
-        (selector) => document.querySelector(selector).click(),
+        (selector) => (document.querySelector('main:not([hidden])')?.querySelector(selector)||document.querySelector(selector)).click(),
         selector,
       );
       await settleUI(window);
@@ -72,7 +77,7 @@ app.on("browser-window-created", (_event, window) => {
       stage = "input " + selector;
       await js(
         (selector, value) => {
-          const element = document.querySelector(selector);
+          const element = document.querySelector('main:not([hidden])')?.querySelector(selector)||document.querySelector(selector);
           Object.getOwnPropertyDescriptor(
             HTMLInputElement.prototype,
             "value",
@@ -114,34 +119,35 @@ app.on("browser-window-created", (_event, window) => {
       await tab("룰렛");
       assert.equal(
         await js(
-          () => document.querySelectorAll(".roulette-item-list li").length,
+          () => document.querySelectorAll("main:not([hidden]) .roulette-item-list li").length,
         ),
         2,
       );
       await assertLayout(window, "empty roulette editor at minimum size");
-      assert.equal(await js(() => document.querySelectorAll('.roulette-setup-preview [data-segment]').length), 0, "blank input rows leave the preview empty");
+      assert.equal(await js(() => document.querySelectorAll('main:not([hidden]) .roulette-setup-preview [data-segment]').length), 0, "blank input rows leave the preview empty");
       await input('[aria-label="룰렛 항목 2"]', "두 번째");
-      await waitFor(() => js(() => document.querySelector('.roulette-setup-preview .wheel-frame').dataset.morphing !== "true"), "first preview fill finishes");
+      await waitFor(() => js(() => document.querySelector('main:not([hidden]) .roulette-setup-preview .wheel-frame').dataset.morphing !== "true"), "first preview fill finishes");
       assert.equal(await js(() => document.querySelector('[aria-label="룰렛 확률 2"]').textContent), "100%", "empty rows do not change the displayed chance");
-      assert.equal(await js(() => getComputedStyle(document.querySelector('.roulette-setup-preview [data-segment="1"] circle')).fill),
-        await js(() => getComputedStyle(document.querySelectorAll('.roulette-item-color')[1]).backgroundColor),
+      assert.equal(await js(() => getComputedStyle(document.querySelector('main:not([hidden]) .roulette-setup-preview [data-segment="1"] circle')).fill),
+        await js(() => getComputedStyle(document.querySelectorAll('main:not([hidden]) .roulette-item-color')[1]).backgroundColor),
         "the preview uses the same item color even when earlier rows are blank");
       await input('[aria-label="룰렛 항목 1"]', "첫 번째");
       await input('[aria-label="룰렛 가중치 1"]', "3");
-      await waitFor(() => js(() => document.querySelector('.roulette-setup-preview .wheel-frame').dataset.morphing !== "true"), "preview weight morph finishes");
-      assert.equal(await js(() => Number(document.querySelector('.roulette-setup-preview [data-segment="0"]').dataset.middleAngle)), 135, "weight edits immediately update the preview slices");
+      await waitFor(() => js(() => document.querySelector('main:not([hidden]) .roulette-setup-preview .wheel-frame').dataset.morphing !== "true"), "preview weight morph finishes");
+      assert.equal(await js(() => Number(document.querySelector('main:not([hidden]) .roulette-setup-preview [data-segment="0"]').dataset.middleAngle)), 135, "weight edits immediately update the preview slices");
       await input('[aria-label="룰렛 가중치 1"]', "0");
-      await waitFor(() => js(() => document.querySelector('.roulette-setup-preview .wheel-frame').dataset.morphing !== "true"), "preview removal finishes");
-      assert.deepEqual(await js(() => [...document.querySelectorAll('.roulette-setup-preview [data-segment]')].map(item => item.dataset.segment)), ["1"], "zero weight is excluded from the preview");
+      await waitFor(() => js(() => document.querySelector('main:not([hidden]) .roulette-setup-preview .wheel-frame').dataset.morphing !== "true"), "preview removal finishes");
+      assert.deepEqual(await js(() => [...document.querySelectorAll('main:not([hidden]) .roulette-setup-preview [data-segment]')].map(item => item.dataset.segment)), ["1"], "zero weight is excluded from the preview");
       assert.equal(
         await js(
           () =>
-            document.querySelector(".roulette-import").disabled,
+            document.querySelector("main:not([hidden]) .roulette-import").disabled,
         ),
         true,
       );
-      await call("start", { title: "presentation" });
-      await call("demo");
+      await tab("설정");
+      await click(".demo-settings button");
+      await waitFor(async () => (await state()).demo, "test chat starts without recording");
       await tab("숫자 투표");
       await input('[aria-label="투표 질문"]', "다음에는 어떤 게임을 할까요?");
       const choices = [
@@ -239,6 +245,8 @@ app.on("browser-window-created", (_event, window) => {
       await call("demo");
       await settleUI(window);
       const ended = await state();
+      assert.equal(ended.current, null);
+      assert.equal(ended.sessions.length, 0);
       assert.ok(ended.poll.closedAt);
       const stoppedTime = await js(
         () => document.querySelector(".poll-elapsed time").innerText,
@@ -267,6 +275,7 @@ app.on("browser-window-created", (_event, window) => {
       await click(".hide-results");
       const liveFixture = {
         ...ended,
+        connections: { ...ended.connections, chzzk: "연결됨", youtube: "연결됨" },
         poll: {
           ...ended.poll,
           id: "layout-live-fixture",
@@ -398,27 +407,27 @@ app.on("browser-window-created", (_event, window) => {
         () =>
           js(
             () =>
-              !document.querySelector(".roulette-page").hidden &&
-              !!document.querySelector(".roulette-stage"),
+              !!document.querySelector("main:not([hidden]) .roulette-stage"),
           ),
         "import ended poll into roulette",
       );
+      rouletteInstance = await js(async()=> (await window.assist.workspace('state')).data.active);
       await settleUI(window);
       assert.deepEqual(
         await js(() =>
-          [...document.querySelectorAll(".roulette-legend li > span")].map(
+          [...document.querySelectorAll("main:not([hidden]) .roulette-legend li > span")].map(
             (element) => element.innerText,
           ),
         ),
         ended.poll.options,
       );
       await capture("presentation-roulette");
-      await click(".roulette-stage .roulette-stage-heading button");
+      await click("main:not([hidden]) .roulette-stage .roulette-stage-heading button");
       assert.deepEqual(
         await js(() =>
           [
             ...document.querySelectorAll(
-              '.roulette-item-list input[type="number"]',
+              'main:not([hidden]) .roulette-item-list input[type="number"]',
             ),
           ].map((element) => Number(element.value)),
         ),
@@ -430,18 +439,18 @@ app.on("browser-window-created", (_event, window) => {
           '[aria-label="룰렛 가중치 ' + (index + 1) + '"]',
           index === 1 ? "4" : "0",
         );
-      await click(".roulette-form-bottom .primary");
-      await js(() => document.querySelector(".roulette-spin").click());
-      await waitFor(() => js(() => document.querySelector(".roulette-spin").disabled), "roulette starts before inspecting its live motion");
+      await click("main:not([hidden]) .roulette-form-bottom .primary");
+      await js(() => document.querySelector("main:not([hidden]) .roulette-spin").click());
+      await waitFor(() => js(() => document.querySelector("main:not([hidden]) .roulette-spin").disabled), "roulette starts before inspecting its live motion");
       assert.equal(
-        await js(() => document.querySelector(".roulette-spin").disabled),
+        await js(() => document.querySelector("main:not([hidden]) .roulette-spin").disabled),
         true,
       );
       assert.equal(
         await js(
           () =>
             document.querySelector(
-              ".roulette-stage .roulette-stage-heading button",
+              "main:not([hidden]) .roulette-stage .roulette-stage-heading button",
             ).disabled,
         ),
         true,
@@ -451,11 +460,11 @@ app.on("browser-window-created", (_event, window) => {
       await tab("방송 타임라인", false);
       await tab("룰렛", false);
       assert.equal(
-        await js(() => document.querySelector(".roulette-spin").disabled),
+        await js(() => document.querySelector("main:not([hidden]) .roulette-spin").disabled),
         true,
       );
       const movingWheel = await js(() => {
-        const wheel = document.querySelector(".roulette-disc");
+        const wheel = document.querySelector("main:not([hidden]) .roulette-disc");
         return {
           target: Number(wheel.dataset.wheelAngle),
           matrix: getComputedStyle(wheel).transform,
@@ -472,17 +481,17 @@ app.on("browser-window-created", (_event, window) => {
         "returning to the tool keeps the spin in progress",
       );
       await waitFor(
-        () => js(() => document.querySelector(".roulette-outcome").dataset.winnerIndex === "1"),
+        () => js(() => document.querySelector("main:not([hidden]) .roulette-outcome").dataset.winnerIndex === "1"),
         "roulette animation completes", 7000,
       );
       const stoppedWheel = await js(() => ({
         rotation: Number(
-          document.querySelector(".roulette-disc").dataset.wheelAngle,
+          document.querySelector("main:not([hidden]) .roulette-disc").dataset.wheelAngle,
         ),
         middle: Number(
-          document.querySelector('[data-segment="1"]').dataset.middleAngle,
+          document.querySelector('main:not([hidden]) [data-segment="1"]').dataset.middleAngle,
         ),
-        winner: document.querySelector(".roulette-outcome strong").innerText,
+        winner: document.querySelector("main:not([hidden]) .roulette-outcome strong").innerText,
       }));
       assert.equal(stoppedWheel.winner, ended.poll.options[1]);
       assert.ok(
@@ -494,20 +503,20 @@ app.on("browser-window-created", (_event, window) => {
         "Emulation.setEmulatedMedia",
         { features: [{ name: "prefers-reduced-motion", value: "reduce" }] },
       );
-      await click(".roulette-spin");
-      await waitFor(()=>js(()=>document.querySelector('.roulette-disc').getAnimations().some(a=>a.playState==='running'&&a.currentTime>20)),'roulette rotates with Windows reduced motion enabled');
-      assert.equal(await js(()=>document.querySelector('.roulette-outcome').dataset.winnerIndex),'','result stays hidden during broadcast spin');
+      await click("main:not([hidden]) .roulette-spin");
+      await waitFor(()=>js(()=>document.querySelector('main:not([hidden]) .roulette-disc').getAnimations().some(a=>a.playState==='running'&&a.currentTime>20)),'roulette rotates with Windows reduced motion enabled');
+      assert.equal(await js(()=>document.querySelector('main:not([hidden]) .roulette-outcome').dataset.winnerIndex),'','result stays hidden during broadcast spin');
       await capture('presentation-roulette-system-reduced');
-      await waitFor(()=>js(()=>document.querySelector('.roulette-outcome').dataset.winnerIndex==='1'&&!document.querySelector('.roulette-spin').disabled),'system reduced motion completes the same weighted spin',8000);
+      await waitFor(()=>js(()=>document.querySelector('main:not([hidden]) .roulette-outcome').dataset.winnerIndex==='1'&&!document.querySelector('main:not([hidden]) .roulette-spin').disabled),'system reduced motion completes the same weighted spin',8000);
       await call('draw-animations-set',{enabled:false});
-      await click('.roulette-spin');
+      await click('main:not([hidden]) .roulette-spin');
       await waitFor(
         () =>
           js(
             () =>
-              document.querySelector(".roulette-outcome").dataset
+              document.querySelector("main:not([hidden]) .roulette-outcome").dataset
                 .winnerIndex === "1" &&
-              !document.querySelector(".roulette-spin").disabled,
+              !document.querySelector("main:not([hidden]) .roulette-spin").disabled,
           ),
         "explicitly disabled draw animation shows the result immediately",
       );
@@ -520,7 +529,7 @@ app.on("browser-window-created", (_event, window) => {
           ],
         },
       );
-      await click(".roulette-stage .roulette-stage-heading button");
+      await click("main:not([hidden]) .roulette-stage .roulette-stage-heading button");
       // Long editable lists scroll while the add action focuses each new row.
       for (let i = 4; i < 12; i++) {
         await click('[aria-label="룰렛 항목 추가"]');
@@ -529,15 +538,15 @@ app.on("browser-window-created", (_event, window) => {
       }
       assert.equal(
         await js(
-          () => document.querySelectorAll(".roulette-item-list li").length,
+          () => document.querySelectorAll("main:not([hidden]) .roulette-item-list li").length,
         ),
         12,
       );
       assert.ok(
         await js(
           () =>
-            document.querySelector(".roulette-item-list").scrollHeight >
-            document.querySelector(".roulette-item-list").clientHeight,
+            document.querySelector("main:not([hidden]) .roulette-item-list").scrollHeight >
+            document.querySelector("main:not([hidden]) .roulette-item-list").clientHeight,
         ),
       );
       await assertLayout(
@@ -545,13 +554,13 @@ app.on("browser-window-created", (_event, window) => {
         "twelve roulette items remain inside the editor",
       );
       await js(() => {
-        const list = document.querySelector(".roulette-item-list");
+        const list = document.querySelector("main:not([hidden]) .roulette-item-list");
         list.scrollTop = list.scrollHeight;
       });
       assert.ok(
         await js(() => {
           const list = document
-            .querySelector(".roulette-item-list")
+            .querySelector("main:not([hidden]) .roulette-item-list")
             .getBoundingClientRect();
           const last = document
             .querySelector('[aria-label="룰렛 항목 12"]')
@@ -560,15 +569,15 @@ app.on("browser-window-created", (_event, window) => {
         }),
         "the last row is reachable inside the list",
       );
-      await click(".roulette-form-bottom .primary");
+      await click("main:not([hidden]) .roulette-form-bottom .primary");
       await capture("presentation-twelve");
-      assert.ok(await js(() => [...document.querySelectorAll(".roulette-stage [data-segment] text")].every(text => {
+      assert.ok(await js(() => [...document.querySelectorAll("main:not([hidden]) .roulette-stage [data-segment] text")].every(text => {
         const index = Number(text.closest("[data-segment]").dataset.segment);
-        const legend = document.querySelector('.roulette-legend [data-item-index="' + index + '"]');
+        const legend = document.querySelector('main:not([hidden]) .roulette-legend [data-item-index="' + index + '"]');
         return text.textContent === legend.querySelector("span").textContent ||
           (text.textContent === String(index + 1) && text.textContent === legend.querySelector(".legend-number").textContent);
       })), "each visible wedge identifies a complete name or matching legend number");
-      await click(".roulette-stage .roulette-stage-heading button");
+      await click("main:not([hidden]) .roulette-stage .roulette-stage-heading button");
 
       const reloadDone = new Promise((resolve) =>
         window.webContents.once("did-finish-load", resolve),
@@ -579,7 +588,7 @@ app.on("browser-window-created", (_event, window) => {
       await tab("룰렛");
       assert.equal(
         await js(
-          () => document.querySelectorAll(".roulette-item-list li").length,
+          () => document.querySelectorAll("main:not([hidden]) .roulette-item-list li").length,
         ),
         12,
       );
@@ -629,7 +638,6 @@ app.on("browser-window-created", (_event, window) => {
       } finally {
         stopHiddenFixture();
       }
-      await call("stop");
       window.webContents.debugger.detach();
       clearTimeout(deadline);
       console.log(
@@ -638,7 +646,7 @@ app.on("browser-window-created", (_event, window) => {
       app.quit();
     } catch (error) {
       clearTimeout(deadline);
-      console.error(error);
+      console.error("FAIL " + stage, error);
       console.error(
         await js(() => ({
           visibility: document.visibilityState,

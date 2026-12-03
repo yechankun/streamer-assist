@@ -1,3 +1,4 @@
+const markerShortcuts = require('./shortcut-registration.cjs')();
 // Exercise the production collection callbacks while every app window is hidden.
 const {app,globalShortcut} = require("electron");
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict"),{spawn}=require("node:child_process");
@@ -27,7 +28,7 @@ app.once("browser-window-created",(_event,win)=>win.webContents.once("did-finish
   const js=(fn,...args)=>win.webContents.executeJavaScript("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
   const call=async(action,payload={})=>{const reply=await js((action,payload)=>window.assist.call(action,payload),action,payload);assert.ok(reply.ok,reply.error);return reply.data;};
   try{
-    await delay(150);assert.equal(win.isVisible(),false);assert.equal(globalShortcut.isRegistered(shortcut),true);
+    await delay(150);assert.equal(win.isVisible(),false);assert.equal(markerShortcuts.isRegistered(shortcut),true);
     assert.equal(require.cache[require.resolve("../electron/ai-service.cjs")],undefined,"unused AI service is not initialized");
     await call("start",{title:"트레이에서 보존하는 수집"});
     await platforms.connect({chzzkChannelId:"fixture-channel",twitch:true,twitchUserId:"fixture-user"});
@@ -47,7 +48,7 @@ app.once("browser-window-created",(_event,win)=>win.webContents.once("did-finish
     assert.equal(engine.poll.counts[0],2000);assert.equal(engine.audience.donationPoll.counts[1],10);
     const markersBeforeShortcut=engine.current.markers.length;
     if(process.platform==="win32")await new Promise((resolve,reject)=>{
-      const helper=spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-File",path.join(__dirname,"idle-shortcut.ps1")],{windowsHide:true,stdio:["ignore","ignore","pipe"]});
+      const helper=spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",path.join(__dirname,"idle-shortcut.ps1")],{windowsHide:true,stdio:["ignore","ignore","pipe"]});
       let error="";helper.stderr.on("data",value=>error+=value);helper.once("error",reject);helper.once("exit",code=>code===0?resolve():reject(Error(error||"Shortcut probe failed")));
     });
     if(process.platform==="win32")await waitFor(()=>engine.current.markers.length>markersBeforeShortcut,"native shortcut records a marker from the tray");

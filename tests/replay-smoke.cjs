@@ -12,6 +12,7 @@ app.once("browser-window-created",(_e,win)=>win.webContents.once("did-finish-loa
   try{await waitFor(()=>js(()=>!!document.querySelector('[data-workspace-ready="true"]')),"workspace ready");
     await call("capture-mode-set",{mode:"replay",autoAnalyze:false});await call("start",{title:"실시간 기능만"});assert.equal(engine.current.chatCaptureMode,"replay");engine.createPoll("Q",["A","B"],"chat",["chzzk"],"!",null);
     for(let i=0;i<50;i++)engine.ingest({platform:"chzzk",id:"live"+i,userId:"live"+i,name:"live",text:"!1",timestamp:Date.now()});engine.sampleViewers([{platform:"chzzk",live:true,viewers:12345}],Date.now());engine.mark("보존할 마커");await call("state");assert.equal(engine.poll.counts[0],50);
+    engine.attachSources([{platform:'chzzk',channelId:'a'.repeat(32),broadcastId:'fixture-live',startedAt:engine.current.startedAt,key:'chzzk:fixture',live:true}]);
     const id=engine.current.id;await call("stop");const before=await call("timeline-history",{sessionId:id,limit:100});assert.equal(before.events.length,0,"replay mode does not save live chat");
     await js(()=>window.assist.workspace("open",{id:"timeline"}));await waitFor(()=>js(()=>!!document.querySelector(".telemetry-tabs")),"timeline lazy loaded");await js(()=>[...document.querySelectorAll(".telemetry-tabs button")].find(b=>b.textContent.trim()==="다시보기 수집").click());await waitFor(()=>js(()=>!!document.querySelector(".replay-workspace")),"replay page");
     win.setSize(900,650);await settleUI(win);await assertLayout(win,"replay-900");assert.equal(await js(()=>document.querySelector('[aria-label="다시보기 영상 주소"]').value),"");
@@ -20,6 +21,9 @@ app.once("browser-window-created",(_e,win)=>win.webContents.once("did-finish-loa
     await js(()=>window.assist.workspace("open",{id:"timeline"}));await call("text-scale-set",{scale:100});await settleUI(win);
     await call("replay-start",{sessionId:id,analyze:true});await waitFor(async()=>{const data=await call("replay-state");return data.jobs.find(j=>j.sessionId===id)?.status==="completed";},"post-broadcast sources merged",12000);
     const records=await call("timeline-history",{sessionId:id,limit:100});assert.equal(records.events.length,4);assert.deepEqual([...new Set(records.events.map(e=>e.platform))].sort(),["chzzk","twitch"]);assert.ok(records.events.every(e=>e.origin==="vod-replay"));
+    assert.equal(engine.poll.active, true, "ending recording and importing replay chat leave the live poll open");
+    assert.deepEqual(engine.poll.counts, [50, 0]);
+    await call("poll-stop");
     const session=engine.sessions.find(s=>s.id===id);assert.ok(session.markers.some(m=>m.label==="보존할 마커"));assert.deepEqual(session.polls[0].counts,[50,0]);assert.equal(session.telemetry.viewerSamples,1);const analysis=await call("timeline-analysis",{sessionId:id});assert.equal(analysis.chats,4);assert.equal(analysis.viewers.length,1);
     await call("state");await settleUI(win);await assertLayout(win,"replay-completed-900");
     console.log("PASS: actual Electron modes, live-only CHZZK participation, YouTube replay excluded, supported VOD merge, provenance, post analysis and bounded 900x650 UI");clearTimeout(timer);app.quit();

@@ -56,6 +56,15 @@ test("native modules added to production dependencies automatically retain the E
  fs.unlinkSync(path.join(root,"node_modules/ws/binding.node"));fs.unlinkSync(path.join(root,"package-lock.json"));
  assert.equal(pack.needsNativeRebuild(root),true);
 });
+test('a pinned installed Node-API prebuild skips ABI rebuilding while missing binaries and unknown native modules do not',t=>{
+ const root=fixture(t),target='@koromix/koffi-'+process.platform+'-'+process.arch,folder=path.join(root,'node_modules',target),binary=path.join(folder,process.platform+'_'+process.arch,'koffi.node');
+ fs.mkdirSync(path.dirname(binary),{recursive:true});fs.mkdirSync(path.join(root,'node_modules/koffi'),{recursive:true});
+ const parent={version:'3.4.0',cnoke:{napi:8},optionalDependencies:{[target]:'3.4.0'}};
+ fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({dependencies:{ws:'8',koffi:'3.4.0'}}));
+ fs.writeFileSync(path.join(root,'package-lock.json'),JSON.stringify({packages:{'node_modules/ws':{},'node_modules/koffi':{version:'3.4.0',hasInstallScript:true},['node_modules/'+target]:{version:'3.4.0',optional:true,os:[process.platform],cpu:[process.arch]},'node_modules/@koromix/other-platform':{optional:true,os:['fixture-unsupported']}}}));
+ fs.writeFileSync(path.join(root,'node_modules/koffi/package.json'),JSON.stringify(parent));fs.writeFileSync(path.join(folder,'package.json'),JSON.stringify({version:'3.4.0'}));fs.writeFileSync(binary,'synthetic prebuild');
+ assert.equal(pack.needsNativeRebuild(root),false);fs.unlinkSync(binary);assert.equal(pack.needsNativeRebuild(root),true);fs.writeFileSync(binary,'synthetic prebuild');fs.writeFileSync(path.join(root,'node_modules/ws/binding.node'),'unknown native module');assert.equal(pack.needsNativeRebuild(root),true);
+});
 test("asset reuse requires matching generator and every generated asset",t=>{
  const root=fixture(t);
  fs.writeFileSync(path.join(root,"scripts/generate-assets.ps1"),"generator");

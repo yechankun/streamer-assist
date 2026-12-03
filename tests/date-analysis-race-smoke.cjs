@@ -1,0 +1,25 @@
+// Hold an actual analysis-worker RPC while date preview/confirmation is open.
+// Originals, rebuild, markers and retry deletion use production paths.
+const {app,dialog}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {waitFor}=require('./layout-check.cjs'),profile=process.env.STREAMER_ASSIST_TEST_PROFILE,mode=process.env.STREAMER_ASSIST_WORKSPACE_RESTART;assert.ok(profile);assert.ok(['first-approve','first-cancel','last-approve'].includes(mode));fs.mkdirSync(profile,{recursive:true});app.setPath('userData',profile);fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRecord:false,trayEnabled:false,chatSpeechEnabled:false}));process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F20';require('../electron/oauth.cjs').AuthManager.prototype.monitoringChannels=()=>[];
+let engine,manager,phase='startup',heldPacket,post,answerCount=0;const catalogEntered=Promise.withResolvers(),catalogRelease=Promise.withResolvers(),analysisEntered=Promise.withResolvers();
+const pm=require('../electron/platforms.cjs');pm.Platforms=class extends pm.Platforms{constructor(...args){super(...args);engine=this.engine;}};
+const rm=require('../electron/replay-manager.cjs');rm.ReplayManager=class extends rm.ReplayManager{constructor(...args){super(...args);manager=this;}};
+dialog.showMessageBox=async(_win,options)=>{assert.equal(options.title,'선택 날짜 기록 삭제');answerCount++;return{response:mode==='first-cancel'&&answerCount===1?0:1};};
+const timeout=setTimeout(()=>{console.error('Date/analysis race timeout '+mode+': '+phase);app.exit(1);},35000);
+app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load',async()=>{
+ const js=(fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')'),raw=(a,p={})=>js((a,p)=>window.assist.call(a,p),a,p),call=async(a,p={})=>{const r=await raw(a,p);assert.ok(r.ok,r.error);return r.data;};
+ try{
+  await waitFor(()=>js(()=>!!document.querySelector('[data-workspace-ready="true"]')),'workspace');const base=Date.now(),old=engine.start('Two old dates',0,base-3*86400000);
+  for(const delay of [1000,86401000])engine.ingest({platform:'chzzk',id:'old-'+delay,userId:'viewer',text:'Old '+delay,timestamp:old.startedAt+delay},old.startedAt+delay);await call('stop',{sessionId:old.id});
+  const other=engine.start('Independent analysis',0,base-86400000);for(let i=0;i<15;i++)engine.ingest({platform:'chzzk',id:'reaction-'+i,userId:'viewer-'+i%5,name:'Viewer '+i%5,text:'ㅋㅋㅋ',timestamp:other.startedAt+i*10},other.startedAt+i*10);await call('stop',{sessionId:other.id});other.markers=[];other.analysisComputedAt=null;
+  const store=engine.journal;await store.summary(other);const worker=store.analysisWorker;post=worker.postMessage.bind(worker);worker.postMessage=packet=>{if(packet.action==='rebuild'&&packet.session.id===other.id){heldPacket=packet;analysisEntered.resolve();return;}return post(packet);};
+  const dates=[store.dayOf({timestamp:old.startedAt+1000})],preview=await call('timeline-calendar',{sessionId:old.id,dates}),catalog=store.catalog.bind(store);let calls=0;
+  store.catalog=async(...args)=>{const value=await catalog(...args);if(++calls===(mode==='last-approve'?2:1)){catalogEntered.resolve();await catalogRelease.promise;}return value;};
+  phase='analysis starts after initial deletion check';const deleting=raw('timeline-delete-dates',{sessionId:old.id,dates,token:preview.token});await catalogEntered.promise;await call('replay-analyze',{sessionId:other.id});await analysisEntered.promise;assert.equal(manager.active.id,other.id);assert.ok(store.analysisRequests.size>0);catalogRelease.resolve();const result=await deleting;
+  if(mode==='first-cancel')assert.equal(result.data.canceled,true);else{assert.equal(result.ok,false);assert.match(result.error,/분석을 중지/);}assert.equal(manager.jobs.get(other.id).status,'analyzing');assert.equal(manager.active.id,other.id);assert.equal(store.analysisWorker,worker,'unrelated worker is retained');
+  post(heldPacket);await manager.active.done;assert.equal(manager.jobs.get(other.id).status,'completed');assert.equal(manager.jobs.get(other.id).error,'');assert.ok(other.analysisComputedAt);assert.equal(other.markers.length,1);assert.equal(other.markers[0].evidence.messages,15);
+  store.catalog=catalog;assert.equal((await call('timeline-history',{sessionId:old.id})).events.length,2);await call('timeline-delete-dates',{sessionId:old.id,dates,token:preview.token});assert.equal((await call('timeline-history',{sessionId:old.id})).events.length,1);assert.equal((await call('timeline-history',{sessionId:other.id})).events.length,15);assert.equal(other.markers.length,1);
+  console.log('PASS #452 '+mode+': pending real rebuild is preserved, completes one 15-chat marker, then explicit deletion removes only the old chosen date.');clearTimeout(timeout);app.quit();
+ }catch(error){catalogRelease.resolve();if(heldPacket&&post)post(heldPacket);console.error('FAIL date/analysis '+mode+' '+phase+': '+error.stack);clearTimeout(timeout);app.exit(1);}
+}));require('../electron/main.cjs');

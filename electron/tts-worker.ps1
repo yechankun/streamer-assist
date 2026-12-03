@@ -32,6 +32,13 @@ public static class StreamerAssistSpeech {
                 if (installed.Enabled && installed.VoiceInfo.Culture.Name == "ko-KR") { synth.SelectVoice(installed.VoiceInfo.Name); break; }
             var defaultVoice = synth.Voice.Name;
             synth.SetOutputToDefaultAudioDevice();
+            synth.SpeakProgress += (sender, e) => {
+                int id;
+                lock (gate) {
+                    if (!prompts.TryGetValue(e.Prompt, out id)) return;
+                }
+                Write(new { @event = "progress", id = id, position = e.AudioPosition.TotalMilliseconds, character = e.CharacterPosition });
+            };
             synth.SpeakCompleted += (sender, e) => {
                 int id;
                 lock (gate) {
@@ -51,7 +58,7 @@ public static class StreamerAssistSpeech {
                     if (action == "cancel") { synth.SpeakAsyncCancelAll(); continue; }
                     if (action != "speak") throw new ArgumentException();
                     var text = Convert.ToString(input["text"]);
-                    if (text.Length == 0 || text.Length > 500) throw new ArgumentException();
+                    if (text.Length == 0 || text.Length > 10000) throw new ArgumentException();
                     var voice = input.ContainsKey("voice") ? Convert.ToString(input["voice"]) : defaultVoice;
                     synth.SelectVoice(String.IsNullOrEmpty(voice) ? defaultVoice : voice);
                     var prompt = new Prompt(text, SynthesisTextFormat.Text);

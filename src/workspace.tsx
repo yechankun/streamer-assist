@@ -12,6 +12,9 @@ import { WorkspacePointerDrag, type PointerPoint } from "./workspace-pointer.mjs
 import { ViewerChatDialog, type ViewerChatTarget } from "./viewer-chat";
 import { BroadcastProfile } from "./broadcast-profile";
 import { ChatSpeechPreferenceContext } from "./chat-speech-preference";
+import { readRouletteCaches,clearRouletteCaches } from "./roulette-cache";
+import { purgeRouletteCaches } from '../electron/roulette-cache-cleanup.mjs';
+import {syncRoundClocks} from './round-clock.mjs';
 
 export type WorkspacePageProps = {
   state: State; tab: PageId; instanceId: string; active: boolean;
@@ -32,12 +35,15 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget>({}), [error, setError] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">(() => { try { return localStorage.getItem("streamer-assist-theme") === "light" ? "light" : "dark"; } catch { return "dark"; } });
   const [menu, setMenu] = useState<MenuState | null>(null), [dragging, setDragging] = useState<string | null>(null);
+  const [reviewRoulettes,setReviewRoulettes]=useState(false);
   const [topbarHover, setTopbarHover] = useState(false), [topbarFocus, setTopbarFocus] = useState(false), [dragActive, setDragActive] = useState(false);
+  const [profileMenuOpen,setProfileMenuOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
   const nav = useRef<HTMLDivElement>(null), menuRef = useRef<HTMLDivElement>(null), suppressClick = useRef(false);
+  const addTabButton = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ id: string; windowMove: boolean; surface: HTMLElement; pointer: number; x: number; y: number; started: boolean; token?: string; motion?: WorkspacePointerDrag; lastPoint: PointerPoint } | null>(null);
   const active = window.assist ? layout.active : localTab;
-  const topbarVisible = !layout.hideTopbar || topbarHover || topbarFocus || !!menu || dragActive || !!layout.topbarPeek;
+  const topbarVisible = !layout.hideTopbar || topbarHover || topbarFocus || profileMenuOpen || !!menu || dragActive || !!layout.topbarPeek;
   useEffect(() => {
     if (!layout.hideTopbar) { setTopbarHover(false); return; }
     const move = (event: globalThis.PointerEvent) => {
@@ -60,26 +66,42 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
   }, [request]);
   useEffect(() => {
     if (!window.assist) return;
-    const off = window.assist.subscribe(next => setState({ ...next, connections: { ...empty.connections, ...next.connections }, auth: { ...next.auth, accounts: { ...empty.auth.accounts, ...next.auth.accounts } } }));
+    let booted=false,disposed=false;
+    const applyWorkspace=(value:WorkspaceState)=>{
+      let clean=true;
+      try{purgeRouletteCaches(localStorage,value.rouletteLibraryGeneration||0,value.purgedRoulettes||[]);}
+      catch{clean=false;setError('룰렛 화면 저장소 정리를 완료하지 못했습니다. 설정에서 YouTube 정리를 재시도하세요.');}
+      setLayout(value);return clean;
+    };
+    const off = window.assist.subscribe(next => {syncRoundClocks(next.roundClocks);setState({ ...next, connections: { ...empty.connections, ...next.connections }, auth: { ...next.auth, accounts: { ...empty.auth.accounts, ...next.auth.accounts } } });});
     const offWorkspace = window.assist.subscribeWorkspace((kind, value) => {
-      if (kind === "state") { setLayout(value as WorkspaceState); setReady(true); }
+      if (kind === "state") { applyWorkspace(value as WorkspaceState); if(booted)setReady(true); }
       else if (kind === "settings") setSettingsTarget({ ...value as SettingsTarget, revision: Date.now() });
       else if (kind === "error") setError(String(value));
       else if (kind === "dismiss-menu") setMenu(null);
       else if (kind === "reset-roulette" && Array.isArray(value)) for (const id of value) {
         try { localStorage.removeItem(rouletteStorageKey("items", id)); localStorage.removeItem(rouletteStorageKey("title", id)); } catch {}
       }
+      else if(kind==='reset-roulette'&&(value as {all?:boolean})?.all)clearRouletteCaches((value as {generation:number}).generation);
     });
     void window.assist.call("state");
-    void request("state").then(result => { if (result?.ok) { setLayout(result.data as WorkspaceState); setReady(true); } });
-    return () => { off(); offWorkspace(); };
+    void(async()=>{
+      const first=await request('state');
+      if(first?.ok&&applyWorkspace(first.data as WorkspaceState)){
+        const migrated=await request('roulette-migrate',readRouletteCaches());
+        if(migrated?.ok)clearRouletteCaches((migrated.data as {generation:number}).generation);
+      }
+      const result=await request('state');if(disposed)return;
+      if(result?.ok){applyWorkspace(result.data as WorkspaceState);booted=true;setReady(true);}
+    })();
+    return () => { disposed=true;off(); offWorkspace(); };
   }, [empty, request]);
   useEffect(() => {
     const open = (event: Event) => {
       void window.assist?.call("viewer-chat-open", (event as CustomEvent<ViewerChatTarget>).detail).then(reply => { if (!reply.ok) setError(reply.error || "시청자 채팅을 열지 못했습니다."); });
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && state.windowFrame.fullscreen && !document.querySelector("dialog[open]") && !menu) {
+      if (event.key === "Escape" && !event.defaultPrevented && state.windowFrame.fullscreen && !document.querySelector("dialog[open]") && !menu && !drag.current) {
         event.preventDefault(); void window.assist?.windowControl("exit-fullscreen");
       }
     };
@@ -125,10 +147,19 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
   useEffect(() => {
     if (!menu) return;
     menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-    const close = (event: Event) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(null); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { setMenu(null); if (menu.id) nav.current?.querySelector<HTMLButtonElement>('[data-tab="' + menu.id + '"]')?.focus(); } };
-    document.addEventListener("pointerdown", close, true); document.addEventListener("click", close, true); window.addEventListener("keydown", key); window.addEventListener("blur", close);
-    return () => { document.removeEventListener("pointerdown", close, true); document.removeEventListener("click", close, true); window.removeEventListener("keydown", key); window.removeEventListener("blur", close); };
+    const close = (event: Event) => {
+      const target=event.target;
+      if(target instanceof Node&&(menuRef.current?.contains(target)||(menu.type==="add"&&addTabButton.current?.contains(target))))return;
+      setMenu(null);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault(); event.stopPropagation(); setMenu(null);
+      if (menu.type === "add") addTabButton.current?.focus();
+      else if (menu.id) nav.current?.querySelector<HTMLButtonElement>('[data-tab="' + menu.id + '"]')?.focus();
+    };
+    document.addEventListener("pointerdown", close, true); document.addEventListener("click", close, true); document.addEventListener("focusin",close);window.addEventListener("keydown", key); window.addEventListener("blur", close);
+    return () => { document.removeEventListener("pointerdown", close, true); document.removeEventListener("click", close, true); document.removeEventListener("focusin",close);window.removeEventListener("keydown", key); window.removeEventListener("blur", close); };
   }, [menu]);
   useLayoutEffect(() => {
     if (!menu || !menuRef.current) return;
@@ -142,7 +173,7 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
     if (current.surface.hasPointerCapture(current.pointer)) current.surface.releasePointerCapture(current.pointer);
   }, []);
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") endDrag(true); }, blur = () => {
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && drag.current) { event.preventDefault(); event.stopPropagation(); endDrag(true); } }, blur = () => {
       const current = drag.current;
       if (!current?.started) { endDrag(true); return; }
       void request("drag-blur", {token: current.token}).then(result => { if (result?.data && drag.current === current) endDrag(true); });
@@ -194,9 +225,10 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
     ...layout.tabs.filter(tab => tab.mode === "loaded").map(tab => ({ id: tab.id, kind: tab.kind })),
   ];
   const roulettes = layout.tabs.filter(tab => tab.kind === "roulette" && tab.mode === "loaded");
-  const spinningFor = (id: string, kind: PageId) => kind === "roulette" ? !!layout.rouletteSpinning[id] : ["settings", "home"].includes(kind) ? roulettes.some(tab => layout.rouletteSpinning[tab.id]) : roulettes.length > 0 && roulettes.every(tab => layout.rouletteSpinning[tab.id]);
+  const spinningFor = (id: string, kind: PageId) => kind === "roulette" ? !!layout.rouletteSpinning[id] : ["settings", "home"].includes(kind) ? layout.rouletteAnySpinning??roulettes.some(tab => layout.rouletteSpinning[tab.id]) : false;
   const control = (action: "minimize" | "toggle-maximize" | "toggle-fullscreen" | "close") => { void window.assist?.windowControl(action).catch(() => setError("창 상태를 변경하지 못했습니다.")); };
   const selectedMenuTab = layout.tabs.find(tab => tab.id === menu?.id);
+  const legacyReview=(state.auth.accounts.youtube.removalPending||state.auth.accounts.youtube.maintenancePending)&&(layout.legacyRoulettes?.length||0)>0;
   return <DrawAnimationsContext.Provider value={state.settings.drawAnimationsEnabled !== false}><ChatSpeechPreferenceContext.Provider value={state.settings.chatSpeechEnabled === true}><div className="layout workspace-layout" data-workspace-window={layout.windowId} data-workspace-ready={ready} data-topbar-hidden={layout.hideTopbar} data-topbar-visible={topbarVisible}
     onPointerDown={startContentDrag} onPointerCancel={event => { if (event.pointerId === drag.current?.pointer) endDrag(true); }}
     onLostPointerCapture={event => { if (event.target === drag.current?.surface && event.pointerId === drag.current.pointer) endDrag(true); }}>
@@ -224,12 +256,12 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
           {layout.drop && !layout.drop.before && <span className="drop-at-end" aria-hidden="true" />}
           {shown.every(tab => tab.mode === "unloaded") && <span className={"empty-tabstrip" + (shown.length ? " compact-only" : "")}>탭을 추가하거나 여기로 끌어오세요</span>}
         </div>
-        <button className="icon-button workspace-add-tab" aria-label="새 탭 추가" title="새 탭 추가" aria-expanded={menu?.type === "add"} onClick={event => { const box = event.currentTarget.getBoundingClientRect(); context(undefined, box.right - 202, box.bottom, "add"); }}><Icon name="plus" size={17} /></button>
+        <button ref={addTabButton} className="icon-button workspace-add-tab" aria-label="새 탭 추가" title="새 탭 추가" aria-expanded={menu?.type === "add"} onClick={event => { if(menu?.type==="add"){setMenu(null);return;}const box = event.currentTarget.getBoundingClientRect(); context(undefined, box.right - 202, box.bottom, "add"); }}><Icon name="plus" size={17} /></button>
         <button className={"nav settings-tab" + (active === "settings" ? " active" : "")} aria-current={active === "settings" ? "page" : undefined} onClick={() => openTab("settings")} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); context(undefined, event.clientX, event.clientY); }}><Icon name="settings" size={18} />설정</button>
       </nav>
       <div className="header-actions">
-        <BroadcastProfile state={state} hideWhenUnconnected={active === "home" && !state.current && !state.demo} onSettings={()=>openTab("settings",{section:"platforms"})}/>
-        <span className={state.current ? "live-badge live" : "live-badge"}><i className="dot" />{state.demo ? "테스트 기록" : state.current?.recordingMode === "automatic" ? "자동 기록 중" : state.current ? "기록 중" : "방송 대기"}</span>
+        <BroadcastProfile state={state} hideWhenUnconnected={active === "home" && !state.current && !state.demo} onOpenChange={setProfileMenuOpen} onSettings={()=>openTab("settings",{section:"platforms"})}/>
+        <span className={state.current ? "live-badge live" : "live-badge"}><i className="dot" />{state.demo ? (state.current ? "테스트 기록" : "테스트 채팅") : state.current?.recordingMode === "automatic" ? "자동 기록 중" : state.current ? "기록 중" : Object.values(state.livePlatforms ?? {}).some(Boolean) ? "방송 중" : "방송 대기"}</span>
         <button className="icon-button fullscreen-toggle" aria-label={state.windowFrame.fullscreen ? "전체화면 종료" : "전체화면"} title={state.windowFrame.fullscreen ? "전체화면 종료 (F11)" : "전체화면 (F11)"} aria-pressed={!!state.windowFrame.fullscreen} disabled={!window.assist} onClick={() => control("toggle-fullscreen")}><Icon name={state.windowFrame.fullscreen ? "fullscreenExit" : "fullscreen"} size={18} /></button>
         <button className="icon-button theme-toggle" aria-label={theme === "dark" ? "밝은 테마로 전환" : "어두운 테마로 전환"} title={theme === "dark" ? "밝은 테마" : "어두운 테마"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}><Icon name={theme === "dark" ? "sun" : "moon"} size={20} /></button>
       </div>
@@ -239,10 +271,18 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
         <button className="window-close" aria-label="창 닫기" title={layout.isMain ? state.settings.trayEnabled ? "트레이로 닫기" : "창 닫기 · 다른 창이 없으면 앱 종료" : "창 닫기 · 열린 탭은 기본 창으로 이동"} disabled={!window.assist} onClick={() => control("close")}><Icon name="close" size={16} /></button>
       </div>
     </header>
+    {legacyReview&&<section className="roulette-legacy-review" aria-label="이전 룰렛 출처 확인">
+      <div className="roulette-review-heading"><span>YouTube 정리 전, 이전 버전의 룰렛 출처를 확인해 주세요.</span><button className="secondary" aria-expanded={reviewRoulettes} onClick={()=>setReviewRoulettes(value=>!value)}>목록 확인</button></div>
+      {reviewRoulettes&&<><p>이전 버전에는 출처가 저장되지 않았습니다. YouTube 데이터가 없는 목록은 보존하고, 포함된 목록은 삭제합니다.</p><ul>{layout.legacyRoulettes?.map(document=><li key={document.id} data-roulette-review={document.id}>
+        <div><strong>{document.title}</strong><span>{document.summary}</span></div>
+        <button className="secondary" onClick={()=>{void request('roulette-classify-legacy',{id:document.id,hasYoutube:false});}}>보존 · YouTube 없음</button>
+        <button className="secondary" onClick={()=>{void request('roulette-classify-legacy',{id:document.id,hasYoutube:true});}}>삭제 · YouTube 포함</button>
+      </li>)}</ul></>}
+    </section>}
     {error && <div className="workspace-error" role="alert">{error}<button className="icon-button" aria-label="알림 닫기" onClick={() => setError("")}><Icon name="close" size={14} /></button></div>}
     {state.viewerChat && <ViewerChatDialog key={state.viewerChat.id} chat={state.viewerChat} onClose={() => { void window.assist?.call("viewer-chat-close", { id: state.viewerChat?.id }); }} />}
-    {ready && pages.map(page => <PageActivityContext.Provider key={page.id + ":" + (layout.epochs[page.id] || 0)} value={active === page.id}><TabDraftContext.Provider value={{ id: page.id, kind: page.kind, draft: layout.drafts[page.id] || {} }}>
-      <Page state={state} tab={page.kind} instanceId={page.id} active={active === page.id} theme={theme} setTheme={setTheme} openTab={openTab} settingsTarget={settingsTarget}
+    {ready && pages.map(page => <PageActivityContext.Provider key={page.id + ":" + (layout.epochs[page.id] || 0)} value={active === page.id}><TabDraftContext.Provider value={{ id: page.id, kind: page.kind, draft: layout.drafts[page.id] || {}, rouletteRun: layout.rouletteRuns?.[page.id] || null,epoch:layout.epochs[page.id]||0,rouletteGeneration:layout.rouletteLibraryGeneration||0,rouletteDocumentGeneration:layout.rouletteDocumentGenerations?.[page.id]||0 }}>
+      <Page state={legacyReview&&/^(YouTube 데이터 정리가 끝날 때까지|YouTube 보관 정책 적용 중|이전 버전 룰렛의 출처를 확인)/.test(state.notice)?{...state,notice:''}:state} tab={page.kind} instanceId={page.id} active={active === page.id} theme={theme} setTheme={setTheme} openTab={openTab} settingsTarget={settingsTarget}
         rouletteImport={(layout.drafts[page.id]?.imported as RouletteImport) || null} rouletteSpinning={spinningFor(page.id, page.kind)} resetRoulette={() => { void request("roulette-reset"); }} />
     </TabDraftContext.Provider></PageActivityContext.Provider>)}
     {menu && <div ref={menuRef} className="tab-context-menu" role="menu" aria-label={menu.type === "add" ? "새 탭" : "탭 관리"} style={{ left: menu.x, top: menu.y }} onKeyDown={event => {
@@ -261,6 +301,7 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
       </> : <>
         {workspaceTabs.map(tab => <button role="menuitem" key={tab.id} onClick={() => menuAction("new-tab", { kind: tab.id })}><Icon name={tab.icon} size={15} />{tab.text}</button>)}
         {layout.tabs.some(tab => tab.mode === "unloaded") && <><div className="tab-menu-divider" /><span className="tab-menu-caption">비활성 탭 열기</span>{layout.tabs.filter(tab => tab.mode === "unloaded").map(tab => <button role="menuitem" key={tab.id} onClick={() => { setMenu(null); openTab(tab.id); }}><Icon name="plus" size={15} />{workspaceTabs.find(info => info.id === tab.kind)?.text}</button>)}</>}
+        {!!layout.closedRoulettes?.length&&<><div className="tab-menu-divider"/><span className="tab-menu-caption">닫은 룰렛</span>{layout.closedRoulettes.map(saved=><button role="menuitem" key={saved.id} data-closed-roulette={saved.id} title={saved.title} aria-label={'닫은 룰렛 다시 열기: '+saved.title} onClick={()=>menuAction('roulette-restore',{id:saved.id})}><Icon name="roulette" size={15}/><span className="closed-roulette-title">{saved.title}</span></button>)}</>}
       </>}
     </div>}
   </div></ChatSpeechPreferenceContext.Provider></DrawAnimationsContext.Provider>;

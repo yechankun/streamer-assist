@@ -1,0 +1,18 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),{normalizeDemoAudience}=require('../electron/demo-identity.cjs'),{AudienceTools}=require('../electron/audience.cjs');
+const person=(userId,observed=1000,platform='demo')=>({platform,userId,key:platform+':'+userId,name:'Viewer',subscriber:true,profileObservedAt:observed});
+function state(candidates){const winner=person('raffle-demo-0'),draw={id:'legacy-draw',winner,participantCount:candidates.length,startedAt:1000,endsAt:1000};return{raffle:{id:'legacy',title:'Legacy samples',active:false,openedAt:0,closedAt:1000,endsAt:null,config:{platforms:['demo'],entryMode:'keyword',keyword:'!join',subscribersOnly:false,excludeWinners:true,timerSeconds:null},candidates,draws:[draw],latestDraw:draw,excludedWinners:['demo:raffle-demo-0','demo:demo-0']},raffleReel:{id:draw.id,participants:[...candidates.filter(p=>p.key!==winner.key),winner]}};}
+test('legacy keyword-only samples become canonical without losing winner exclusion or frozen winner position',()=>{
+ const saved=state(Array.from({length:8},(_,i)=>person('raffle-demo-'+i))),before=JSON.stringify(saved),normalized=normalizeDemoAudience(saved),a=new AudienceTools(saved);
+ assert.equal(a.candidates.size,8);assert.equal(a.raffle.latestDraw.winner.key,'demo:demo-0');assert.equal(a.drawn.size,1);assert.ok(a.drawn.has('demo:demo-0'));assert.equal(a.eligible().length,7);assert.equal(a.getRaffleReel('legacy-draw').at(-1).key,'demo:demo-0');assert.ok(!JSON.stringify(normalized).includes('raffle-demo-'));assert.equal(JSON.stringify(saved),before);
+});
+test('legacy any-to-keyword duplicates merge latest profiles while retaining draw identity and corrected frozen counts',()=>{
+ const canonical=Array.from({length:20},(_,i)=>person('demo-'+i)),aliases=Array.from({length:8},(_,i)=>({...person('raffle-demo-'+i,2000),name:'Newest '+i})),saved=state([...canonical,...aliases]),a=new AudienceTools(saved);
+ assert.equal(a.candidates.size,20);assert.equal(a.candidates.get('demo:demo-0').name,'Newest 0');assert.equal(a.raffle.latestDraw.id,'legacy-draw');assert.equal(a.raffle.latestDraw.participantCount,20);assert.equal(a.raffle.draws[0].participantCount,20);assert.equal(a.getRaffleReel('legacy-draw').length,20);assert.equal(a.getRaffleReel('legacy-draw').at(-1).key,a.raffle.latestDraw.winner.key);
+ a.resumeRaffle(a.raffle.id,3000);a.ingest({platform:'demo',userId:'demo-0',name:'Newest 0',text:'!join'},3100);assert.equal(a.candidates.size,20);assert.ok(a.eligible().every(p=>p.key!=='demo:demo-0'));const draw=a.drawRaffle(true,3200,()=>0);assert.notEqual(draw.winner.key,'demo:demo-0');
+});
+test('real-platform identities, similarly named custom samples and already canonical data stay unchanged',()=>{
+ const real=person('raffle-demo-0',1000,'chzzk'),custom=person('raffle-demo-99'),canonical=person('demo-0'),a=new AudienceTools(state([real,custom,canonical,person('raffle-demo-0')]));assert.equal(a.candidates.size,3);assert.ok(a.candidates.has(real.key));assert.ok(a.candidates.has(custom.key));assert.ok(a.candidates.has(canonical.key));const unchanged={raffle:{candidates:[real,custom,canonical],draws:[]}};assert.equal(normalizeDemoAudience(unchanged),unchanged);
+});
+test('legacy exclusion derived from draw history survives when explicit excluded winners were not saved',()=>{
+ const saved=state([person('raffle-demo-0'),person('raffle-demo-1')]);delete saved.raffle.excludedWinners;const a=new AudienceTools(saved);assert.ok(a.drawn.has('demo:demo-0'));assert.equal(a.eligible().length,1);assert.ok(!JSON.stringify(a.persisted()).includes('raffle-demo-'));assert.deepEqual(normalizeDemoAudience(a.persisted()),a.persisted());
+});

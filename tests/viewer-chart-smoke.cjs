@@ -1,0 +1,68 @@
+const { app } = require('electron');
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+const { waitFor, settleUI, assertLayout } = require('./layout-check.cjs');
+const profile = process.env.STREAMER_ASSIST_TEST_PROFILE || path.join(__dirname, '../release/viewer-chart-' + Date.now());
+fs.mkdirSync(profile, { recursive: true }); app.setPath('userData', profile);
+fs.writeFileSync(path.join(profile, 'preferences.json'), JSON.stringify({ autoRecord: false, trayEnabled: false }));
+process.env.STREAMER_ASSIST_SHORTCUT = 'CommandOrControl+Alt+Shift+F22';
+let engine, main, phase = 'startup';
+const modulePlatforms = require('../electron/platforms.cjs');
+modulePlatforms.Platforms = class extends modulePlatforms.Platforms { constructor(...args) { super(...args); engine = this.engine; } };
+require('../electron/oauth.cjs').AuthManager.prototype.monitoringChannels = () => [];
+const timeout = setTimeout(() => { console.error('Viewer chart timeout at ' + phase); app.exit(1); }, 45000);
+app.on('browser-window-created', (_event, window) => {
+  if (main) return; main = window; window.webContents.setBackgroundThrottling(false);
+  window.webContents.once('did-finish-load', async () => {
+    const js = (fn, ...args) => window.webContents.executeJavaScript('(' + fn + ')(...' + JSON.stringify(args) + ')');
+    const call = async (action, payload = {}) => { const result = await js((action, payload) => window.assist.call(action, payload), action, payload); assert.ok(result.ok, result.error); return result.data; };
+    const tab = async name => { await js(name => [...document.querySelectorAll('.telemetry-tabs [role=tab]')].find(button => button.textContent === name).click(), name); await settleUI(window); };
+    const select = async (label, value) => { await waitFor(() => js(label => !!document.querySelector('[aria-label="' + label + '"]'), label), label); await js((label, value) => { const element = document.querySelector('[aria-label="' + label + '"]'); element.value = value; element.dispatchEvent(new Event('change', { bubbles: true })); }, label, value); };
+    const kpis = () => js(() => [...document.querySelectorAll('.viewer-kpis strong')].map(element => element.textContent));
+    try {
+      await call('start', { title: '혼합 플랫폼' });
+      const first = engine.current, start = first.startedAt;
+      for (let i = 0; i < 3; i++) engine.sampleViewers([{ platform: 'chzzk', live: true, viewers: 11 * (i + 1) }, { platform: 'youtube', live: true, viewers: 4 }], start + i * 60000);
+      await call('stop', { sessionId: first.id });
+      await call('start', { title: '치지직 단독' });
+      const second = engine.current;
+      for (let i = 0; i < 3; i++) engine.sampleViewers([{ platform: 'chzzk', live: true, viewers: 11 * (i + 1) }], second.startedAt + i * 60000);
+      await call('stop', { sessionId: second.id });
+      // Keep the fixture long enough to expose the old every-Nth decimation.
+      await call('start', { title: '긴 그래프' });
+      const long = engine.current;
+      for (let i = 0; i < 1000; i++) engine.sampleViewers([{ platform: 'chzzk', live: true, viewers: i === 501 ? 999 : i === 509 ? null : 10 }], long.startedAt + i * 1000);
+      await call('stop', { sessionId: long.id });
+      phase = 'opening the timeline';
+      await waitFor(() => js(() => [...document.querySelectorAll('nav button')].some(button => button.textContent.includes('방송 타임라인'))), 'timeline navigation');
+      await js(() => [...document.querySelectorAll('nav button')].find(button => button.textContent.includes('방송 타임라인')).click());
+      await select('방송 기록 선택', first.id);
+      await waitFor(() => js(() => !!document.querySelector('.viewer-line')), 'mixed viewer graph');
+      await select('시청자 그래프 플랫폼', 'youtube');
+      await waitFor(async () => (await kpis())[0] === '4명', 'YouTube count');
+      phase = 'missing platform selection resets consistently';
+      await select('방송 기록 선택', second.id);
+      await waitFor(async () => (await kpis())[0] === '33명', 'single-platform current count');
+      assert.equal(await js(() => document.querySelector('[aria-label="시청자 그래프 플랫폼"]').value), '');
+      assert.deepEqual(await kpis(), ['33명', '22명', '33명']);
+      phase = 'hidden chat filters cannot narrow the overview';
+      await tab('채팅 통계');
+      await js(() => { const input = document.querySelector('[aria-label="분석 종료 분"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '0'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+      await tab('타임라인');
+      await waitFor(async () => (await kpis())[0] === '33명', 'unfiltered overview');
+      assert.deepEqual(await kpis(), ['33명', '22명', '33명']);
+      phase = 'long graph retains its actual peak and unavailable interval';
+      await select('방송 기록 선택', long.id);
+      await waitFor(async () => (await kpis())[2] === '999명', 'long graph maximum');
+      const graph = await js(() => document.querySelector('.viewer-line').getAttribute('d'));
+      const ceiling=await js(()=>Number(document.querySelector('.viewer-y-axis').dataset.max.replace(/[^0-9]/g,'')));
+      const peakY=(148-999/ceiling*120).toFixed(1);
+      assert.ok(new RegExp('(?:M|L)[\\d.]+ '+peakY.replace('.','\\.')).test(graph), 'the plotted path includes its real maximum at the labelled scale');
+      assert.equal((graph.match(/M/g) || []).length, 2, 'the unavailable sample breaks the plotted path');
+      window.setSize(1240, 850); await settleUI(window); await assertLayout(window, 'viewer chart corrected totals');
+      if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === '1') fs.writeFileSync(path.join(__dirname, '../release/viewer-chart-fixed.png'), (await window.webContents.capturePage()).toPNG());
+      console.log('PASS: platform fallback, unfiltered overview and peak/gap preservation through real Electron rendering and encrypted viewer samples.');
+      clearTimeout(timeout); app.quit();
+    } catch (error) { console.error(phase + ': ' + error.stack); clearTimeout(timeout); app.exit(1); }
+  });
+});
+require('../electron/main.cjs');

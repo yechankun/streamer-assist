@@ -1,3 +1,4 @@
+const markerShortcuts = require('./shortcut-registration.cjs')();
 // Verify restored settings and true app exit with an isolated local profile.
 const { app, globalShortcut, safeStorage } = require("electron");
 const { RecordStore } = require("../electron/record-store.cjs");
@@ -22,6 +23,8 @@ fs.writeFileSync(
   }),
 );
 let completed = false;
+const suppression = [["chzzk:fixture-channel", "chzzk:fixture-channel:same-broadcast"]];
+app.whenReady().then(() => new RecordStore(profile, safeStorage).save({ monitorSuppression: suppression }));
 const timeout = setTimeout(() => {
   console.error("Settings lifecycle timed out");
   app.exit(1);
@@ -39,7 +42,7 @@ app.on("browser-window-created", (_event, window) => {
         "tray disabled must override hidden startup",
       );
       assert.ok(
-        globalShortcut.isRegistered(restoredShortcut),
+        markerShortcuts.isRegistered(restoredShortcut),
         "restore the user's saved global shortcut",
       );
       const run = (fn, ...args) =>
@@ -59,16 +62,18 @@ app.on("browser-window-created", (_event, window) => {
         assert.ok(result.ok, result.error);
       };
       await call("state");
+      assert.deepEqual(new RecordStore(profile, safeStorage).load().monitorSuppression, suppression,
+        "startup preserves the manually stopped broadcast on disk for the next launch");
       await call("start", { title: "설정 복원 검증" });
       await call("mark", { label: "트레이 없이 종료해도 저장" });
       window.show();
       window.focus();
       await new Promise((resolve) => setTimeout(resolve, 100));
       await call("shortcut-capture");
-      assert.equal(globalShortcut.isRegistered(restoredShortcut), false);
+      assert.equal(markerShortcuts.isRegistered(restoredShortcut), false);
       window.hide();
       await waitFor(
-        () => globalShortcut.isRegistered(restoredShortcut),
+        () => markerShortcuts.isRegistered(restoredShortcut),
         "focus loss restores the registered key",
       );
       window.show();
@@ -81,7 +86,7 @@ app.on("browser-window-created", (_event, window) => {
       window.webContents.reload();
       await loaded;
       await waitFor(
-        () => globalShortcut.isRegistered(restoredShortcut),
+        () => markerShortcuts.isRegistered(restoredShortcut),
         "reload cancels key capture",
       );
       await call("state");

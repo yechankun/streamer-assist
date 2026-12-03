@@ -91,7 +91,7 @@ app.once("browser-window-created", (_, window) => window.webContents.once("did-f
       document.querySelector('[aria-label="룰렛 항목 2 삭제"]').click();
       await new Promise(resolve => setTimeout(resolve, 90));
       const middle = width(document.querySelector(`.roulette-setup-preview [data-segment-key="${key}"]`));
-      const total = [...document.querySelectorAll('.roulette-setup-preview [data-segment]')].reduce((sum, element) => sum + width(element), 0);
+      const total = [...document.querySelectorAll('.roulette-setup-preview [data-segment-key]')].reduce((sum, element) => sum + width(element), 0);
       return { key, before, middle, total };
     });
     assert.ok(removal.middle > 0 && removal.middle < removal.before);
@@ -147,7 +147,24 @@ app.once("browser-window-created", (_, window) => window.webContents.once("did-f
     await click('.roulette-spin');
     await waitFor(() => js(() => document.querySelector('.roulette-outcome strong')?.textContent === "세 번째"), "the stage still excludes zero weight");
     near(await js(() => (Number(document.querySelector('.roulette-disc').dataset.wheelAngle) + Number(document.querySelector('[data-segment="1"]').dataset.middleAngle)) % 360), 0);
-    console.log("PASS: unfolding fill, smooth division and weight changes, continuous rapid edits, shrinking middle removal without gaps, reduced motion, background cancellation, start during morph, exact weighted result.");
+    stage = "invalid draft survives renderer restart";
+    await click('.roulette-stage-controls .secondary');
+    await waitFor(() => js(() => !!document.querySelector('.roulette-setup-preview')), "return to setup");
+    await input('[aria-label="룰렛 가중치 1"]', "1.5");
+    await input('[aria-label="룰렛 항목 2"]', "편집한 배");
+    await input('[aria-label="룰렛 가중치 2"]', "9");
+    assert.equal(await js(() => document.querySelector('.roulette-form-bottom .primary').disabled), true);
+    web.reload();
+    await waitFor(() => js(() => !!document.querySelector('[data-workspace-ready="true"]')), "renderer restored");
+    await js(() => [...document.querySelectorAll("nav button")].find(button => button.textContent.includes("룰렛")).click());
+    await waitFor(() => js(() => !!document.querySelector('[aria-label="룰렛 가중치 1"]')), "draft restored");
+    assert.deepEqual(await js(() => [document.querySelector('[aria-label="룰렛 가중치 1"]').value, document.querySelector('[aria-label="룰렛 항목 2"]').value, document.querySelector('[aria-label="룰렛 가중치 2"]').value]), ["1.5", "편집한 배", "9"]);
+    assert.equal(await js(() => document.querySelector('.roulette-form-bottom .primary').disabled), true);
+    await input('[aria-label="룰렛 가중치 1"]', "");
+    assert.equal(await js(() => document.querySelector('.roulette-form-bottom .primary').disabled), true);
+    await input('[aria-label="룰렛 가중치 1"]', "1");
+    assert.equal(await js(() => document.querySelector('.roulette-form-bottom .primary').disabled), false);
+    console.log("PASS: animated roulette, weighted result, invalid draft persistence and empty-weight validation.");
     app.quit();
   } catch (error) {
     console.error(stage + ": " + error.message);

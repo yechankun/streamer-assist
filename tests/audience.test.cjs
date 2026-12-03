@@ -31,6 +31,114 @@ const chat = (user, overrides = {}) => ({
   timestamp: 1001,
   ...overrides,
 });
+
+test('a future sender timestamp cannot pin the opening chat or subscriber observation', () => {
+  const a = new AudienceTools();
+  const r = a.startRaffle({ ...raffle, subscribersOnly: true, excludeWinners: false }, 1000);
+  a.ingest(chat('viewer', { id:'ahead', text:'시계가 앞선 채팅', name:'과거 이름', subscriber:true, timestamp:10000 }),1100);
+  a.ingest(chat('viewer', { id:'current', text:'현재 채팅', name:'현재 이름', subscriber:false, timestamp:1200 }),1200);
+  assert.equal(a.lastChats.get('chzzk:viewer').text,'현재 채팅');
+  assert.equal(a.candidates.get('chzzk:viewer').name,'현재 이름');
+  assert.equal(a.candidates.get('chzzk:viewer').subscriber,false);
+  assert.deepEqual(a.eligible(),[]);
+  a.ingest(chat('viewer', { id:'delayed', text:'지연된 과거 채팅', subscriber:true, timestamp:1150 }),1300);
+  assert.equal(a.lastChats.get('chzzk:viewer').text,'현재 채팅','genuinely older messages still cannot replace newer chat');
+  assert.equal(a.candidates.get('chzzk:viewer').subscriber,false);
+  const restored = new AudienceTools(JSON.parse(JSON.stringify(a.persisted())));
+  assert.deepEqual(restored.eligible(),[],'current membership survives restoration');
+  assert.throws(()=>restored.drawRaffle(true,1400),/추첨 가능한 참여자/);
+  a.configureRaffle({id:r.id,changes:{subscribersOnly:false}},1400);
+  a.drawRaffle(true,1500,()=>0);
+  assert.equal(a.winnerChat.lastMessage.text,'현재 채팅');
+});
+
+test('a future subscriber observation cannot keep a former subscriber eligible', () => {
+  const a = new AudienceTools(); a.startRaffle({ ...raffle, subscribersOnly: true }, 1000);
+  a.ingest(chat('former', { timestamp: 61000, subscriber: true }), 1100);
+  a.ingest(chat('former', { timestamp: 1200, subscriber: false }), 1200);
+  assert.equal(a.eligible().length, 0);
+  assert.equal(new AudienceTools(JSON.parse(JSON.stringify(a.persisted()))).eligible().length, 0);
+});
+
+test("subscriber observations stay current after recruitment ends or a platform is excluded", () => {
+  for (const closed of [false, true]) {
+    const a = new AudienceTools();
+    const r = a.startRaffle({ ...raffle, subscribersOnly: true }, 1000);
+    a.ingest(chat("former-member", { subscriber: true }), 1001);
+    a.ingest(chat("still-member", { subscriber: true }), 1001);
+    if (closed) a.stopRaffle(1100);
+    else a.configureRaffle({ id:r.id, changes:{ platforms:[] } },1100);
+    a.ingest(chat("former-member", { subscriber:false, name:"현재 이름", timestamp:1200 }),1200);
+    a.ingest(chat("late-new", { subscriber:true, timestamp:1200 }),1200);
+    if (!closed) a.configureRaffle({ id:r.id, changes:{ platforms:["chzzk"] } },1300);
+    assert.deepEqual(a.eligible().map(person=>person.userId),["still-member"]);
+    assert.equal(a.candidates.get("chzzk:former-member").name,"현재 이름");
+    assert.equal(a.candidates.has("chzzk:late-new"),false);
+    const restored = new AudienceTools(JSON.parse(JSON.stringify(a.persisted())));
+    assert.deepEqual(restored.eligible().map(person=>person.userId),["still-member"]);
+    const winner=restored.drawRaffle(true,1400,()=>0);
+    assert.equal(winner.winner.userId,"still-member");
+  }
+});
+
+test("winner chat continues when a platform is removed from future draws", () => {
+  const a = new AudienceTools(), r=a.startRaffle(raffle,1000);
+  a.ingest(chat("winner",{id:"before"}),1001);
+  const draw=a.drawRaffle(true,1100,()=>0);
+  a.configureRaffle({id:r.id,changes:{platforms:[]}},1200);
+  a.ingest(chat("winner",{id:"after",text:"당첨 후 인사",timestamp:1300}),1300);
+  a.ingest(chat("other",{id:"other",text:"다른 시청자",timestamp:1300}),1300);
+  assert.equal(a.winnerChat.drawId,draw.id);
+  assert.deepEqual(a.winnerChat.messages.map(message=>message.text),["당첨 후 인사"]);
+  assert.equal(a.candidates.size,1);
+  a.closeWinnerChat(draw.id);
+  a.ingest(chat("winner",{id:"closed",timestamp:1400}),1400);
+  assert.equal(a.winnerChat,null);
+});
+test("ordinary chat refreshes an enrolled keyword entrant's membership before a subscriber-only draw", () => {
+  const tools = new AudienceTools();
+  const session = tools.startRaffle({ ...raffle, entryMode: "keyword" }, 1000);
+  const send = (id, subscribed, text, time) => tools.ingest(parseChat({
+    msgTypeCode: 1, msg: text, msgTime: time,
+    profile: { userIdHash: id, nickname: id, streamingProperty: subscribed ? { subscription: {} } : {} },
+  }), time);
+  send("joined", false, raffle.keyword, 1001);
+  send("left", true, raffle.keyword, 1002);
+  send("joined", true, "hello", 1003);
+  send("left", false, "hi", 1004);
+  send("never-entered", true, "hi", 1005);
+  tools.configureRaffle({ id: session.id, changes: { subscribersOnly: true } }, 1006);
+  assert.deepEqual(tools.getRaffleParticipants({ id: session.id }).participants.map(p => [p.userId,p.eligible]),
+    [["joined",true],["left",false]]);
+  assert.equal(tools.drawRaffle(false,1007).winner.userId, "joined");
+});
+
+test('paid profiles refresh enrolled raffle membership with or without an active donation poll',()=>{
+  for(const closed of [false,true])for(const hasPoll of [false,true]){
+    const tools=new AudienceTools(),r=tools.startRaffle({...raffle,platforms:['chzzk'],subscribersOnly:true,excludeWinners:false},1000);
+    tools.ingest(chat('member',{subscriber:true}),1001);const opening=tools.lastChats.get('chzzk:member').text;
+    if(hasPoll)tools.startDonation({...donation,platforms:['chzzk']},1000);
+    if(closed)tools.stopRaffle(1002);else tools.configureRaffle({id:r.id,changes:{platforms:[]}},1002);
+    const paid=parseDonation({msgTypeCode:10,msgSn:'membership-donation',msg:'!투표2',msgTime:1100,profile:{userIdHash:'member',nickname:'현재 이름'},extras:{payAmount:1000}});
+    tools.ingest(paid,1100);assert.equal(tools.candidates.get('chzzk:member').subscriber,false);assert.equal(tools.candidates.get('chzzk:member').name,'현재 이름');
+    assert.equal(tools.lastChats.get('chzzk:member').text,opening,'a paid message does not replace the last chat');
+    if(!closed)tools.configureRaffle({id:r.id,changes:{platforms:['chzzk']}},1200);
+    assert.equal(tools.snapshot().raffle.eligibleCount,0);assert.deepEqual(tools.eligible(),[]);if(hasPoll)assert.deepEqual(tools.donationPoll.counts,[0,1]);
+    const restored=new AudienceTools(JSON.parse(JSON.stringify(tools.persisted())));assert.deepEqual(restored.eligible(),[]);assert.throws(()=>restored.drawRaffle(true,1300),/추첨 가능한 참여자/);
+    tools.ingest({...paid,id:'regained',timestamp:1400,subscriber:true},1400);assert.equal(tools.snapshot().raffle.eligibleCount,1);assert.equal(tools.eligible()[0].userId,'member');
+    tools.ingest({...paid,id:'only-paid',timestamp:1500,userId:'only-paid',subscriber:true},1500);assert.equal(tools.candidates.size,1,'donation alone does not enroll');
+  }
+});
+
+test('older, historical, replay and anonymous paid messages cannot rewrite current raffle membership',()=>{
+  const tools=new AudienceTools();tools.startRaffle({...raffle,subscribersOnly:true},1000);tools.ingest(chat('member',{subscriber:true}),1001);
+  const paid={kind:'donation',platform:'chzzk',userId:'member',id:'paid',text:'',currency:'KRW',amountMicros:1e9,timestamp:1200,subscriber:false};
+  tools.ingest(paid,1200);assert.equal(tools.snapshot().raffle.eligibleCount,0);
+  for(const changes of [{timestamp:1100},{historical:true,timestamp:1300},{replay:true,timestamp:1300},{userId:null,timestamp:1300}])tools.ingest({...paid,...changes,subscriber:true},1400);
+  assert.equal(tools.candidates.get('chzzk:member').subscriber,false);assert.equal(tools.snapshot().raffle.eligibleCount,0);
+  tools.ingest({...paid,timestamp:1500,subscriber:undefined},1500);assert.equal(tools.snapshot().raffle.eligibleCount,0,'unknown status preserves the last known observation');
+  tools.ingest({...paid,timestamp:1600,subscriber:true},1600);assert.equal(tools.snapshot().raffle.eligibleCount,1);
+});
 test("reset clears only a finished raffle and persists an empty roster", () => {
   const tools = new AudienceTools();
   const {id} = tools.startRaffle(raffle, 1000);
@@ -148,8 +256,8 @@ test("raffle reel freezes draw-time names and filters, keeping only the latest r
   assert.deepEqual(a.getRaffleReel(first.id), frozen, "incoming chat cannot change an in-progress reel");
   assert.equal(a.candidates.size, 3, "drawing closed recruitment before late chat");
   a.resumeRaffle(a.raffle.id, 4010);
-  a.ingest(chat("two", { name: "changed-name", subscriber: true }), 4011);
-  a.ingest(chat("late", { subscriber: true }), 4011);
+  a.ingest(chat("two", { name: "changed-name", subscriber: true, timestamp: 4011 }), 4011);
+  a.ingest(chat("late", { subscriber: true, timestamp: 4011 }), 4011);
   const second = a.drawRaffle(false, 4012, () => 1);
   const next = a.getRaffleReel(second.id);
   assert.equal(second.participantCount, 3);
@@ -206,8 +314,14 @@ test("winner preview freezes the latest chat and follows only the exact winner e
   const details = a.snapshot().raffle.winnerChat;
   assert.equal(details.drawId, draw.id);
   assert.equal(details.lastMessage.text, "모집이 끝났네요", "draw-time message stays fixed");
-  assert.deepEqual(details.messages.map(row => row.text), ["제가 당첨됐나요?"], "animation-time chat is retained without duplicates");
+  assert.deepEqual(details.messages.map(row => row.text), ["지연된 옛 채팅","제가 당첨됐나요?"], "late pre-draw and animation-time chat are retained without duplicates");
   assert.equal(a.snapshot().raffle.candidateCount, 1);
+});
+test('winner preview accepts a fresh chat delivered after drawing even when its sender timestamp precedes the draw',()=>{
+  const a=new AudienceTools();a.startRaffle(raffle,1000);a.ingest(chat('winner',{id:'entry',text:'opening',timestamp:1100}),1100);a.drawRaffle(true,1200,()=>0);
+  a.ingest(chat('winner',{id:'late',text:'sent before drawing',timestamp:1150}),1300);a.ingest(chat('winner',{id:'late',text:'sent before drawing',timestamp:1150}),1301);
+  a.ingest(chat('winner',{id:'queued',text:'received before drawing, dispatched after',timestamp:1160}),1170);
+  assert.equal(a.winnerChat.lastMessage.text,'opening');assert.deepEqual(a.winnerChat.messages.map(row=>row.text),['sent before drawing','received before drawing, dispatched after']);
 });
 
 test("winner chat is bounded, released on close, replaced on redraw and never persisted", () => {
@@ -223,7 +337,9 @@ test("winner chat is bounded, released on close, replaced on redraw and never pe
   assert.throws(() => a.closeWinnerChat("wrong-result"));
   a.closeWinnerChat(first.id); const closed = a.snapshot();
   a.ingest(chat("winner", { id: "closed", text: "닫은 뒤 채팅", timestamp: 1100 }), 1100);
-  assert.equal(a.snapshot(), closed, "closed result stops live preview broadcasts");
+  assert.equal(a.snapshot().raffle.winnerChat, closed.raffle.winnerChat, "closed result never collects preview messages");
+  assert.equal(a.candidates.get('chzzk:winner').profileObservedAt,1100,"private roster observations remain current with the result closed");
+  assert.equal(Object.hasOwn(a.snapshot().raffle.candidates[0],'profileObservedAt'),false,"private observation time is omitted from visible roster snapshots");
   const next = a.drawRaffle(true, 1110, () => 0);
   assert.notEqual(next.id, first.id); assert.equal(a.snapshot().raffle.winnerChat.lastMessage.text, "닫은 뒤 채팅");
   assert.equal(a.snapshot().raffle.winnerChat.messages.length, 0);
@@ -256,6 +372,15 @@ test("donation one-person mode replaces valid choices, rejects regular chat, dup
   b.ingest(paid("new", "u1"), 1005);
   assert.deepEqual(b.donationPoll.counts, [1, 0]);
   assert.equal(b.donationPoll.acceptedEvents, 3);
+});
+
+test('foreign stickers and messages without a valid vote command do not count as currency exclusions',()=>{
+  const a=new AudienceTools();a.startDonation(donation,1000);
+  for(const [id,text]of [['sticker',''],['thanks','응원합니다'],['invalid','!투표99']])a.ingest(paid(id,'u',text,1e9,{currency:'USD'}),1001);
+  assert.equal(a.donationPoll.ignoredCurrency,0);
+  a.ingest(paid('valid-foreign','u','!투표1',1e9,{currency:'USD'}),1002);
+  a.ingest(paid('valid-foreign','u','!투표1',1e9,{currency:'USD'}),1003);
+  assert.equal(a.donationPoll.ignoredCurrency,1);assert.deepEqual(a.donationPoll.counts,[0,0]);
 });
 test("plural donations floor each transaction, accumulate and stop at the timer deadline", () => {
   const a = new AudienceTools();

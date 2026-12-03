@@ -1,5 +1,15 @@
 const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto"),{spawn}=require("node:child_process"),{pipeline}=require("node:stream/promises"),{Readable}=require("node:stream");
 const TOOLS={twitch:{repo:"lay295/TwitchDownloader",asset:"TwitchDownloaderCLI-1.56.5-Windows-x64.zip",exe:"TwitchDownloaderCLI.exe",version:"1.56.5",sha256:"8b1b0695f2b1b6bf0d2535fab4b84032951cded8cf4078dfdf4d58e391c813a0"}};
+const aborted=()=>Object.assign(Error('수집 도구 대기를 중단했습니다.'),{name:'AbortError'});
+function awaitDownload(promise,signal){
+  if(!signal)return promise;
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(aborted());
+    if(signal.aborted){abort();return;}
+    signal.addEventListener('abort',abort,{once:true});
+    promise.then(value=>{signal.removeEventListener('abort',abort);resolve(value);},error=>{signal.removeEventListener('abort',abort);reject(error);});
+  });
+}
 function run(exe,args,{signal,cwd,onLine=()=>{},maxOutput=4*1024*1024}={}){
   const env={};for(const name of ["PATH","Path","PATHEXT","SystemRoot","SYSTEMROOT","WINDIR","TEMP","TMP","USERPROFILE","APPDATA","LOCALAPPDATA","PROGRAMDATA","COMSPEC","NUMBER_OF_PROCESSORS","PROCESSOR_ARCHITECTURE"] )if(process.env[name])env[name]=process.env[name];env.PYTHONIOENCODING="utf-8";
   return new Promise((resolve,reject)=>{const child=spawn(exe,args,{cwd,env,windowsHide:true,shell:false,stdio:["ignore","pipe","pipe"]});let output="",failure="";
@@ -12,7 +22,7 @@ class ReplayTools {
   constructor(root,{fetcher=fetch,notify=()=>{}}={}){this.root=path.resolve(root,"replay-tools");fs.mkdirSync(this.root,{recursive:true});this.fetcher=fetcher;this.notify=notify;this.installing=new Map();this.controllers=new Map();}
   binary(platform){const t=TOOLS[platform];return t?path.join(this.root,platform,t.version,t.exe):null;}
   snapshot(){return Object.entries(TOOLS).map(([platform,t])=>({platform,name:"TwitchDownloaderCLI",version:t.version,installed:fs.existsSync(this.binary(platform)),busy:this.installing.has(platform)}));}
-  async ensure(platform,signal){if(this.installing.has(platform))return this.installing.get(platform);const controller=new AbortController();this.controllers.set(platform,controller);const promise=this.install(platform,signal?AbortSignal.any([signal,controller.signal]):controller.signal);this.installing.set(platform,promise);this.notify();try{return await promise;}finally{this.installing.delete(platform);this.controllers.delete(platform);this.notify();}}
+  async ensure(platform,signal){if(signal?.aborted)throw aborted();if(this.installing.has(platform))return awaitDownload(this.installing.get(platform),signal);const controller=new AbortController();this.controllers.set(platform,controller);const promise=this.install(platform,signal?AbortSignal.any([signal,controller.signal]):controller.signal);this.installing.set(platform,promise);this.notify();try{return await promise;}finally{this.installing.delete(platform);this.controllers.delete(platform);this.notify();}}
   async install(platform,signal){const t=TOOLS[platform];if(!t)throw Error("지원하지 않는 수집 도구입니다.");const target=this.binary(platform);if(fs.existsSync(target))return target;
     const folder=path.dirname(target);fs.mkdirSync(folder,{recursive:true});const archive=path.join(folder,t.asset+".part"),url="https://github.com/"+t.repo+"/releases/download/"+t.version+"/"+t.asset;
     try{const response=await this.fetcher(url,{signal,headers:{"User-Agent":"StreamerAssist/0.3.0"}});if(!response.ok||!response.body)throw Error("수집 도구 다운로드 HTTP "+response.status);
