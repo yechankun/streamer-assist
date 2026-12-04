@@ -14,14 +14,8 @@ const timeout=setTimeout(()=>{console.error('AI protocol timeout: '+phase);app.e
 const platformModule=require('../electron/platforms.cjs');platformModule.Platforms=class extends platformModule.Platforms{constructor(...args){super(...args);engine=this.engine;}};
 (async()=>{
   const adapters=await loadTestAdapters(),module=require('../electron/ai-service.cjs'),Actual=module.CommonAiService;
-  const {ComponentManager}=require('../electron/ai-components.cjs');
-  const {buildPack}=require('../ai-connectors/scripts/build-pack.cjs');
-  const manager=new ComponentManager({root:path.join(profile,'packed-adapters')});
-  for(const id of Object.keys(adapters)){
-    const pack=buildPack(id),checked=manager._verifyPackage(pack.envelopeBytes,id,pack.metadata.version);
-    const directory=await manager._publishFiles(id,pack.metadata.version,pack.envelopeBytes,checked);
-    adapters[id]=require(path.join(directory,checked.entry));
-  }
+  // loadTestAdapters verifies the published packages in CI. The separate
+  // connector source checkout is deliberately not a prerequisite here.
   module.CommonAiService=class extends Actual{
     constructor(options){super({...options,components:fakeComponentManager(adapters),
       runtime:{snapshot:()=>({components:[],byId:{}}),pin:async()=>path.join(profile,'fixture.exe'),release(){}},

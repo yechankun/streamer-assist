@@ -151,11 +151,16 @@ app.on("browser-window-created", (_event, win) => {
       assert.equal(timerCloses, 1, "manual and automatic stops share one platform operation");
       releaseTimer(); assert.ok((await Promise.all(manualStops)).every(result => result.ok));
       const endedPoll = (await shared(child)).poll;
-      assert.equal(endedPoll.active, false); assert.equal(endedPoll.closedAt, endAt);
+      assert.equal(endedPoll.active, false);
+      assert.equal(endedPoll.closeRequestedAt, endAt);
+      assert.ok(endedPoll.closedAt >= endAt && endedPoll.closedAt <= platforms.engine.roundNow(platforms.engine.poll), 'native poll closes at the confirmed response, after the requested deadline');
       assert.deepEqual(endedPoll.youtubeCounts, [3, 1]);
       assert.equal(platforms.engine.current.polls.filter(p => p.id === endedPoll.id).length, 1);
       let retries = 0;
-      platforms.closePoll = async () => { if (++retries === 1) throw new Error("temporary platform outage"); };
+      platforms.closePoll = async poll => {
+        if (++retries === 1) throw new Error("temporary platform outage");
+        platforms.engine.updateYoutubePoll({ id: poll.youtubeId, snippet: { pollDetails: { metadata: { status: "closed", options: [{ tally: "3" }, { tally: "1" }] } } } });
+      };
       assert.ok((await call(main, "poll-start", { question: "자동 종료 재시도", options: ["A", "B"], platforms: ["youtube"], youtubeMethod: "native", timerSeconds: 1 })).ok);
       await waitFor(() => retries === 1, "failed native close is reported");
       assert.match((await shared(main)).notice, /자동 종료에 실패/);

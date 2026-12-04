@@ -39,7 +39,9 @@ app.once('browser-window-created',(_,win)=>{
         let result;try{result=await raw('history-clear',{confirm:true});}finally{fs.renameSync=rename;}
         assert.equal(result.ok,false);assert.deepEqual(fs.readFileSync(path.join(profile,'records.enc')),before);await verify(id,'original before clear');assert.equal(platforms.ingress.unmatched,1);assert.deepEqual(fs.readFileSync(receipt),receiptBytes);
         console.log('PASS: real metadata commit failure rolls back original chat, AI result and replay source without changing the primary checkpoint.');
-        phase='partial staging failure';fs.renameSync=(from,to)=>{if(from===service.resultsFile)throw Error('fixture result locked');return rename(from,to);};
+        // Windows runners may use a short TEMP path; the AI service resolves
+        // its storage root to the canonical long path before opening files.
+        phase='partial staging failure';const resultsPath=fs.realpathSync.native(service.resultsFile);fs.renameSync=(from,to)=>{if(fs.existsSync(from)&&fs.realpathSync.native(from)===resultsPath)throw Error('fixture result locked');return rename(from,to);};
         try{result=await raw('history-clear',{confirm:true});}finally{fs.renameSync=rename;}
         assert.equal(result.ok,false);await verify(id,'original before clear');
         console.log('PASS: failure midway through staging restores already moved originals and the remaining results.');

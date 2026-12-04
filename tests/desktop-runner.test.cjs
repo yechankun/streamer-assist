@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {suites,defaultSuites,reportName,collectSuiteFailures}=require('../scripts/test-desktop.cjs');
+const {suites,defaultSuites,reportName,collectSuiteFailures,speechLongCases}=require('../scripts/test-desktop.cjs');
 
 test('collecting desktop failures still runs subsequent independent suites and retains every failure',async()=>{
  const visited=[];const failures=await collectSuiteFailures(['first','second','third'],async suite=>{visited.push(suite);if(suite!=='second')throw Error('failure '+suite);},true);
@@ -18,6 +18,9 @@ test('desktop reports keep existing short and full-run names',()=>{
 
 test('real Windows voice integration stays explicitly selectable without requiring Korean voice packs in CI',()=>{
  assert.ok(suites.includes('speech-native'));assert.ok(!defaultSuites.includes('speech-native'));assert.ok(defaultSuites.includes('speech'));assert.ok(defaultSuites.includes('speech-opening'));assert.ok(defaultSuites.includes('speech-failure'));assert.equal(suites.length-defaultSuites.length,1);
+ assert.deepEqual(speechLongCases({CI:'true'}),['browser','browser-no-boundary','browser-start-only']);
+ assert.deepEqual(speechLongCases({}),['windows','browser','browser-no-boundary','browser-start-only']);
+ assert.deepEqual(speechLongCases({CI:'true',STREAMER_ASSIST_SPEECH_LONG_CASE:'windows'}),['windows']);
 });
 test('a long selected desktop run writes an actual bounded report without losing suite names',()=>{
  assert.ok(('desktop-test-results-'+selected.join('-')+'.json').length>255,'original component exceeds the Windows limit');const name=reportName(selected);assert.ok(name.length<140);assert.equal(name,path.basename(name));const directory=fs.mkdtempSync(path.join(os.tmpdir(),'assist-desktop-report-'));
