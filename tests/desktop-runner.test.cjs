@@ -1,6 +1,15 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {suites,defaultSuites,reportName}=require('../scripts/test-desktop.cjs');
+const {suites,defaultSuites,reportName,collectSuiteFailures}=require('../scripts/test-desktop.cjs');
+
+test('collecting desktop failures still runs subsequent independent suites and retains every failure',async()=>{
+ const visited=[];const failures=await collectSuiteFailures(['first','second','third'],async suite=>{visited.push(suite);if(suite!=='second')throw Error('failure '+suite);},true);
+ assert.deepEqual(visited,['first','second','third']);assert.deepEqual(failures,[{suite:'first',message:'failure first'},{suite:'third',message:'failure third'}]);
+});
+
+test('desktop execution without keep-going still stops at its first failure',async()=>{
+ const visited=[];await assert.rejects(collectSuiteFailures(['first','second'],async suite=>{visited.push(suite);throw Error('first failure');}),/first failure/);assert.deepEqual(visited,['first']);
+});
 const selected=['raffle-ux','raffle-navigation','raffle-continuity','raffle-recovery','live-stage','poll-controls','poll-display','vote-settings','poll-results','participation-guide','chat-guide','timer-controls','participation','participation-durability','history-clear','privacy','appearance','clock-controls','replay-timing'];
 test('desktop reports keep existing short and full-run names',()=>{
  assert.equal(reportName(['poll-display','clock-controls']),'desktop-test-results-poll-display-clock-controls.json');assert.equal(reportName(suites),'desktop-test-results.json');
