@@ -103,7 +103,9 @@ async function assertLayout(window, name) {
   );
   return result.viewport;
 }
-async function waitFor(check, name, timeout = 3000) {
+// Cold Windows workers and covered renderers need a larger observation budget.
+// Explicit deadline/performance assertions in each suite keep their own limits.
+async function waitFor(check, name, timeout = process.env.CI === "true" ? 10000 : 3000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (await check()) return;
