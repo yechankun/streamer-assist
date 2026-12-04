@@ -34,15 +34,24 @@ function speechLongCases(env=process.env) {
   // or explicitly selectable, while all browser queue cases remain in CI.
   return env.CI==='true'?browser:['windows',...browser];
 }
+function shardSuites(selected,shard) {
+  if(!shard)return selected;
+  const match=/^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
+  const index=Number(match?.[1]),total=Number(match?.[2]);
+  if(!match||total>selected.length||index>total)throw Error('Desktop shard must be index/total within the selected suites.');
+  return selected.filter((_,position)=>position%total===index-1);
+}
 async function main() {
   const args=process.argv.slice(2), option=args.indexOf("--suite");
   const positional=option<0?args.filter(value=>!value.startsWith("--")).flatMap(value=>value.split(",")):[];
   const named=option<0?[]:args.slice(option+1).filter(value=>!value.startsWith("--")).flatMap(value=>value.split(","));
-  const selected=[...new Set(option>=0?named:positional.length?positional:defaultSuites)];
+  let selected=[...new Set(option>=0?named:positional.length?positional:defaultSuites)];
   if (args.some(value=>value.startsWith("--") && !["--build","--screenshots","--suite","--hidden","--keep-going"].includes(value)))
     throw new Error("Unknown test option. Use --build, --screenshots, --hidden, --keep-going or --suite.");
   if (!selected?.length || selected.some(name=>!suites.includes(name)))
     throw new Error("--suite expects one or more of: "+suites.join(", "));
+  selected=shardSuites(selected,process.env.STREAMER_ASSIST_DESKTOP_SHARD);
+  if(process.env.STREAMER_ASSIST_DESKTOP_SHARD)console.log('Desktop shard '+process.env.STREAMER_ASSIST_DESKTOP_SHARD+': '+selected.length+' sequential suites.');
   if (args.includes("--build")) {
     await new Promise((resolve,reject)=>{
       const child=process.env.npm_execpath
@@ -98,4 +107,4 @@ async function main() {
 // Node's default unit-test discovery matches this test-* filename. Desktop
 // tests must be started explicitly so discovery cannot open Electron windows.
 if (require.main===module && !process.env.NODE_TEST_CONTEXT) main().catch(error=>{console.error(error.message);process.exitCode=1;});
-module.exports={suites,defaultSuites,reportName,collectSuiteFailures,speechLongCases};
+module.exports={suites,defaultSuites,reportName,collectSuiteFailures,speechLongCases,shardSuites};
