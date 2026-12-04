@@ -1,6 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {suites,defaultSuites,reportName,collectSuiteFailures,speechLongCases}=require('../scripts/test-desktop.cjs');
+const {suites,defaultSuites,reportName,collectSuiteFailures,speechLongCases,shardSuites}=require('../scripts/test-desktop.cjs');
+
+test('four independent desktop shards cover every suite once and keep each suite intact',()=>{
+ const shards=[1,2,3,4].map(index=>shardSuites(defaultSuites,index+'/4')),all=shards.flat();
+ assert.equal(all.length,defaultSuites.length);assert.equal(new Set(all).size,all.length);assert.deepEqual([...all].sort(),[...defaultSuites].sort());assert.ok(shards.every(group=>group.length>=Math.floor(defaultSuites.length/4)&&group.length<=Math.ceil(defaultSuites.length/4)));
+ assert.equal(new Set(shards.map(reportName)).size,4);assert.equal(shardSuites(defaultSuites),defaultSuites);
+ for(const value of ['0/4','5/4','1/0','1/169','bad'])assert.throws(()=>shardSuites(defaultSuites,value),/Desktop shard/);
+});
 
 test('collecting desktop failures still runs subsequent independent suites and retains every failure',async()=>{
  const visited=[];const failures=await collectSuiteFailures(['first','second','third'],async suite=>{visited.push(suite);if(suite!=='second')throw Error('failure '+suite);},true);
