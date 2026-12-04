@@ -60,7 +60,14 @@ jobs:
           ./tests/store-update-state.ps1
           ./tests/store-cancel-state.ps1
       - run: npm run build
-      - run: npm run test:desktop:built
+      - run: npm run test:desktop:built -- --keep-going
+      - name: Preserve desktop failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-failure-report
+          path: release/desktop-test-results*.json
+          if-no-files-found: ignore
       - run: npm run docs
       - run: npm run docs:check
       - name: Build Windows EXE and MSIX
