@@ -6,6 +6,7 @@ let manager,main,trayMenu,phase='startup';const buildMenu=Menu.buildFromTemplate
 const js=(win,fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')'),raw=(win,a,p={})=>js(win,(a,p)=>window.assist.workspace(a,p),a,p),call=async(win,a,p={})=>{const r=await raw(win,a,p);assert.ok(r.ok,r.error);return r.data;},loaded=async win=>{await waitFor(()=>js(win,()=>!!document.querySelector('[data-workspace-ready="true"]')),'workspace renderer');await waitFor(()=>ready.has(win),'native ready-to-show');};
 async function clone(win,id){const result=await call(win,'new-window',{id}),child=manager.windows.get(result.windowId);await loaded(child);return{...result,win:child};}
 async function target(child){const p=child.win.getContentBounds();child.win.isVisible=()=>true;await call(child.win,'strip',{visible:true,headerHeight:55,rect:{x:40,y:0,width:650,height:50},tabs:[]});return{x:p.x+140,y:p.y+24};}
+if(kind==='216'&&!process.argv.includes('--hidden'))process.argv.push('--hidden');
 app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load',async()=>{
  try{
   await loaded(main);

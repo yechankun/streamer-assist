@@ -1344,7 +1344,7 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
     if (auth.vault.accounts.youtubeMaintenance && !independentYoutubeAction && !["state", "youtube-consent-preview", "youtube-consent-accept", "auth-youtube-revoke", "auth-cancel", "privacy-open", "privacy-link-open", "stop", "poll-stop", "raffle-stop", "donation-stop", "history-clear", "viewer-chat-close", "raffle-winner-close"].includes(action))
       throw new Error("YouTube 보관 정책 적용 중입니다. 플랫폼 연결에서 정리를 재시도할 수 있습니다.");
     if (readOnly && !["state", "broadcast-profiles", "raffle-reel", "raffle-participants", "ai-state", "ai-model-options", "ai-results-get", "ai-job-status"].includes(action) && historyBusy) throw new Error("선택한 기록을 정리 중입니다.");
-    if(historyBusy&&action==='start')throw Error('기록 정리가 끝난 뒤 방송 기록을 시작하세요.');
+    if((historyBusy||dateDeletePrompt)&&action==='start')throw Error('기록 정리가 끝난 뒤 방송 기록을 시작하세요.');
     if (isAiAction) ensureAiService();
     if (audienceStops.has("raffle") && ["raffle-start", "raffle-reset", "raffle-resume", "raffle-update", "raffle-configure", "raffle-toggle"].includes(action))
       throw Error("모집 마감을 처리 중입니다.");

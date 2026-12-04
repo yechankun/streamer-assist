@@ -125,6 +125,7 @@ app.on("browser-window-created", (_event, window) => {
       await waitFor(
         () => run("document.querySelector('.viewer-line')!==null"),
         "viewer graph",
+        8000, // active overview refreshes every five seconds after async capture
       );
       assert.equal(await run("document.querySelector('.viewer-panel > small')!==null"), true, "missing viewer intervals retain a visible notice");
       await run("document.querySelector('.viewer-graph svg').focus()");
