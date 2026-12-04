@@ -19,7 +19,11 @@ app.once('browser-window-created',(_,main)=>main.webContents.once('did-finish-lo
  const displayClock=async(session,expected)=>{await call('state');const values=[];for(const win of [main,other]){
   await waitFor(()=>js(win,()=>!!document.querySelector('[aria-label="방송 기록 선택"]')),'loaded timeline selector');
   await js(win,(advance,shift)=>{window.fixtureRealNow||=Date.now;Date.now=()=>window.fixtureRealNow()+advance+shift;const select=document.querySelector('[aria-label="방송 기록 선택"]');select.value='';select.dispatchEvent(new Event('change',{bubbles:true}));},advanced,correction);
-  await waitFor(()=>js(win,title=>document.querySelector('.telemetry-session h2')?.textContent===title,session.title),'active timeline heading');await settleUI(win);const text=await js(win,()=>document.querySelector('.telemetry-session .clock')?.textContent);assert.ok(text);const seconds=text.split(':').reduce((n,s)=>n*60+Number(s),0),target=typeof expected==='function'?expected():expected;assert.ok(Math.abs(seconds-target)<=1,'rendered elapsed '+text+' expected '+target);values.push(text);
+  await waitFor(()=>js(win,title=>document.querySelector('.telemetry-session h2')?.textContent===title,session.title),'active timeline heading');await settleUI(win);
+  let text,target;
+  // A whole-second clock can be one frame behind the next second boundary.
+  // Observe its next normal tick rather than sampling that boundary once.
+  await waitFor(async()=>{text=await js(win,()=>document.querySelector('.telemetry-session .clock')?.textContent);target=typeof expected==='function'?expected():expected;return !!text&&Math.abs(text.split(':').reduce((n,s)=>n*60+Number(s),0)-target)<=1;},'rendered elapsed catches up to independent clock',5000);values.push(text);
  }return values;};
  let other;
  try{
