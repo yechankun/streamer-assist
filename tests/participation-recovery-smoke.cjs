@@ -11,20 +11,21 @@ fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRecor
 process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F20';
 app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 require('../electron/oauth.cjs').AuthManager.prototype.monitoringChannels=()=>[];
-let platforms,engine,phase='startup';const pm=require('../electron/platforms.cjs');
+let platforms,engine,phase='startup',exiting=false;const pm=require('../electron/platforms.cjs');
 pm.Platforms=class extends pm.Platforms{constructor(...args){super(...args);platforms=this;engine=this.engine;this.status.chzzk='연결됨';}pollConfiguration(){return{mode:'chat',platforms:['chzzk']};}};
 const proof=path.join(profile,'receipt-proof.json'),timeout=setTimeout(()=>{console.error('Participation recovery timeout: '+phase);app.exit(1);},25000);
 if(mode==='ack'&&step==='1'){
  const {IngressQueue}=require('../electron/ingress-queue.cjs'),rpc=IngressQueue.prototype.rpc;
  IngressQueue.prototype.rpc=function(action,...args){
   if(action==='remove-many'){
-   try{const saved=new(require('../electron/record-store.cjs').RecordStore)(profile,safeStorage).load();assert.deepEqual(saved.poll.counts,[1,1]);assert.deepEqual(saved.audience.donationPoll.counts,[1,1]);assert.equal(saved.audience.raffle.candidates.length,2);for(const name of args[0])assert.ok(fs.existsSync(path.join(this.spoolDirectory,name)));console.log('PASS #208 ack phase 1: applied counts are in the real encrypted checkpoint before receipt removal; interrupted again.');clearTimeout(timeout);app.exit(0);}
+   try{const saved=new(require('../electron/record-store.cjs').RecordStore)(profile,safeStorage).load();assert.deepEqual(saved.poll.counts,[1,1]);assert.deepEqual(saved.audience.donationPoll.counts,[1,1]);assert.equal(saved.audience.raffle.candidates.length,2);for(const name of args[0])assert.ok(fs.existsSync(path.join(this.spoolDirectory,name)));console.log('PASS #208 ack phase 1: applied counts are in the real encrypted checkpoint before receipt removal; interrupted again.');clearTimeout(timeout);exiting=true;app.exit(0);}
    catch(error){console.error('FAIL ack checkpoint before removal: '+error.stack);app.exit(1);}
   }
   return rpc.call(this,action,...args);
  };
 }
 app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load',async()=>{
+ if(exiting)return;
  const js=(fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')');
  const call=async(a,p={})=>{const r=await js((a,p)=>window.assist.call(a,p),a,p);assert.ok(r.ok,r.error);return r.data;};
  try{
@@ -47,7 +48,7 @@ app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load
    const rows=await queue.rpc('read-many',queue.diskBatches);assert.equal(rows.length,6);assert.ok(rows.slice(0,4).every(row=>(row.options?.roundTimes?.[tools[0].id]??row.now)<deadlines[0]));
    for(const name of queue.diskBatches)assert.ok(!fs.readFileSync(path.join(queue.spoolDirectory,name)).includes(Buffer.from('"userId":"chat-a"')));
    console.log('PASS #208 '+mode+' phase 0: six encrypted pending receipts, four before the real deadline; interrupted without draining.');
-   clearTimeout(timeout);app.exit(0);return;
+   clearTimeout(timeout);exiting=true;app.exit(0);return;
   }
   phase='restored automatic closure';const saved=JSON.parse(fs.readFileSync(proof,'utf8'));
   await waitFor(()=>engine.roundTools().every(tool=>!tool.active),'recovered automatic closure',12000);await platforms.drain();
@@ -59,6 +60,6 @@ app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load
   assert.equal(engine.pollResults.filter(row=>row.id===engine.poll.id).length,1);assert.equal(engine.pollResults.filter(row=>row.id===engine.audience.donationPoll.id).length,1);
   assert.deepEqual(await platforms.ingress.rpc('list'),[]);const records=new(require('../electron/record-store.cjs').RecordStore)(profile,safeStorage);const checkpoint=records.load();assert.deepEqual(checkpoint.poll.counts,[1,1]);assert.deepEqual(checkpoint.audience.donationPoll.counts,[1,1]);
   console.log('PASS #208 '+mode+' phase '+step+': real restart counts only pre-deadline entries, archives once, preserves all six originals and removes acknowledged receipts.');clearTimeout(timeout);app.quit();
- }catch(error){clearTimeout(timeout);console.error('FAIL '+mode+' '+phase+': '+error.stack);app.exit(1);}
+ }catch(error){if(exiting)return;clearTimeout(timeout);console.error('FAIL '+mode+' '+phase+': '+error.stack);app.exit(1);}
 }));
 require('../electron/main.cjs');

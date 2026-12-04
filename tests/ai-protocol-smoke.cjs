@@ -51,6 +51,7 @@ const platformModule=require('../electron/platforms.cjs');platformModule.Platfor
         phase='CLI advertised effort can be selected, saved and executed';
         await call('ai-provider-add',{providerId:'openai'});await call('ai-models',{providerId:'openai',mode:'cli'});
         await js(()=>window.assist.workspace('open',{id:'settings',section:'ai'}));await waitFor(()=>js(()=>!!document.querySelector('.ai-settings')),'AI settings');
+        await waitFor(()=>js(()=>[...document.querySelectorAll('.ai-provider')].some(row=>row.querySelector('strong')?.textContent==='OpenAI')),'rendered OpenAI provider');
         await js(()=>[...document.querySelectorAll('.ai-provider')].find(row=>row.querySelector('strong')?.textContent==='OpenAI').click());
         await waitFor(()=>js(()=>document.querySelector('.ai-connection-heading h2')?.textContent==='OpenAI'),'OpenAI panel');
         await click('.ai-mode-switch button:first-child');await select('[aria-label="AI 모델"]','new-live-cli');await select('[aria-label="AI 추론 정도"]','ultra');
