@@ -68,7 +68,7 @@ jobs:
           ./tests/store-update-state.ps1
           ./tests/store-cancel-state.ps1
       - run: npm run build
-      - run: npm run test:desktop:built -- --keep-going
+      - run: npm run test:desktop:built -- --hidden --keep-going
       - name: Preserve desktop report
         if: always()
         uses: actions/upload-artifact@v4
