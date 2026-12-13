@@ -8,6 +8,7 @@ import "./presentation.css";
 import "./audience.css";
 import "./privacy.css";
 import { InformationSettings } from "./privacy";
+import { OutputSettings } from "./output-control";
 import { ToolsHome, RafflePage, DonationPage } from "./audience";
 import type { AudienceState } from "./audience-types";
 import { PollPresentation, changeScreen } from "./presentation";
@@ -24,7 +25,7 @@ const TimelineWorkspace = lazy(() => import("./timeline").then(module => ({defau
 const AiSettings = lazy(() => import("./ai-settings").then(module => ({default: module.AiSettings})));
 import { HelpTip } from "./help-tip";
 import { LiveOptionsDialog } from "./live-options";
-import { PollResultsButton } from "./poll-results";
+import { PollResultsButton, PollVisibilityOption } from "./poll-results";
 import { pollEntryState } from "../electron/poll-entry-state.mjs";
 import appearance from "../resources/appearance.json";
 import { TextSizeControl } from "./text-size-control";
@@ -74,6 +75,7 @@ type Poll = {
   endsAt?: number | null;
 };
 export type State = {
+  output?: import("./output-types").OutputStatus;
   roundClocks?:{id:string;openedAt:number;time:number}[];
   appInfo?: { version: string; distribution: "development" | "msix" | "nsis" };
   audience: AudienceState;
@@ -96,12 +98,18 @@ export type State = {
     raffleNameSize?: number;
     raffleCharacterEnabled?: boolean;
     chatSpeechEnabled?: boolean;
+    chatHidden?: boolean;
+    chatVisibilityRevision?: number;
+    excludeWorkspaceCapture?: boolean;
+    captureIncomplete?: boolean;
     drawAnimationsEnabled?: boolean;
     broadcastProfile?: Platform | null;
     autoRecord?: boolean;
     chatCaptureMode?: "live"|"deferred"|"replay";
     replayAutoAnalyze?: boolean;
     trayEnabled: boolean;
+    lowMemory: boolean;
+    lowMemoryActive: boolean;
     defaultShortcut: string;
     shortcutCapturing: boolean;
     shortcutRegistered: boolean;
@@ -164,6 +172,8 @@ const empty: State = {
   shortcut: "",
   settings: {
     trayEnabled: true,
+    lowMemory: false,
+    lowMemoryActive: false,
     textScale: appearance.defaultTextScale,
     defaultShortcut: "",
     shortcutCapturing: false,
@@ -225,6 +235,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
   const optionInputs = useRef<(HTMLInputElement | null)[]>([]);
   const pollStartStatusId = useId();
   const [pollTimerEnabled, setPollTimerEnabled] = useTabState("page.pollTimerEnabled", false);
+  const [pollStartHidden, setPollStartHidden] = useTabState("page.pollStartHidden", false);
   const [pollMinutes, setPollMinutes] = useTabState("page.pollMinutes", "1");
   const [pollSeconds, setPollSeconds] = useTabState("page.pollSeconds", "0");
   // A tab owns the next-round draft. Running/finalized rounds are rendered
@@ -515,6 +526,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
       chatPrefix: nativeOnly ? "" : chatPrefix,
       youtubeMethod,
       timerSeconds,
+      resultsHidden: pollStartHidden,
     });
   }
 
@@ -546,7 +558,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                   <button
                     className="secondary"
                     disabled={busy || !exportId}
-                    title={exportSession ? "기록 내보내기 · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
+                    title={exportSession ? "제목·메모·채팅 예시 포함 (Markdown) · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
                     onClick={() =>
                       call("export", { sessionId: exportId })
                     }
@@ -556,7 +568,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                   <button
                     className="secondary json-export"
                     disabled={busy || !exportId}
-                    title={exportSession ? "JSON으로 내보내기 · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
+                    title={exportSession ? "연결 정보·메모·채팅 예시 포함 (JSON) · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
                     aria-label="JSON으로 내보내기"
                     onClick={() =>
                       call("export", {
@@ -698,7 +710,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 <details className="poll-help">
                   <summary>
                     <span>투표 설정</span>
-                    <span className="poll-settings-summary">{pollParticipationLabel} · {pollTimerLabel}</span>
+                    <span className="poll-settings-summary">{pollStartHidden && "결과 가림 · "}{pollParticipationLabel} · {pollTimerLabel}</span>
                     <Icon name="arrow" size={14} />
                   </summary>
                   <div className="poll-settings-body">
@@ -825,6 +837,8 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                       onEnabled={setPollTimerEnabled} onMinutes={setPollMinutes} onSeconds={setPollSeconds}
                       disabled={busy || !!poll?.active}
                     />
+                    <PollVisibilityOption checked={pollStartHidden} onChange={setPollStartHidden}
+                      disabled={busy || !!poll?.active} native={displayedTargets.includes("youtube") && displayedYoutubeMethod === "native"} />
                   </div>
                 </details>
                 {pollStartNotice && <div className="poll-start-note">
@@ -969,6 +983,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 >
                   <Icon name="link" size={16} /> 플랫폼 연결
                 </button>
+                <button role="tab" aria-selected={settingsSection === "output"} aria-controls="settings-output" onClick={() => setSettingsSection("output")}><Icon name="broadcast" size={16} /> 송출 화면</button>
                 <button role="tab" aria-selected={settingsSection === "capture"} aria-controls="settings-capture" onClick={() => setSettingsSection("capture")}><Icon name="timeline" size={16} /> 방송 기록</button>
                 <button role="tab" aria-selected={settingsSection === "ai"} aria-controls="settings-ai" onClick={() => { setAiSettingsPage("connections"); setAiSettingsTarget(undefined); setSettingsSection("ai"); }}><Icon name="activity" size={16} /> AI 연결</button>
                 <button
@@ -983,6 +998,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
               {settingsSection === "capture" && <section id="settings-capture" className="panel" style={{padding:20,overflow:"auto",minHeight:0}} role="tabpanel" aria-label="방송 기록 설정"><h2>방송 기록과 채팅 수집</h2>                      <div className="setting-row"><div><strong>채팅 수집 방식</strong><p>다음 방송부터 적용 · 투표·추첨·시청자 수는 유지합니다.</p></div><select aria-label="채팅 수집 방식" disabled={busy} value={state.settings.chatCaptureMode||"live"} onChange={e=>void call("capture-mode-set",{mode:e.target.value})}><option value="live">실시간 저장·분석</option><option value="deferred">실시간 원본 저장 · 종료 후 분석</option><option value="replay">실시간 기능만 · 종료 후 다시보기 수집</option></select></div>
                       <div className="setting-row"><div><strong>종료 후 통계·하이라이트 자동 계산</strong><p>원본 또는 가져온 다시보기 채팅으로 계산합니다.</p></div><button className="switch" role="switch" aria-label="종료 후 자동 채팅 분석" aria-checked={state.settings.replayAutoAnalyze===true} disabled={busy} onClick={()=>void call("capture-mode-set",{autoAnalyze:!state.settings.replayAutoAnalyze})}><span/></button></div><p style={{fontSize:12,color:"var(--muted)",lineHeight:1.7}}>다시보기 수집은 Twitch·치지직을 지원하며 이 모드에서는 두 플랫폼의 실시간 원문을 저장하지 않습니다. YouTube는 종료 후 전체 채팅 조회 API가 없어 이 모드에서도 공식 API의 실시간 원본을 저장합니다. 투표·추첨·마커와 시청자 수 기록은 유지합니다.</p></section>}
               {settingsSection === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 설정을 준비하고 있습니다.</div>}><AiSettings initialPage={aiSettingsPage} initialFunctionId={aiSettingsTarget} /></Suspense>}
+              {settingsSection === "output" && <OutputSettings state={state} />}
               {settingsSection === "info" && (
                 <InformationSettings
                   appVersion={state.appInfo?.version || "0.3.0"}
@@ -1015,7 +1031,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                   onSupport={() => void call("support-open")}
                 />
               )}
-              {settingsSection !== "info" && settingsSection !== "ai" && settingsSection !== "capture" &&
+              {settingsSection !== "info" && settingsSection !== "ai" && settingsSection !== "capture" && settingsSection !== "output" &&
                 (settingsSection === "general" ? (
                   <div
                     className="general-settings"
@@ -1116,6 +1132,17 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                         >
                           <span />
                         </button>
+                      </div>
+                      <div className="setting-row">
+                        <div>
+                          <strong>메모리 절약 모드 <HelpTip label="메모리 절약 모드 안내">그래픽 가속을 끄면 메모리 사용량이 줄지만 CPU 사용량이 늘고 애니메이션이 덜 부드러울 수 있습니다. 트레이에서도 앱을 종료한 뒤 다시 실행하세요.</HelpTip></strong>
+                          <p role="status">{state.settings.lowMemory !== state.settings.lowMemoryActive
+                            ? state.settings.lowMemory ? "다시 실행하면 켜집니다." : "현재 켜짐 · 다음 일반 실행 시 꺼집니다."
+                            : state.settings.lowMemoryActive ? "그래픽 가속 꺼짐" : "다시 실행하면 적용됩니다."}</p>
+                        </div>
+                        <button className="switch" role="switch" aria-label="메모리 절약 모드"
+                          aria-checked={state.settings.lowMemory} disabled={busy}
+                          onClick={() => void call("low-memory-set", { enabled: !state.settings.lowMemory })}><span /></button>
                       </div>
                       <div className="setting-row">
                         <div>
@@ -1468,6 +1495,8 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
             <ToolsHome
               onOpen={(id) => changeScreen(() => setTab(id))}
               onSettings={() => openSettings("platforms")}
+              onDemo={() => void call("demo", { enabled: !state.demo })}
+              busy={busy}
               connected={availablePlatforms.length > 0}
               recording={!!state.current}
               title={state.current?.title || ""}

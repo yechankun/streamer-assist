@@ -89,6 +89,7 @@ References: [Device Code flow](https://dev.twitch.tv/docs/authentication/getting
 | `node scripts/benchmark-chat-load.cjs --rate 20000 --seconds 30 --mode live` | Independent paced JSON sender through the production Electron receiver, visible UI, live voting/raffle and encrypted writer; temporary profile only. |
 | `npm run benchmark:timeline` | Temporary synthetic archive size/query benchmark. |
 | `npm run benchmark:idle` | Production-bundle CPU, private commit, Windows private resident memory and IPC counts in a temporary empty profile; visible/minimized/tray phases and AI screens. |
+| `npm run benchmark:broadcast` | Measures both windows during standby, signups, voting and a draw in a temporary profile. Checks vote totals, 2,000 archived messages and cleanup after the celebration. [Method and results](performance.md) |
 
 The available desktop suites are `icon,desktop,timeline,presentation,audience,twitch,privacy,youtube-consent,lifecycle,ai,ai-component,design,workspace,collection,appearance,idle,replay`. Without `--build`, a focused check uses the existing `dist/`. `--hidden` hides test windows while keeping layout checks active. CI builds once and uses `test:desktop:built` then `dist:all:built`. The workspace suite briefly shows its isolated windows to exercise native pointer capture.
 

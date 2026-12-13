@@ -51,6 +51,14 @@ app.on("browser-window-created", (_event, window) => {
     let restoreReelPackets;
     const freezeReelClock = async () => {
       const id=engine.audience.raffle.id, previousDraw=engine.audience.raffle.latestDraw?.id;
+      const clocks = engine.roundClocks, now = clocks.now;
+      // A slow capture must not let main release the reel while the renderer
+      // is still inspecting its opening pose. Only pause the round under test.
+      clocks.now = function (round) {
+        const draw = engine.audience.raffle?.latestDraw;
+        if (round?.id === id && draw && draw.id !== previousDraw) return draw.startedAt;
+        return now.call(this, round);
+      };
       const send=window.webContents.send;
       window.webContents.send=function(channel,...args){
         if(channel==='assist:state'){
@@ -59,7 +67,7 @@ app.on("browser-window-created", (_event, window) => {
         }
         return send.call(this,channel,...args);
       };
-      restoreReelPackets=()=>{window.webContents.send=send;};
+      restoreReelPackets=()=>{window.webContents.send=send;clocks.now=now;};
       // Production round clocks now use monotonic time. Freeze both renderer
       // clock inputs and the target round's snapshot sample, not the OS clock.
       await js(()=>{
@@ -153,7 +161,7 @@ app.on("browser-window-created", (_event, window) => {
       const traveledSlots = (measured.start - measured.end) / (360 / count);
       assert.ok(Math.abs(traveledSlots - (Math.min(count * 6, 36) + 0.5)) < 0.001, "slot travel is bounded so large rosters scroll smoothly");
       assert.equal(Math.abs(measured.end % 360), 0, "the winner faces forward at rest");
-      assert.ok(measured.visible > 0, "the front of the drum always displays a name");
+      assert.ok(measured.visible > 0, "the front of the drum always displays a name for " + count + " entries");
       return measured.keys;
     };
     try {
@@ -378,10 +386,28 @@ app.on("browser-window-created", (_event, window) => {
         engine.audience.stopRaffle();
         await freezeReelClock();
         const draw = await call("raffle-draw", { reducedMotion: false });
+        // At zero a two-person draw is exactly halfway between its two faces.
+        await seekReelClock(draw,0);
+        if (count === 2) {
+          await checkReel(draw, count);
+          assert.ok(await js(() => {
+            const roster = document.querySelector('.raffle-participants');
+            return roster.inert && getComputedStyle(roster).visibility === 'hidden' &&
+              !document.querySelector('.raffle-count .eligible-count');
+          }), 'the next draw pool and newly excluded winner must not peek through the current spin');
+          const heights = await js(() => [...document.querySelectorAll('.raffle-reel-row .participant-display-name')]
+            .map(label => label.getBoundingClientRect().height / label.offsetHeight));
+          assert.ok(heights.length === 2 && heights.some(ratio => ratio > 0.55),
+            'the opening pair must retain readable glyph heights: ' + heights.join(', '));
+          await capture("audience-raffle-reel-pair");
+        }
         await seekReelClock(draw,60);
         await checkReel(draw, count);
         if (count === 137) {
-          assert.equal((await state()).audience.raffle.candidates.length, 100);
+          const live = (await state()).audience.raffle;
+          assert.equal(live.candidateCount, 137);
+          assert.equal(live.hasDemoCandidates, true);
+          assert.equal(Object.hasOwn(live, "candidates"), false, "routine snapshots omit names requested through the paged roster");
           await call("text-scale-set", { scale: 150 });
           await waitFor(() => js(() => document.documentElement.dataset.textScale === "150"), "larger font applied during draw");
           await checkReel(draw, count);
@@ -411,6 +437,10 @@ app.on("browser-window-created", (_event, window) => {
         await waitFor(() => js(() => document.querySelector('.raffle-winner-dialog')?.open), "winner dialog for " + count + " names");
         if (count === 137) await capture("audience-raffle-winner-large");
         await click(".raffle-winner-close");
+        if (count === 2) assert.ok(await js(() => {
+          const roster = document.querySelector('.raffle-participants');
+          return !roster.inert && getComputedStyle(roster).visibility === 'visible';
+        }), 'the same roster is interactive after the reveal');
         if (count === 137) await call("text-scale-set", { scale: 100 });
       }
       await tab("도네 투표");

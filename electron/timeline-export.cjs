@@ -2,7 +2,7 @@ const fs = require("node:fs/promises");
 const { pipeline } = require("node:stream/promises");
 const { writeExport } = require('./export-files.cjs');
 const { MarkerSamples } = require("./marker-samples.cjs");
-const {exportScope,scopedMarkers,scopedSummary,scopedEvents,ChatAnalysis}=require('./export-scope.cjs');
+const {exportScope,exportScopeMetadata,scopedMarkers,scopedSummary,scopedEvents,ChatAnalysis}=require('./export-scope.cjs');
 function pseudonymousSources(sources){
   return sources?.map(source=>Object.fromEntries(['platform','broadcastId','videoId','startedAt','endedAt','startTimeQuality','verification','title'].filter(key=>source[key]!==undefined).map(key=>[key,source[key]])));
 }
@@ -36,7 +36,15 @@ async function writeTimeline(journal, session, file, includeIdentity = false, sc
     metadata.polls=[];
     if(scope.platform){metadata.sources=metadata.sources?.filter(source=>source.platform===scope.platform);if(metadata.replay)metadata.replay.sources=metadata.replay.sources?.filter(source=>source.platform===scope.platform);}
   }
-  if(!includeIdentity){metadata.sources=pseudonymousSources(metadata.sources);if(metadata.replay)metadata.replay.sources=pseudonymousSources(metadata.replay.sources);}
+  if (!includeIdentity) {
+    metadata.sources = pseudonymousSources(metadata.sources);
+    if (metadata.replay) metadata.replay.sources = pseudonymousSources(metadata.replay.sources);
+    for (const poll of metadata.polls) {
+      delete poll.youtubeId;
+      delete poll.youtubeChatId;
+    }
+  }
+  const sharedScope = exportScopeMetadata(scope, includeIdentity);
   const samples = new MarkerSamples(frozen, structuredClone(scope?scopedMarkers(frozen,scope,journal.dayOf.bind(journal)):frozen.markers||[]));
   const filtered=scope?new ChatAnalysis():null;
   const line = value => JSON.stringify(value) + "\n";
@@ -59,7 +67,7 @@ async function writeTimeline(journal, session, file, includeIdentity = false, sc
       textPrivacy:
         "Original chat text, broadcast titles and marker notes may contain identifiers.",
       analysisMethod: "local-statistics-v1",
-      scope,
+      scope: sharedScope,
     });
     for await (const event of scope?scopedEvents(journal,frozen,seq,scope,filtered,includeIdentity):journal.events(frozen)) {
       if (event.seq > seq) continue;
@@ -67,7 +75,7 @@ async function writeTimeline(journal, session, file, includeIdentity = false, sc
       yield line(maskEvent(event, startedAt, includeIdentity));
     }
     yield line({ type: "markers", markers: samples.resolved() });
-    const exported = filtered?scopedSummary(filtered,frozen,scope):{ ...summary };
+    const exported = filtered?scopedSummary(filtered,frozen,sharedScope):{ ...summary };
     if (!includeIdentity)
       exported.participants = exported.participants.map((p) => ({
         ...p,

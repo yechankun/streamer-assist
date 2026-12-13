@@ -31,6 +31,27 @@ function fixture(t) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;
 }
+test("large checkpoint writes preserve the original base64 format and hash after short writes", t => {
+  const store = new RecordStore(fixture(t), storage);
+  const value = { current: { title: "봄🌸".repeat(50000) } };
+  const write = fs.writeSync;
+  let writes = 0;
+  try {
+    fs.writeSync = (fd, data, ...args) => {
+      if (typeof data !== "string" || args[1] !== "latin1") return write(fd, data, ...args);
+      writes++;
+      return write(fd, data.slice(0, 27011), ...args);
+    };
+    store.save(value);
+  } finally { fs.writeSync = write; }
+  assert.ok(writes > 4);
+  const raw = fs.readFileSync(store.file);
+  assert.equal(Buffer.from(raw.toString(), 'base64').toString('base64'), raw.toString());
+  assert.deepEqual(store.load(), value);
+  store.save({ current: null });
+  const next = JSON.parse(storage.decryptString(Buffer.from(fs.readFileSync(store.file, 'utf8'), 'base64')));
+  assert.equal(next.recordRecovery.digest, crypto.createHash('sha256').update(raw).digest('hex'));
+});
 test("records and recoverable legacy backups are encrypted before plaintext is removed", (t) => {
   const directory = fixture(t),
     value = {

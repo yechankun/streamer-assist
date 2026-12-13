@@ -9,6 +9,22 @@ function fixture(t) {
   return { file, layout: new WorkspaceLayout(file) };
 }
 
+test("capture geometry keeps a compact size across restarts without restoring a source", t => {
+  const { layout, file } = fixture(t);
+  const box = { x: -820, y: 20, width: 700, height: 430 };
+  layout.update(value => { value.outputBounds = { ...box, id: "private", source: "raffle" }; });
+  const restored = new WorkspaceLayout(file).value;
+  assert.deepEqual(restored.outputBounds, box);
+  const primary = { x: 0, y: 0, width: 1920, height: 1040 };
+  assert.deepEqual(visibleBounds(restored.outputBounds, [{ workArea: primary }]), { ...box, x: 0 });
+  assert.deepEqual(visibleBounds(restored.outputBounds, [
+    { workArea: primary }, { workArea: { ...primary, x: -primary.width } },
+  ]), box);
+  assert.equal(normalize({ ...restored, outputBounds: { ...box, x: NaN } }).outputBounds, undefined);
+  assert.deepEqual(normalize({ ...restored, outputBounds: { ...box, width: 0, height: 1 } }).outputBounds,
+    { ...box, width: 480, height: 300 });
+});
+
 test("fullscreen F11 yields to shortcut capture and resumes after capture ends", () => {
   const { WorkspaceWindows } = require("../electron/workspace-windows.cjs");
   const { EventEmitter } = require("node:events");

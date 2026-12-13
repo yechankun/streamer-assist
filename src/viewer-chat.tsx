@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Icon } from "./icons";
 import { ParticipantName } from "./participant-name";
 import { ChatSpeechButton } from "./chat-speech";
+import { useChatVisibility } from "./chat-visibility";
 import { cancelScreenTransition } from "./presentation";
 import type { Participant, WinnerChatMessage } from "./audience-types";
 import "./viewer-chat.css";
@@ -16,21 +17,27 @@ export function ChatMessages({ lastMessage, messages, messageCount, active, labe
   lastMessage: WinnerChatMessage | null; messages: WinnerChatMessage[]; messageCount: number; active: boolean; label: string; controls?: ReactNode; characterMode?: boolean;
 }) {
   const list = useRef<HTMLOListElement>(null), follow = useRef(true), [following, setFollowing] = useState(true);
+  const { hidden } = useChatVisibility();
   useLayoutEffect(() => {
+    if (hidden) { follow.current = true; setFollowing(true); return; }
     const node = list.current; if (!node) return;
     const update = () => { if (active && follow.current) node.scrollTop = messageCount > 0 ? node.scrollHeight : 0; };
     update();
     const observer = new ResizeObserver(update); observer.observe(node);
     return () => observer.disconnect();
-  }, [messageCount, active, lastMessage?.token, characterMode]);
+  }, [messageCount, active, lastMessage?.token, characterMode, hidden]);
   const render = (message: WinnerChatMessage) => <><time dateTime={new Date(message.timestamp).toISOString()}>{chatClock.format(message.timestamp)}</time><p>{message.text}</p></>;
   return <div className={"winner-chat-layout" + (controls ? " has-controls" : "")}>
     {controls && <div className="winner-chat-toolbar">{controls}</div>}
-    <ol ref={list} className="winner-chat-messages" role="log" tabIndex={0} aria-label={label} aria-live="polite" aria-relevant="additions" onScroll={() => { const e = list.current; if (e) { follow.current = e.scrollHeight - e.scrollTop - e.clientHeight < 32; setFollowing(follow.current); } }}>
+    {hidden ? <div className="winner-chat-messages chat-hidden" role="status">
+      <Icon name="eyeOff" size={26} />
+      <strong>채팅을 가리고 음성을 멈췄어요</strong>
+      <span>다시 켜면 새 메시지부터 표시됩니다.</span>
+    </div> : <ol ref={list} className="winner-chat-messages" role="log" tabIndex={0} aria-label={label} aria-live="polite" aria-relevant="additions" onScroll={() => { const e = list.current; if (e) { follow.current = e.scrollHeight - e.scrollTop - e.clientHeight < 32; setFollowing(follow.current); } }}>
       {lastMessage && <li className="winner-chat-before" key="before">{render(lastMessage)}</li>}
       {messages.map((message, index) => <li className="winner-chat-current" key={"live:" + (message.id || message.receivedAt + ":" + index)}>{render(message)}</li>)}
-    </ol>
-    {!following && <button className="text-button winner-chat-follow" onClick={() => { follow.current = true; if (list.current) { list.current.scrollTop = list.current.scrollHeight;list.current.focus({preventScroll:true}); }setFollowing(true); }}>최신 채팅으로 <Icon name="arrow" size={14} /></button>}
+    </ol>}
+    {!hidden && !following && <button className="text-button winner-chat-follow" onClick={() => { follow.current = true; if (list.current) { list.current.scrollTop = list.current.scrollHeight;list.current.focus({preventScroll:true}); }setFollowing(true); }}>최신 채팅으로 <Icon name="arrow" size={14} /></button>}
   </div>;
 }
 

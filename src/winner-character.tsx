@@ -20,7 +20,7 @@ export function WinnerCharacter({seed,messageCount,active}:{seed:string;messageC
   if(fresh)setResponse(value=>value+1);
  },[messageCount,active,pageActive]);
  return <div className="winner-character-stage" aria-hidden="true" data-outfit={characterKey(look)} data-active={active&&pageActive} data-composite="retro-v9-artwork">
-  <div className="character-halo"/><div className="character-shadow"/><div className="character-portrait"><CharacterSprite look={look} idle/></div>
+  <div className="character-halo"/><div className="character-shadow"/><div className="character-portrait"><CharacterSprite look={look} idle={active&&pageActive}/></div>
   {response>0&&<span key={response} className="character-chat-response"/>}
  </div>;
 }

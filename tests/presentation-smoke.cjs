@@ -216,13 +216,11 @@ app.on("browser-window-created", (_event, window) => {
         ),
         "true",
       );
-      assert.ok(
-        await js(() =>
-          [...document.querySelectorAll(".broadcast-tally")].every((row) =>
-            row.innerText.includes("결과를 가렸습니다"),
-          ),
-        ),
-      );
+      assert.equal(await js(() => document.querySelector(".broadcast-stats strong").textContent), "비공개");
+      assert.ok(await js(() => {
+        const rows = [...document.querySelectorAll(".broadcast-tally")];
+        return rows.length >= 2 && rows.every(row => row.innerText.trim() === "—");
+      }));
       assert.equal(
         await js(() =>
           document

@@ -293,6 +293,10 @@
   flex: none;
   color: var(--accent-ink);
 }
+.telemetry-markers .panel-heading {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 .marker-form {
   display: flex;
   align-items: center;

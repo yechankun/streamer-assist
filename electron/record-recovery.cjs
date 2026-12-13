@@ -1,20 +1,32 @@
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 const {checkpointContext,checkpointMarkers}=require('./record-observations.cjs');
 const RECOVERY_TEMP=/^records\.enc\.(?:stage|write-(?:applied|planned)-[01])\.tmp$/;
-const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+// The encrypted parent can be several MiB during a busy draw. Read the
+// actual bytes on every checkpoint so external changes are still detected.
+function fileDigest(file) {
+  const digest = createHash('sha256');
+  const chunk = Buffer.allocUnsafe(64 * 1024);
+  const fd = fs.openSync(file, 'r');
+  try {
+    let count;
+    while ((count = fs.readSync(fd, chunk, 0, chunk.length, null)) !== 0)
+      digest.update(chunk.subarray(0, count));
+    return digest.digest('hex');
+  } finally { fs.closeSync(fd); }
+}
 function source(store){return fs.existsSync(store.file)?{kind:'primary',file:store.file}:fs.existsSync(store.legacy)?{kind:'legacy',file:store.legacy}:{kind:'none',file:null};}
 function regular(file){const stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink())throw Error('임시 기록 경로를 확인하세요.');return stat;}
 function read(file,storage){regular(file);return JSON.parse(storage.decryptString(Buffer.from(fs.readFileSync(file,'utf8'),'base64')));}
 function envelope(store,value){
   const parent=source(store);store.recoveryClock=Math.max(Date.now()*1000,(store.recoveryClock||0)+1);
-  return{version:1,sequence:store.recoveryClock,parent:parent.kind,digest:parent.file?hash(fs.readFileSync(parent.file)):null,
+  return{version:1,sequence:store.recoveryClock,parent:parent.kind,digest:parent.file?fileDigest(parent.file):null,
     applied:!!value[checkpointContext],markers:value[checkpointMarkers]||[]};
 }
 function sessions(value){return[value?.current,...(Array.isArray(value?.sessions)?value.sessions:[])].filter(session=>session&&typeof session.id==='string');}
 function manual(marker){return marker&&typeof marker.id==='string'&&(marker.kind==='manual'||!marker.kind&&!marker.evidence)&&typeof marker.label==='string'&&marker.label.length<=300&&Number.isFinite(marker.at)&&marker.at>=0&&typeof marker.timecode==='string';}
 function engineState(value){return value&&/^[a-f0-9]{64}$/i.test(value.identitySalt)&&Array.isArray(value.sessions)&&value.audience&&typeof value.audience==='object'&&!Array.isArray(value.audience);}
 function recover(store,base){
-  const parent=source(store),digest=parent.file?hash(fs.readFileSync(parent.file)):null,primaryTime=parent.file?regular(parent.file).mtimeMs:0;
+  const parent=source(store),digest=parent.file?fileDigest(parent.file):null,primaryTime=parent.file?regular(parent.file).mtimeMs:0;
   const names=fs.readdirSync(store.directory).filter(name=>name==='records.enc.tmp'||RECOVERY_TEMP.test(name)),pending=[];
   for(const name of names){
     const file=path.join(store.directory,name);let value;try{value=read(file,store.storage);}catch{continue;}
@@ -57,7 +69,7 @@ function writeSlot(store,applied){
   return slots.sort((a,b)=>age(a)-age(b))[0];
 }
 function clearStaged(store,{committed=false}={}){
-  const parent=source(store),digest=parent.file?hash(fs.readFileSync(parent.file)):null;
+  const parent=source(store),digest=parent.file?fileDigest(parent.file):null;
   for(const name of fs.readdirSync(store.directory).filter(name=>RECOVERY_TEMP.test(name))){
     const file=path.join(store.directory,name);regular(file);
     if(!committed){let value;try{value=read(file,store.storage);}catch{}const intent=value?.recordRecovery;

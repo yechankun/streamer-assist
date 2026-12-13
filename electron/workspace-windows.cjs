@@ -6,7 +6,9 @@ const { libraryOf, putDocument, validRouletteId, purgeYoutubeLibrary, pendingRou
 const point = value => value && Number.isFinite(value.x) && Number.isFinite(value.y) && Math.abs(value.x) < 100000 && Math.abs(value.y) < 100000;
 const inside = (p, r) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 class WorkspaceWindows {
-  constructor({ main, BrowserWindow, screen, file, icon, dev, hidden, broadcast, onSettings, onBlur, onMainChanged, onMainClose, onClosed, onHidden, isShortcutCapturing, drawAnimations, resolveImport, onLegacyClassified }) {
+  constructor({ main, BrowserWindow, screen, file, icon, dev, hidden, broadcast, onSettings, onBlur, onMainChanged, onMainClose, onClosed, onHidden, isShortcutCapturing, drawAnimations, resolveImport, onLegacyClassified, onPrepare, onWorkspaceChange }) {
+    this.onPrepare = onPrepare;
+    this.onWorkspaceChange = onWorkspaceChange;
     Object.assign(this, { main, BrowserWindow, screen, icon, dev, hidden, broadcast, onSettings, onBlur, onMainChanged, onMainClose, onClosed, onHidden, isShortcutCapturing, drawAnimations, resolveImport, onLegacyClassified });
     this.layout = new WorkspaceLayout(file);
     this.windows = new Map([["main", main]]);
@@ -114,12 +116,16 @@ class WorkspaceWindows {
       epochs: this.epochs, topbarPeek: this.topbarPeeks?.has(windowId) || false,
       drop: this.drag?.target?.windowId === windowId ? { id: this.drag.id, before: this.drag.target.before } : null };
   }
-  emit() { for (const win of this.all()) win.webContents.send("assist:workspace-state", this.snapshot(win)); }
+  emit() {
+    this.onWorkspaceChange?.();
+    for (const win of this.all()) win.webContents.send("assist:workspace-state", this.snapshot(win));
+  }
   restore() {
     for (const entry of this.layout.value.windows) if (entry.id !== "main") this.create(entry.id);
     this.emit();
   }
   trackBounds(id, win) {
+    this.onPrepare?.(win);
     this.rememberBounds(win);
     win.on("hide", () => this.onHidden?.(win));
     win.on("minimize", () => this.onHidden?.(win));
@@ -399,7 +405,10 @@ class WorkspaceWindows {
         const draft = { ...this.draft(payload.id), [payload.key]: payload.value };
         if (JSON.stringify(draft).length > 262144) throw new Error("탭 입력 내용이 너무 큽니다.");
         if(entry.tab.kind==='roulette'&&payload.key.startsWith('roulette.'))this.saveRoulette(payload.id,draft);
-        this.drafts.set(payload.id, draft); if (payload.key === "roulette.spinEndsAt") this.emit(); return;
+        this.drafts.set(payload.id, draft);
+        if (payload.key === "roulette.spinEndsAt") this.emit();
+        else if (entry.tab.kind === "roulette" && ["roulette.view", "roulette.dismissedRun", "roulette.items", "roulette.title"].includes(payload.key)) this.onWorkspaceChange?.();
+        return;
       }
       case "open": {
         let id = payload.id;

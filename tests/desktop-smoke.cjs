@@ -333,6 +333,16 @@ app.on("browser-window-created", (_event, window) => {
           JSON.stringify(process.env.STREAMER_ASSIST_SHORTCUT) +
           " })",
       );
+      const memoryToggle = `document.querySelector('[aria-label="메모리 절약 모드"]')`;
+      const acceleration = app.isHardwareAccelerationEnabled();
+      for (const enabled of [true, false]) {
+        await window.webContents.executeJavaScript(memoryToggle + ".click()");
+        await waitFor(() => window.webContents.executeJavaScript(
+          memoryToggle + ".getAttribute('aria-checked') === '" + enabled + "'"),
+          "memory preference updated");
+        assert.equal(JSON.parse(fs.readFileSync(path.join(profile, "preferences.json"), "utf8")).lowMemory, enabled);
+        assert.equal(app.isHardwareAccelerationEnabled(), acceleration);
+      }
       await window.webContents.executeJavaScript(
         "document.querySelector('[aria-label=\"시스템 트레이 사용\"]').click()",
       );

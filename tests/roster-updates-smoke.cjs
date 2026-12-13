@@ -16,7 +16,17 @@ app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load
   }
   for(const change of ['add','rename','control']){
    phase='#544 '+change;const labels=Array.from({length:100},(_,i)=>String(i+1).padStart(3,'0')+' '+'가'.repeat(i%5===4?1:14));await seed(labels,40,1000,700);const first=await names(),second=await move(1),third=await move(1),initialReads=reads;
-   if(change==='add')send(100,'101 새 참가자');else if(change==='rename')send(99,'100 바뀐 마지막 이름');await call('state');if(change!=='control')await waitFor(()=>reads>initialReads,'refreshed roster');await settleUI(win);assert.deepEqual(await names(),third,'current page remains anchored');const backSecond=await move(-1),backFirst=await move(-1),same=JSON.stringify([first,second])===JSON.stringify([backFirst,backSecond]);
+   if(change==='add')send(100,'101 새 참가자');else if(change==='rename')send(99,'100 바뀐 마지막 이름');
+   await call('state');
+   if(change==='rename'||(before&&change==='add'))await waitFor(()=>reads>initialReads,'refreshed roster');
+   await settleUI(win);
+   if(change==='add'&&!before)assert.equal(reads,initialReads,'no request for names past a full page');
+   assert.deepEqual(await names(),third,'current page remains anchored');
+   const backSecond=await move(-1),backFirst=await move(-1),same=JSON.stringify([first,second])===JSON.stringify([backFirst,backSecond]);
+   if(!before&&change!=='control'){
+     const last=await move(-1);
+     assert.equal(last.at(-1),change==='add'?'101 새 참가자':'100 바뀐 마지막 이름','wrapped page includes latest changes');
+   }
    console.log('Roster boundary comparison: '+JSON.stringify({change,first:first.map(s=>s.slice(0,3)),second:second.map(s=>s.slice(0,3)),third:third.map(s=>s.slice(0,3)),backFirst:backFirst.map(s=>s.slice(0,3)),backSecond:backSecond.map(s=>s.slice(0,3))}));if(before&&change!=='control')assert.equal(same,false);else{assert.deepEqual(backSecond,second);assert.deepEqual(backFirst,first);}console.log((before&&change!=='control'?'REPRO':'PASS')+' #544 '+JSON.stringify({change,first:first.map(s=>s.slice(0,3)),second:second.map(s=>s.slice(0,3)),third:third.map(s=>s.slice(0,3)),backFirst:backFirst.map(s=>s.slice(0,3)),backSecond:backSecond.map(s=>s.slice(0,3))}));
   }
   clearTimeout(timeout);app.quit();

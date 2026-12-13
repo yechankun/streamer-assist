@@ -5,7 +5,7 @@ const { siteConfig } = require("./site-config.cjs");
 const { alternateLinks, websiteStructuredData } = require("./site-seo.cjs");
 
 function homePage(english, publicUrl) {
-  const captureVersion = "0.4.14";
+  const captureVersion = "0.4.15";
   const t = (ko, en) => english ? en : ko;
   const privacy = english ? "privacy.en.html" : "privacy.html";
   const guide = "https://github.com/yechankun/streamer-assist/blob/main/docs/" + (english ? "user-guide.md" : "user-guide.ko.md");
@@ -84,6 +84,16 @@ function homePage(english, publicUrl) {
       <div class="screen-pair">
         <figure class="app-preview"><a href="assets/screenshots/timeline-ready.png"><img src="assets/screenshots/timeline-ready.png" width="1280" height="800" loading="lazy" alt="${t("방송 감지 상태와 기록 시작 버튼이 보이는 방송 전 타임라인", "Pre-stream timeline with broadcast detection and the start recording button")}"></a><figcaption>${t("방송 전 타임라인", "Before the stream")}</figcaption></figure>
         <figure class="app-preview"><a href="assets/screenshots/ai-analysis.png"><img src="assets/screenshots/ai-analysis.png" width="1280" height="800" loading="lazy" alt="${t("분석 질문 옆에 저장된 시청자 반응 분석 결과가 열린 화면", "A question about viewer reactions alongside a saved analysis result")}"></a><figcaption>${t("AI 분석 결과", "Saved AI analysis")}</figcaption></figure>
+      </div>
+    </section>
+    <section id="output" class="section" aria-labelledby="output-title">
+      <div class="section-heading"><p class="eyebrow">${t("송출 창", "Audience window")}</p>
+        <h2 id="output-title">${t("설정을 여는 동안에도 시청자는 추첨을 봅니다", "Keep the raffle on screen while you adjust settings")}</h2>
+        <p>${t("상단 모니터 버튼을 누르고 OBS에서 ‘Streamer Assist · 송출’ 창을 캡처하세요. 쉬는 시간에는 타이머를 띄우고, 투표 결과는 확인한 뒤 공개할 수 있습니다.", "Press the monitor button and capture Streamer Assist · 송출 in OBS. Show a break timer or review poll results before revealing them.")}</p>
+      </div>
+      <div class="screen-pair">
+        <figure class="app-preview"><a href="assets/screenshots/output-operator.png"><img src="assets/screenshots/output-operator.png" width="1280" height="800" loading="lazy" alt="${t("추첨 중 송출 메뉴가 열린 작업 창", "Raffle with the output menu open")}"></a><figcaption>${t("방송인의 작업 창", "Operator window")}</figcaption></figure>
+        <figure class="app-preview"><a href="assets/screenshots/output-raffle.png"><img src="assets/screenshots/output-raffle.png" width="1280" height="720" loading="lazy" alt="${t("참여 방법과 참여자 명단이 보이는 송출 창", "Entry instructions and participants on stream")}"></a><figcaption>${t("같은 순간 시청자가 보는 화면", "What viewers see at the same moment")}</figcaption></figure>
       </div>
     </section>
     <section id="winner-preview" class="section" aria-labelledby="winner-preview-title">

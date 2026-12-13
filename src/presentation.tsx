@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRoundActivityClock, usePageActive } from "./activity";
 import { flushSync } from "react-dom";
 import { Icon } from "./icons";
 import { LiveStageTimer } from "./live-stage";
 import { PollResultsButton } from "./poll-results";
+import { useOutputRound } from "./output-target";
+import { VoteFill } from "./vote-fill";
 
 let screenTransition: ViewTransition | null = null;
 export function cancelScreenTransition() {
@@ -35,23 +37,26 @@ export function AnimatedNumber({
   animate?: boolean;
 }) {
   const [display, setDisplay] = useState(value);
-  const previous = useRef(value);
+  const previous = useRef({ value, time: -Infinity });
   const active = usePageActive();
-  useEffect(() => {
-    const from = previous.current;
-    previous.current = value;
-    if (!animate || !active || from === value) { setDisplay(value); return; }
-    let frame: number;
+  useLayoutEffect(() => {
+    const { value: from, time } = previous.current;
     const started = performance.now();
-    const tick = (now: number) => {
-      const progress = Math.min(1, (now - started) / 550);
-      setDisplay(
-        Math.round(from + (value - from) * (1 - Math.pow(1 - progress, 3))),
-      );
-      if (progress < 1) frame = requestAnimationFrame(tick);
+    if (from !== value) previous.current = { value, time: started };
+    // During bursts show the latest tally immediately. A single vote needs
+    // no in-between numbers, even on a 240 Hz monitor.
+    if (!animate || !active || Math.abs(value - from) < 2 || started - time < 400) {
+      setDisplay(value);
+      return;
+    }
+    const tick = () => {
+      const progress = Math.min(1, (performance.now() - started) / 400);
+      const next = Math.round(from + (value - from) * (1 - (1 - progress) ** 3));
+      setDisplay(next);
+      if (next !== value) timer = window.setTimeout(tick, 40);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    let timer = window.setTimeout(tick, 40);
+    return () => window.clearTimeout(timer);
   }, [value, active, animate]);
   return (
     <span className="animated-number">
@@ -111,7 +116,15 @@ export function PollPresentation({
   onRoulette: () => void;
   onVisibilityChange: () => void;
 }) {
-  const hidden=poll.resultsHidden===true;
+  const concealed = poll.resultsHidden === true;
+  const published = useOutputRound(poll.id);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  // The local preview must never change shared visibility, permit a wheel
+  // import, or survive a change of tab, audience selection or round.
+  const canPreview = published && concealed && !poll.active && !nativePending && !!counts;
+  const preview = canPreview && previewId === poll.id;
+  useEffect(() => { if (!preview && previewId) setPreviewId(null); }, [preview, previewId]);
+  const hidden = concealed && !preview;
   const closing=poll.active&&poll.mode==='native'&&Number.isFinite(poll.closeRequestedAt);
   const now = useRoundActivityClock(poll.id,poll.active, poll.active&&!closing ? poll.endsAt ?? undefined : undefined);
   const total = counts?.reduce((sum, count) => sum + count, 0) ?? 0;
@@ -134,7 +147,7 @@ export function PollPresentation({
       <div className="broadcast-toolbar">
         <span className={poll.active && !entryNotice ? "stage-status live" : "stage-status"}>
           <i className="dot" />
-          {poll.active ? closing?'종료 요청 중':entryNotice || "투표 중" : nativePending || hidden ? "투표 종료" : poll.youtubeTallySource==='legacy-stored'?"저장된 결과":"최종 결과"}
+          {preview ? "이 창에서만 보는 중" : poll.active ? closing?'종료 요청 중':entryNotice || "투표 중" : nativePending || hidden ? "투표 종료" : poll.youtubeTallySource==='legacy-stored'?"저장된 결과":"최종 결과"}
         </span>
         <div className="stage-sources">
           {sources.map((source) => (
@@ -206,13 +219,10 @@ export function PollPresentation({
                 aria-valuemin={showPercent ? 0 : undefined}
                 aria-valuemax={showPercent ? 100 : undefined}
               >
-                {!nativePending && <div
-                  className="broadcast-fill"
-                  style={{ width: (hidden ? 0 : percent) + "%" }}
-                />}
+                {!nativePending && <VoteFill share={hidden ? null : percent / 100} />}
                 <div className="broadcast-tally">
                   {hidden ? (
-                    <span>{poll.active ? "결과를 가렸습니다" : "—"}</span>
+                    <span>—</span>
                   ) : !counts ? <span>집계 대기</span> : (
                     <>
                       <b>
@@ -245,17 +255,24 @@ export function PollPresentation({
           >
             <Icon name="stop" size={18} /> 투표 종료
           </button>
-        ) : !hidden && !nativePending && counts && total === 0 ? (
+        ) : !concealed && !nativePending && counts && total === 0 ? (
           <button className="primary stage-primary" onClick={onNew}>새 투표</button>
         ) : (
           <>
-            <button
-              className="primary stage-primary"
-              disabled={hidden || !canRoulette || busy}
-              onClick={onRoulette}
-            >
-              <Icon name="roulette" size={18} /> 결과로 룰렛
-            </button>
+            {canPreview ? (
+              <button type="button" className="primary stage-primary poll-local-preview"
+                aria-pressed={preview} onClick={() => setPreviewId(preview ? null : poll.id)}>
+                <Icon name={preview ? "eyeOff" : "eye"} size={18} />{preview ? "다시 가리기" : "여기서만 보기"}
+              </button>
+            ) : (
+              <button
+                className="primary stage-primary"
+                disabled={concealed || !canRoulette || busy}
+                onClick={onRoulette}
+              >
+                <Icon name="roulette" size={18} /> 결과로 룰렛
+              </button>
+            )}
             <button className="secondary" onClick={onNew}>
               새 투표
             </button>
@@ -264,12 +281,12 @@ export function PollPresentation({
         </div>
         <button
           className="text-button hide-results"
-          aria-pressed={hidden}
+          aria-pressed={concealed}
           disabled={busy}
           onClick={onVisibilityChange}
         >
-          <Icon name={hidden ? "eyeOff" : "eye"} size={17} />
-          {hidden ? "결과 보기" : "결과 가리기"}
+          <Icon name={concealed ? published ? "broadcast" : "eye" : "eyeOff"} size={17} />
+          {concealed ? published ? "송출에 공개" : "결과 보기" : "결과 가리기"}
         </button>
       </div>
     </section>

@@ -3,6 +3,18 @@ import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 import "./poll-results.css";
 
+export function PollVisibilityOption({ checked, disabled, onChange, native = false }: {
+  checked: boolean; disabled: boolean; onChange: (checked: boolean) => void; native?: boolean;
+}) {
+  return <div className="poll-start-visibility">
+    <label className="check-label">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+      처음부터 결과 가리기
+    </label>
+    {checked && native && <small>앱에서만 가립니다. YouTube 자체 투표 화면에는 적용되지 않습니다.</small>}
+  </div>;
+}
+
 type Result = {
   id: string; question: string; options: string[]; counts: number[]; mode: string;
   platforms?: string[]; dataPlatforms?: string[]; youtubeCounts?: number[] | null;
@@ -22,12 +34,53 @@ export function PollResultsButton({ kind }: { kind: "poll" | "donation" }) {
     {open && createPortal(<PollResultsDialog kind={kind} onClose={() => setOpen(false)} />, document.body)}
   </>;
 }
+function ResultDetail({ result, checkingFinal, onRefresh }: {
+  result: Result; checkingFinal: boolean; onRefresh: () => void;
+}) {
+  // The parent keys this view by round and saved visibility. Refreshing counts
+  // preserves a preview, but switching rounds or closing the dialog discards it.
+  const privateResult = result.resultsHidden === true;
+  const [hidden, setHidden] = useState(privateResult);
+  const native = result.mode === "native";
+  const waiting = native && (result.youtubeCounts == null || !result.youtubeTallyFinal);
+  const hasChat = result.platforms?.some(platform => platform !== "youtube") ||
+    result.dataPlatforms?.some(platform => platform !== "youtube");
+  const counts = hidden || (waiting && !hasChat) ? null : result.counts.map((count, i) =>
+    (native && !hasChat ? 0 : count) + (!waiting && native ? result.youtubeCounts?.[i] || 0 : 0));
+  const total = counts?.reduce((sum, count) => sum + count, 0);
+  const status = waiting ? (result.youtubeTallyUnavailable ? "YouTube 최종 집계 확인 필요" : "YouTube 최종 집계 대기")
+    : result.youtubeTallySource === "legacy-stored" ? "저장된 결과" : "최종 결과";
+  const action = privateResult ? (hidden ? "여기서만 보기" : "다시 가리기")
+    : hidden ? "여기서 보기" : "여기서 가리기";
+  return <section className="poll-result-detail" aria-label="선택한 투표 결과">
+    <div className="poll-result-controls">
+      <span className="field-caption" role="status">
+        {hidden ? privateResult ? "결과 가림" : "이 창에서만 가림" : status}
+        {privateResult && !hidden && <strong>이 창에서만 보는 중</strong>}
+      </span>
+      {waiting && result.youtubeTallyUnavailable && <button type="button" className="text-button"
+        disabled={checkingFinal} onClick={onRefresh}>다시 확인</button>}
+      <button type="button" className="secondary poll-result-preview" aria-pressed={hidden}
+        title="송출과 저장된 결과에는 영향을 주지 않습니다."
+        onClick={() => setHidden(value => !value)}>
+        <Icon name={hidden ? "eye" : "eyeOff"} size={16} />{action}
+      </button>
+    </div>
+    <h3>{result.question}</h3><time>{time(result)}</time>
+    <ol>{result.options.map((option, i) => <li key={i}>
+      <span>{option}</span><strong>{counts ? counts[i] + "표" : "—"}</strong>
+      {!waiting && counts && <div className="poll-result-track"><i style={{ width: (total ? counts[i] / total * 100 : 0) + "%" }} /></div>}
+    </li>)}</ol>
+    <p className="poll-result-total">{waiting ? "채팅 집계" : "총 투표수"}
+      <strong>{hidden ? "비공개" : total === undefined ? "집계 대기" : total + "표"}</strong>
+    </p>
+  </section>;
+}
 function PollResultsDialog({ kind, onClose }: { kind: "poll" | "donation"; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), heading = useId();
   const [page, setPage] = useState<Page>({ total: 0, items: [] });
   const [selected, setSelected] = useState<string | null>(null), [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true), [error, setError] = useState("");
-  const [changingVisibility,setChangingVisibility]=useState(false);
   const [checkingFinal,setCheckingFinal]=useState(false);
   const limit = 20;
   useLayoutEffect(() => {
@@ -57,21 +110,6 @@ function PollResultsDialog({ kind, onClose }: { kind: "poll" | "donation"; onClo
     return () => { active = false; window.clearInterval(timer); };
   }, [kind, offset]);
   const result = page.items.find(row => row.id === selected);
-  const native = result?.mode === "native";
-  const waiting = !!native && (result?.youtubeCounts == null || !result?.youtubeTallyFinal);
-  const hasChat = result?.platforms?.some(platform => platform !== "youtube") || result?.dataPlatforms?.some(platform => platform !== "youtube");
-  const counts = result?.counts.map((count, i) => (native && !hasChat ? 0 : count) + (!waiting && native ? result.youtubeCounts?.[i] || 0 : 0)) || [];
-  const total = counts.reduce((sum, count) => sum + count, 0);
-  const hiddenCount = (waiting && !hasChat)||result?.resultsHidden;
-  const changeVisibility=async()=>{
-    if(!result)return;setChangingVisibility(true);setError('');
-    try{
-      const reply=await window.assist?.call('poll-results-visibility',{kind,id:result.id,hidden:!result.resultsHidden});
-      if(!reply?.ok)throw Error(reply?.error||'결과 표시를 변경하지 못했습니다.');
-      setPage(page=>({...page,items:page.items.map(row=>row.id===result.id?{...row,resultsHidden:!result.resultsHidden}:row)}));
-    }catch(cause){setError(cause instanceof Error?cause.message:'결과 표시를 변경하지 못했습니다.');}
-    finally{setChangingVisibility(false);}
-  };
   const refreshFinal=async()=>{
     if(!result)return;setCheckingFinal(true);setError('');
     try{
@@ -88,17 +126,8 @@ function PollResultsDialog({ kind, onClose }: { kind: "poll" | "donation"; onClo
       <p className="poll-results-empty">완료된 투표가 없습니다.</p> : <div className="poll-results-body">
         <nav aria-label="완료된 투표 목록">{page.items.map(row => <button type="button" key={row.id} aria-pressed={row.id === selected}
           onClick={() => setSelected(row.id)}><strong>{row.question}</strong><time>{time(row)}</time></button>)}</nav>
-        {result && <section className="poll-result-detail" aria-label="선택한 투표 결과">
-          <span className="field-caption" role="status">{result.resultsHidden?'결과 가림':waiting ? result.youtubeTallyUnavailable?'YouTube 최종 집계 확인 필요':"YouTube 최종 집계 대기" : result.youtubeTallySource==='legacy-stored'?'저장된 결과':"최종 결과"}</span>
-          {waiting&&result.youtubeTallyUnavailable&&<button type="button" className="text-button" disabled={checkingFinal} onClick={()=>void refreshFinal()}>다시 확인</button>}
-          <button type="button" className="text-button" disabled={changingVisibility} aria-pressed={result.resultsHidden===true} onClick={()=>void changeVisibility()}>{result.resultsHidden?'결과 보기':'결과 가리기'}</button>
-          <h3>{result.question}</h3><time>{time(result)}</time>
-          <ol>{result.options.map((option, i) => <li key={i}>
-            <span>{option}</span><strong>{hiddenCount ? "—" : counts[i] + "표"}</strong>
-            {!waiting&&!result.resultsHidden && <div className="poll-result-track"><i style={{ width: (total ? counts[i] / total * 100 : 0) + "%" }} /></div>}
-          </li>)}</ol>
-          <p className="poll-result-total">{waiting ? "채팅 집계" : "총 투표수"}<strong>{result.resultsHidden?'비공개':hiddenCount ? "집계 대기" : total + "표"}</strong></p>
-        </section>}
+        {result && <ResultDetail key={[kind, offset, result.id, result.resultsHidden === true].join(":")}
+          result={result} checkingFinal={checkingFinal} onRefresh={() => void refreshFinal()} />}
       </div>}
     {page.total > limit && <footer><button type="button" className="secondary" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>이전</button>
       <span>{Math.floor(offset / limit) + 1} / {Math.ceil(page.total / limit)}</span>

@@ -2,8 +2,8 @@ export type SpeechChoice = { backend: "native" | "browser"; voice: string; lang:
 export type SpeechVoice = SpeechChoice & { name: string };
 export type SpeechStatus = { channel: string; session?: string; active: boolean; resumed?: boolean; shared?: boolean; firstRead?: boolean; error?: string; cancelUtterance?:number; utterance?: { id: number; text: string }; selection?: SpeechChoice | null; revision?: number; restartChannel?: string };
 export type SpeechReply = { ok: boolean; error?: string; data?: { active?: boolean; firstRead?: boolean; accepted?: boolean; fallbackLocal?: boolean; voice?: string; voices?: { name: string; lang: string }[]; selection?: SpeechChoice | null; revision?: number } };
-export type SpeechRequest = { channel: string; session?: string; text?: string; token?:string; choice?: SpeechChoice | null; preview?: boolean; readOpening?: boolean; activation?: "open" | "preference" | "manual"; id?: number; error?: boolean; revision?: number; position?:number; character?:number };
-export type SpeechAction = "start" | "speak" | "stop" | "complete" | "progress" | "inventory" | "selection" | "select";
+export type SpeechRequest = { channel: string; hidden?: boolean; session?: string; text?: string; token?:string; choice?: SpeechChoice | null; preview?: boolean; readOpening?: boolean; activation?: "open" | "preference" | "manual"; id?: number; error?: boolean; revision?: number; position?:number; character?:number };
+export type SpeechAction = "start" | "speak" | "stop" | "complete" | "progress" | "inventory" | "selection" | "select" | "visibility";
 
 export function speechPreviewText(lang = "ko-KR") {
   const language = lang.replace(/_/g, "-").split("-")[0].toLowerCase();

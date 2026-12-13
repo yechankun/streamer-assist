@@ -12,8 +12,19 @@ const timer=setTimeout(()=>{console.error('AI settings UX timeout at '+phase);ap
 const js=(win,fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')');
 async function call(win,action,payload={}){const result=await js(win,(a,p)=>window.assist.call(a,p),action,payload);assert.ok(result.ok,result.error);return result.data;}
 async function workspace(win,action,payload={}){const result=await js(win,(a,p)=>window.assist.workspace(a,p),action,payload);assert.ok(result.ok,result.error);return result.data;}
-async function click(win,selector){await js(win,s=>{const el=document.querySelector(s);if(!el||el.disabled)throw Error('Missing or disabled '+s);el.focus();el.click();},selector);await settleUI(win);}
-async function select(win,selector,value){await js(win,(s,v)=>{const el=document.querySelector(s);if(!el||el.disabled)throw Error('Missing or disabled '+s);el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));},selector,value);await settleUI(win);}
+async function click(win,selector){
+  const status=await js(win,s=>{const el=document.querySelector(s);if(!el||el.disabled)return el?'disabled':'missing';el.focus();el.click();return 'clicked';},selector);
+  assert.equal(status,'clicked',selector+' was '+status);await settleUI(win);
+}
+async function select(win,selector,value){
+  const status=await js(win,(s,v)=>{
+    const el=document.querySelector(s);
+    if(!el||el.disabled)return el?'disabled':'missing';
+    if(![...el.options].some(option=>!option.disabled&&option.value===v))return 'option unavailable';
+    el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));return 'selected';
+  },selector,value);
+  assert.equal(status,'selected',selector+' was '+status);await settleUI(win);
+}
 async function settings(win){await workspace(win,'open',{id:'settings',section:'ai'});await waitFor(()=>js(win,()=>!!document.querySelector('.ai-settings .ai-model-controls')),'AI settings');await settleUI(win);}
 async function check(label,fn){phase=label;try{await fn();console.log('PASS: '+label);}catch(error){console.error('FAIL: '+label+': '+error.stack);failures.push(label+': '+error.message);}}
 (async()=>{
@@ -32,9 +43,22 @@ async function check(label,fn){phase=label;try{await fn();console.log('PASS: '+l
         await waitFor(()=>{other=BrowserWindow.getAllWindows().find(row=>row!==win&&row.webContents.getURL()&&new URL(row.webContents.getURL()).searchParams.get('workspace')===clone.windowId);return!!other;},'second window');
         await waitFor(()=>js(other,()=>!!document.querySelector('[data-workspace-ready="true"]')),'second workspace');await settings(other);await settings(win);
         await check('an effort-only edit in a second open settings page preserves the newest model',async()=>{
+          await waitFor(()=>js(win,()=>!document.querySelector('[aria-label="AI 추론 정도"]')?.disabled),'initial effort choices');
+          await js(win,()=>{
+            // Observe the commit that changes the model, before the new model's
+            // asynchronous options can arrive. A polling test may miss this frame.
+            const controls=document.querySelector('.ai-model-controls');
+            const observer=new MutationObserver(()=>{
+              if(controls.querySelector('[aria-label="AI 모델"]').value!=='model-b')return;
+              window.__previousEffortSelectable=!controls.querySelector('[aria-label="AI 추론 정도"]').disabled;
+              observer.disconnect();
+            });
+            observer.observe(controls,{subtree:true,attributes:true,childList:true});
+          });
           await select(other,'[aria-label="AI 모델"]','model-b');await click(other,'.ai-settings-footer button.primary');
           await waitFor(()=>service.config(service.provider('openai')).model==='model-b','model saved in other window');
           await waitFor(()=>js(win,()=>document.querySelector('[aria-label="AI 모델"]')?.value==='model-b'),'other settings reflects saved model');
+          assert.equal(await js(win,()=>window.__previousEffortSelectable),false,'the previous model effort must not be selectable on the new model');
           await waitFor(()=>js(win,()=>{const el=document.querySelector('[aria-label="AI 추론 정도"]');return el&&!el.disabled&&!!el.querySelector('option[value="high"]');}),'updated model effort options');
           await select(win,'[aria-label="AI 추론 정도"]','high');await click(win,'.ai-settings-footer button.primary');
           await waitFor(()=>service.config(service.provider('openai')).effort==='high','effort saved');assert.equal(service.config(service.provider('openai')).model,'model-b');

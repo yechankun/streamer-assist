@@ -13,11 +13,22 @@ const {
   screen,
   powerMonitor,
 } = require("electron");
+// Prefer smaller heaps for short-lived chat and checkpoint objects. The
+// Electron main isolate already exists, while renderers start later. Keep
+// custom renderer flags intact and never impose a fixed heap limit.
+require("node:v8").setFlagsFromString("--optimize-for-size");
+if (!app.commandLine.hasSwitch("js-flags")) {
+  app.commandLine.appendSwitch("js-flags", "--optimize-for-size");
+}
 const { WorkspaceWindows } = require("./workspace-windows.cjs");
+const { OutputWindow } = require("./output-window.cjs");
+const { setWindowExclusion, changeWorkspaceExclusion, incompleteExclusion } = require("./workspace-capture.cjs");
 const { WorkspaceLayout } = require('./workspace-layout.cjs');
 const { purgeYoutubeLibrary } = require('./roulette-library.cjs');
 const { resolveRouletteImport, normalizeRouletteOrigin, youtubeRouletteOrigin } = require('./roulette-origin.cjs');
 const { LocalSpeech } = require("./local-speech.cjs");
+const { ChatVisibility } = require("./chat-visibility.cjs");
+const chatVisibility = new ChatVisibility();
 const speech = new LocalSpeech({
   canResume: owner => {
     const context = chatSpeechContext(owner);
@@ -34,7 +45,7 @@ const path = require("node:path");
 const { Engine, timecode } = require("./engine.cjs");
 const {RoundClocks}=require('./round-clocks.cjs');
 const { withoutDeletedHighlights } = require("./chat-window.cjs");
-const { raffleEntryNotice } = require("./raffle-entry-notice.mjs");
+const { raffleEntryState } = require("./raffle-entry-notice.mjs");
 const { pollEntryState } = require("./poll-entry-state.mjs");
 const { platformNames,onlyDemo } = require('./participation-platforms.cjs');
 const { RecordStore } = require("./record-store.cjs");
@@ -45,8 +56,9 @@ const {previewSource}=require('./chat-preview-source.cjs');
 const {participantKey}=require('./chat-analysis.cjs');
 const { TimelineStore } = require("./timeline-store.cjs");
 const { exportTimeline } = require("./timeline-export.cjs");
+const { editorTimeline, editorTimelineDialog } = require("./editor-timeline.cjs");
 const { writeExport, settleExports } = require('./export-files.cjs');
-const {exportScope,describeExportScope}=require('./export-scope.cjs');
+const {exportScope,exportScopeMetadata,describeExportScope}=require('./export-scope.cjs');
 const {sessionLabel,sessionExportStem}=require('./session-label.mjs');
 const { resolveSessionMarkers } = require("./marker-samples.cjs");
 const {
@@ -75,12 +87,31 @@ const aiObservers = new WeakSet();
 // Draggable header regions trigger a native menu rather than a DOM contextmenu.
 app.on("browser-window-created", (_event, win) => {
   win.on("system-context-menu", event => event.preventDefault());
-  win.on("show", () => broadcast(true, win));
+  win.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || !input.control || !input.shift || input.alt || input.meta ||
+        !preferences || preferences.capturing) return;
+    const hideChat = input.code === "KeyH";
+    if (!hideChat && (input.code !== "KeyB" || !output?.win)) return;
+    if (preferences.value.shortcut === (hideChat ? "CommandOrControl+Shift+H" : "CommandOrControl+Shift+B")) return;
+    if (win !== output?.win && !workspace?.all().includes(win)) return;
+    event.preventDefault();
+    if (input.isAutoRepeat) return;
+    if (hideChat) setChatVisibility(true);
+    else output.standby();
+  });
+  win.on("show", () => {
+    if (preferences?.value.excludeWorkspaceCapture && workspace?.all().includes(win) && !win.isContentProtected()) {
+      try { setWindowExclusion(win, true); }
+      catch { setNotice("작업 창 캡처 제외를 확인하세요."); }
+    }
+    broadcast(true, win);
+  });
   win.on("restore", () => broadcast(true, win));
   win.webContents.on("did-start-loading", () => aiObservers.delete(win));
 });
 let window,
   workspace,
+  output,
   tray,
   engine,
   platforms,
@@ -129,7 +160,7 @@ const publisher = new StatePublisher({
   build: createSnapshot,
   send: (target, snapshot) => target.webContents.send("assist:state", {
     ...snapshot, windowFrame: { maximized: target.isMaximized(), fullscreen: target.isFullScreen() },
-    viewerChat: engine.viewerChats.snapshot(target.id),
+    viewerChat: chatVisibility.project(engine.viewerChats.snapshot(target.id)),
     settings: { ...snapshot.settings, shortcutCapturing: preferences.capturing && captureWindow === target },
   }),
 });
@@ -144,6 +175,10 @@ if (dev) {
     if (message?.type === "dev-shutdown") app.quit();
   });
 }
+// Electron needs this before ready, after choosing the development profile.
+const preferencesFile = path.join(app.getPath("userData"), "preferences.json");
+const lowMemoryActive = process.argv.includes("--low-memory") || Preferences.lowMemoryAtStartup(preferencesFile);
+if (lowMemoryActive) app.disableHardwareAcceleration();
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_event, commandLine = []) => {
@@ -209,10 +244,6 @@ else {
       try{records.save({ ...engine.checkpoint(), monitorSuppression: saved.monitorSuppression || [] });savedRevision = engine.revision;recordStoreReady=true;}
       catch{persistenceRetryAt=Date.now()+1000;setNotice('기록 저장을 다시 시도합니다.');}
     }
-    const preferencesFile = path.join(
-      app.getPath("userData"),
-      "preferences.json",
-    );
     markerShortcuts=process.platform==='win32'?new WindowsShortcuts():globalShortcut;
     const preferencesOptions = {
       file: preferencesFile,
@@ -327,8 +358,23 @@ else {
     });
     markerShortcuts.attach?.(window);
     Menu.setApplicationMenu(null);
+    output = new OutputWindow({
+      BrowserWindow, icon: appIcon, dev,
+      read: () => ({ engine, workspace, connections: platforms.status, demo: !!demoTimer,
+        preferences: preferences.value, now: performance.now() }),
+      workArea: () => screen.getDisplayMatching(window.getBounds()).workArea,
+      displays: () => screen.getAllDisplays(),
+      changed: () => { if (!quitting) publisher.request(true); },
+      failed: message => { setNotice(message); publisher.request(true); },
+    });
     workspace = new WorkspaceWindows({
       main: window, BrowserWindow, screen, icon: appIcon, dev,
+      onWorkspaceChange: () => output.workspaceChanged(),
+      onPrepare: win => {
+        if (!preferences.value.excludeWorkspaceCapture) return;
+        try { setWindowExclusion(win, true); }
+        catch { setNotice("작업 창 캡처 제외를 적용하지 못했습니다. 송출 전 미리보기를 확인하세요."); }
+      },
       hidden: process.argv.includes("--hidden") && preferences.value.trayEnabled,
       file: path.join(app.getPath("userData"), "workspace-layout.json"),
       broadcast: () => broadcast(true),
@@ -479,13 +525,25 @@ function currentLivePlatforms() {
 }
 function broadcast(force = false, target) {
   activity?.refresh();
+  output?.refresh(force);
   publisher.request(force, target);
+}
+function workspaceAudience(snapshot) {
+  const view = chatVisibility.audience(snapshot);
+  if (!view.raffle) return view;
+  // The roster already pages through raffle-participants. Even when another
+  // tab is active, a state broadcast used to include 100 recent names and IDs.
+  const { candidates, ...raffle } = view.raffle;
+  return { ...view, raffle: { ...raffle, hasDemoCandidates: candidates.some(row => row.platform === "demo") } };
 }
 function createSnapshot() {
   const storageStatus=timelineStore?.status(engine.current);
+  const snapshot = engine.snapshot();
   return {
-      ...engine.snapshot(),
+      ...snapshot,
+      audience: workspaceAudience(snapshot.audience),
       roundClocks:engine.roundClocks.packet(engine.clockTools()),
+      output: output?.status(),
       appInfo: {
         version: require("../package.json").version,
         distribution: dev
@@ -505,6 +563,10 @@ function createSnapshot() {
       shortcut: preferences.value.shortcut,
       settings: {
         ...preferences.snapshot(),
+        lowMemoryActive,
+        captureIncomplete: incompleteExclusion(workspace?.all() || []),
+        chatHidden: chatVisibility.hidden,
+        chatVisibilityRevision: chatVisibility.revision,
         ...startupSettings(app, process.windowsStore === true),
         recordsEncrypted: records.available(),
       },
@@ -1215,10 +1277,25 @@ ipcMain.handle("assist:window", (event, action) => {
   }
   return { maximized: !target.isDestroyed() && target.isMaximized(), fullscreen: !target.isDestroyed() && target.isFullScreen() };
 });
+ipcMain.on("output:ready", event => output?.connected(event));
+ipcMain.handle("output:names", (event, sequence, offset) => output?.names(event, sequence, offset) ?? []);
+function controlOutput(input) {
+  if (quitting) throw Error("앱을 종료하고 있습니다.");
+  switch (input?.action) {
+    case "show": return output.select(input);
+    case "focus": return output.focus();
+    case "close": return output.close();
+    case "exclude":
+      try { changeWorkspaceExclusion(workspace.all(), preferences, input.enabled); }
+      finally { publisher.request(true); }
+      return;
+    default: throw Error("송출 창 명령을 확인하세요.");
+  }
+}
 ipcMain.handle("assist:workspace", async (event, action, payload) => {
   const target = workspace?.owner(event);
   if (!target) throw new Error("허용되지 않은 요청");
-  try { return { ok: true, data: await workspace.handle(target, action, payload) }; }
+  try { return { ok: true, data: action === "output" ? controlOutput(payload) : await workspace.handle(target, action, payload) }; }
   catch (error) { if(action==='draft')target.webContents.send('assist:workspace-error',error.message);return { ok: false, error: error.message }; }
 });
 let lastSpokenWinnerDraw;
@@ -1238,6 +1315,7 @@ function openingReadState(id, get, set) {
   };
 }
 function chatSpeechContext(owner) {
+  if (chatVisibility.hidden) return null;
   const caller = workspace?.all().find(win => win.id === owner.windowId);
   if (!caller) return null;
   const viewer = engine.viewerChats.snapshot(caller.id), winner = engine.audience.winnerChat;
@@ -1252,8 +1330,17 @@ function readOpeningChat(owner) {
   const context = chatSpeechContext(owner);
   if (!context || !preferences.value.chatSpeechEnabled || !context.firstRead) return false;
   const onError = context.markRead();
-  if (context.chat.lastMessage) speech.speak(owner, context.chat.lastMessage.text,{source:previewSource(context.chat.lastMessage),onError,token:context.chat.lastMessage.token});
+  if (chatVisibility.allows(context.chat.lastMessage)) speech.speak(owner, context.chat.lastMessage.text,{source:previewSource(context.chat.lastMessage),onError,token:context.chat.lastMessage.token});
   return true;
+}
+function setChatVisibility(hidden, revision, windowId) {
+  chatVisibility.set(hidden, revision);
+  // Invalidate pending voice lookups as well as playing and suspended
+  // speech. This session-only control must not depend on a settings write.
+  speechSelectionRevision++;
+  if (chatVisibility.hidden) speech.stopAll();
+  else speechEnableWindowId = windowId;
+  publisher.request(true);
 }
 ipcMain.handle("assist:speech", async (event, action, payload = {}) => {
   const caller = workspace?.owner(event);
@@ -1261,6 +1348,11 @@ ipcMain.handle("assist:speech", async (event, action, payload = {}) => {
   if (payload.session !== undefined && (typeof payload.session !== "string" || !/^[\w-]{1,80}$/.test(payload.session))) return { ok: false, error: "허용되지 않은 음성 요청입니다." };
   const owner = { windowId: caller.id, channel: payload.channel, session: payload.session };
   try {
+    if (action === "visibility") {
+      setChatVisibility(payload.hidden, payload.revision, caller.id);
+      return { ok: true };
+    }
+    if (chatVisibility.hidden && action === "start") return { ok: true, data: { active: false } };
     if (action === "inventory") {
       const inventory = await speech.worker().catch(() => ({ voices: [] }));
       return { ok: true, data: { ...inventory, selection: preferences.value.speechVoice, revision: speechSelectionRevision } };
@@ -1306,7 +1398,7 @@ ipcMain.handle("assist:speech", async (event, action, payload = {}) => {
       if(!context||!preferences.value.chatSpeechEnabled)return {ok:true,data:{accepted:false}};
       const message=[context.chat.lastMessage,...context.chat.messages].find(row=>row&&row.text===payload.text&&(!payload.token||row.token===payload.token));
       // A renderer may have queued this call before the deletion snapshot.
-      if(!message)return {ok:true,data:{accepted:true,skipped:true}};
+      if(!chatVisibility.allows(message))return {ok:true,data:{accepted:true,skipped:true}};
       return {ok:true,data:{accepted:speech.speak(owner,message.text,{source:previewSource(message),token:message.token})}};
     }
     if (action === "progress") return {ok:true,data:{accepted:speech.choice?.backend==="browser"&&speech.progress(owner,payload.id,payload)}};
@@ -1362,7 +1454,7 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
           let opening=null;try{opening=await recordedOpeningChat(participant,room.openedAt,true);}catch{setNotice('시청자의 직전 채팅을 기록에서 불러오지 못했습니다.');}
           if(engine===owner)owner.viewerChats.openingState(caller.id,room.id,false,opening);
         }
-        data=engine.viewerChats.snapshot(caller.id);
+        data=chatVisibility.project(engine.viewerChats.snapshot(caller.id));
         break;
       }
       case "viewer-chat-close":
@@ -1436,9 +1528,9 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
         engine.audience.expire();
         const r = engine.audience.snapshot().raffle;
         if (!r) throw new Error("참여자 모집을 먼저 시작하세요.");
-        const entryNotice = raffleEntryNotice(r, platforms.status, !!demoTimer);
-        const targets = platformNames(r.config.platforms), where = targets ? targets + ' 채팅' : '채팅';
-        const guide = entryNotice ?? ((r.config.entryMode === "any"
+        const entry = raffleEntryState(r, platforms.status, !!demoTimer);
+        const targets = platformNames(entry.platforms), where = targets ? targets + ' 채팅' : '채팅';
+        const guide = entry.notice ?? ((r.config.entryMode === "any"
           ? where + "에 아무 말이나 입력하면 참여됩니다."
           : where + "에서 " + r.config.keyword + "를 메시지 앞에 입력하면 참여됩니다.") +
           " | 1인 1회 참여" + (r.config.subscribersOnly ? " · 구독자/멤버십 전용" : ""));
@@ -1639,6 +1731,7 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
         platforms.disconnect();
         break;
       case "demo":
+        if (typeof payload?.enabled === "boolean" && !!demoTimer === payload.enabled) break;
         if (demoTimer) {
           stopDemo();
           await syncChats(undefined, true);
@@ -1713,6 +1806,8 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
           config.platforms,
           payload.chatPrefix,
           payload.timerSeconds,
+          Date.now(),
+          payload.resultsHidden,
         );
         pollBusy = true;
         pollEndRetryAt = 0;
@@ -1758,7 +1853,9 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
         break;
       }
       case "poll-results-visibility":
-        data=engine.setPollResultsHidden(payload);break;
+        data=engine.setPollResultsHidden(payload);
+        output.workspaceChanged();
+        break;
       case "poll-update": {
         if (pollBusy) throw Error("투표 요청을 처리 중입니다.");
         await platforms.drain();
@@ -1862,8 +1959,10 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       case "timeline-export": {
         const requested = findSession(payload.sessionId);
         const filters=exportScope(payload);
+        const includeIdentity = payload.includeIdentity === true;
+        const scopeLabel = describeExportScope(exportScopeMetadata(filters, includeIdentity));
         const result = await dialog.showSaveDialog(caller, {
-          title:"AI 분석용 기록 저장 · "+sessionLabel(requested)+" · "+describeExportScope(filters),
+          title:"AI 분석용 기록 저장 · "+(includeIdentity ? "공개 ID 포함" : "가명 처리")+" · "+sessionLabel(requested)+" · "+scopeLabel,
           defaultPath: sessionExportStem(requested)+".analysis.jsonl",
           filters: [{ name: "AI 분석용 JSON Lines", extensions: ["jsonl"] }],
         });
@@ -1874,7 +1973,7 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
           timelineStore,
           session,
           result.filePath,
-          payload.includeIdentity === true,
+          includeIdentity,
           filters||{},
         );
         setNotice(
@@ -1884,7 +1983,8 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       case "export": {
         const requested = findSession(payload.sessionId);
         const json = payload.format === "json";
-        const result = await dialog.showSaveDialog(caller, {
+        const timetable = payload.format === "editor-timeline";
+        const result = await dialog.showSaveDialog(caller, timetable ? editorTimelineDialog(requested) : {
           title:"기록 저장 · "+sessionLabel(requested),
           defaultPath: `${sessionExportStem(requested)}.${json ? "json" : "md"}`,
           filters: [
@@ -1897,12 +1997,20 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
         if (!result.canceled && result.filePath) {
           if(historyBusy)throw Error("기록 정리가 끝난 뒤 내보내세요.");
           const write=async temporary=>{
-            const snapshot = structuredClone(findSession(requested.id));
-            snapshot.markers = await resolveSessionMarkers(timelineStore, snapshot);
-            await require('node:fs/promises').writeFile(temporary,json ? JSON.stringify(snapshot, null, 2) : engine.summary(snapshot),{encoding:'utf8',flag:'wx',mode:0o600});
+            const session = findSession(requested.id);
+            let contents;
+            if (timetable) {
+              contents = editorTimeline(session.markers);
+            } else {
+              const snapshot = structuredClone(session);
+              snapshot.markers = await resolveSessionMarkers(timelineStore, snapshot);
+              contents = json ? JSON.stringify(snapshot, null, 2) : engine.summary(snapshot);
+            }
+            await require('node:fs/promises').writeFile(temporary,contents,{encoding:'utf8',flag:'wx',mode:0o600});
           };
           const saved=await writeExport(result.filePath,write,timelineStore.withSnapshot?.bind(timelineStore));
           if(!saved)setNotice("더 최근에 요청한 내보내기 파일을 유지했습니다.","status");
+          else if(timetable)setNotice("제목·메모·채팅 없이 편집용 시간표를 저장했습니다.","status");
         }
         break;
       }
@@ -1924,6 +2032,9 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
         preferences.setShortcut(payload.shortcut);
         captureWindow = null;
         updateTray();
+        break;
+      case "low-memory-set":
+        preferences.setLowMemory(payload.enabled);
         break;
       case "tray-set":
         preferences.setTray(payload.enabled);
@@ -2029,7 +2140,7 @@ app.on("before-quit", event => {
     const resumeConnections = monitor?.active || !!platforms?.config;
     const interruptedReplay = replay?.active;
     connectionRequest++;monitor?.stop();
-    activity?.close();publisher.close();
+    activity?.close();publisher.close();output?.close();
     quitDrain=(async()=>{
       clearTimeout(youtubeRemovalRetry);
       await youtubePolicyTask?.catch(() => {});

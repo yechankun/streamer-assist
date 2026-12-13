@@ -74,7 +74,11 @@ app.on('browser-window-created',(_,win)=>{
         assert.ok(next>190,'new participants were received throughout the timer');
       });
       await check('keyboard focus pauses roster rotation and keeps the focused viewer present',async()=>{
+        // In a background desktop run, focus() alone sets activeElement but
+        // Chromium defers focus events until the OS activates the window.
+        if(process.argv.includes('--hidden'))await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
         await run(win,()=>{document.querySelector('.raffle-participant-button').focus();});await settleUI(win);
+        assert.ok(await run(win,()=>document.hasFocus()&&document.activeElement?.matches('.raffle-participant-button')));
         assert.equal(await run(win,()=>document.querySelector('[aria-label="명단 자동 넘김 켜기"]')?.getAttribute('aria-pressed')),'false');
         const first=await run(win,()=>document.activeElement?.textContent);
         await new Promise(resolve=>setTimeout(resolve,8300));

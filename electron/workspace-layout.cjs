@@ -8,12 +8,12 @@ const makeTab = (kind, id = "tab-" + randomUUID()) => {
   if (!isTab(kind) || !validId(id)) throw new Error("지원하지 않는 탭입니다.");
   return { id, kind, mode: "loaded" };
 };
-function bounds(value) {
+function bounds(value, minWidth = 900, minHeight = 650) {
   if (!value || !["x", "y", "width", "height"].every(key => Number.isFinite(value[key]))) return undefined;
   return { x: Math.round(Math.max(-100000, Math.min(100000, value.x))),
     y: Math.round(Math.max(-100000, Math.min(100000, value.y))),
-    width: Math.round(Math.max(900, Math.min(10000, value.width))),
-    height: Math.round(Math.max(650, Math.min(10000, value.height))) };
+    width: Math.round(Math.max(minWidth, Math.min(10000, value.width))),
+    height: Math.round(Math.max(minHeight, Math.min(10000, value.height))) };
 }
 const inactiveTab = (kind, id) => ({ ...makeTab(kind, id), mode: "unloaded" });
 const mainWindow = () => ({ id: "main", tabs: TABS.map(kind => inactiveTab(kind, kind)), active: "home", hideInactive: false, hideTopbar: false });
@@ -70,7 +70,12 @@ function normalize(saved = {}) {
   if (!windows.some(win => win.id === "main")) {
     const main = mainWindow(); main.tabs = main.tabs.filter(tab => !tabIds.has(tab.id)); windows.unshift(main);
   }
-  return completeWindows(windows,library);
+  const layout = completeWindows(windows, library);
+  // The audience window has a smaller minimum than a workspace. Never
+  // restore a source, window visibility or a previous on-air selection.
+  const outputBounds = bounds(saved.outputBounds, 480, 300);
+  if (outputBounds) layout.outputBounds = outputBounds;
+  return layout;
 }
 const fallback = win => { if (!win.tabs.some(tab => tab.id === win.active && tab.mode === "loaded") && !["home", "settings"].includes(win.active)) win.active = win.tabs.find(tab => tab.mode === "loaded")?.id || "home"; };
 function findTab(value, id) {

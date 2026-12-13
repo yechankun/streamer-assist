@@ -103,6 +103,8 @@ class Preferences {
     this.value = {
       shortcut: this.defaultShortcut,
       trayEnabled: true,
+      lowMemory: false,
+      excludeWorkspaceCapture: false,
       autoRecord: true,
       textScale: defaultTextScale,
       raffleNameSize: defaultRaffleNameSize,
@@ -128,6 +130,8 @@ class Preferences {
         shortcut,
         speechVoice,
         chatSpeechEnabled: saved.chatSpeechEnabled === true,
+        excludeWorkspaceCapture: saved.excludeWorkspaceCapture === true,
+        lowMemory: saved.lowMemory === true,
         textScale: textScales.includes(saved.textScale) ? saved.textScale : defaultTextScale,
         raffleNameSize: raffleNameSizes.includes(saved.raffleNameSize) ? saved.raffleNameSize : defaultRaffleNameSize,
         raffleCharacterEnabled: saved.raffleCharacterEnabled === true,
@@ -203,6 +207,21 @@ class Preferences {
       this.register();
       throw error;
     }
+  }
+  setCaptureExclusion(enabled) {
+    if (typeof enabled !== "boolean") throw Error("작업 창 캡처 설정을 확인하세요.");
+    this.write(this.file, { ...this.value, excludeWorkspaceCapture: enabled });
+    this.value.excludeWorkspaceCapture = enabled;
+  }
+  static lowMemoryAtStartup(file) {
+    // Normal preferences loading handles corrupt files after app readiness.
+    try { return JSON.parse(fs.readFileSync(file, "utf8"))?.lowMemory === true; }
+    catch { return false; }
+  }
+  setLowMemory(enabled) {
+    if (typeof enabled !== "boolean") throw Error("메모리 절약 설정을 확인하세요.");
+    this.write(this.file, { ...this.value, lowMemory: enabled });
+    this.value.lowMemory = enabled;
   }
   setTray(enabled) {
     if (typeof enabled !== "boolean")

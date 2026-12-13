@@ -35,6 +35,7 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
     }
     await motion('no-preference');assert.equal(await js(()=>document.querySelector('.winner-celebration').dataset.running),'true','changing Windows motion does not cancel an explicitly enabled celebration');
     await call('draw-animations-set',{enabled:false});await waitFor(()=>js(()=>document.querySelector('.winner-celebration')?.dataset.running!=='true'),'turning off effects cancels the current celebration');
+    assert.equal(await js(()=>document.querySelectorAll('.winner-celebration canvas').length),0,'cancel releases both full-size canvases');
     await call('draw-animations-set',{enabled:true});assert.equal(await js(()=>document.querySelector('.winner-celebration')?.dataset.running==='true'),false,'enabling the setting does not replay an already shown winner');
     await close();await call('draw-animations-set',{enabled:false});await draw();
     assert.equal(await painted(),false,'app setting disables celebration with Windows motion enabled');
@@ -44,7 +45,10 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
     assert.equal(await js(()=>document.querySelector('.winner-celebration')?.dataset.running==='true'),false,'inactive tab stops the celebration');
     await js(()=>[...document.querySelectorAll('nav button')].find(b=>b.textContent.includes('시청자 추첨')).click());await settleUI(window);
     assert.equal(await painted(),false,'returning to the same winner does not replay effects');
-    await close();clearTimeout(timeout);console.log('PASS: actual winner fireworks/confetti with Windows reduced motion, explicit app setting, immediate cleanup, no old-result replay and new-winner replay');app.quit();
+    await close();await draw();await waitFor(painted,'new fireworks after tab switch',2500);
+    await waitFor(()=>js(()=>document.querySelector('.winner-celebration')?.dataset.running==='false'),'celebration finishes',7500);
+    assert.equal(await js(()=>document.querySelectorAll('.winner-celebration canvas').length),0,'completed celebration releases both canvases while the dialog stays open');
+    await close();clearTimeout(timeout);console.log('PASS: actual winner fireworks/confetti with Windows reduced motion, explicit app setting, cleanup on cancel and completion, no old-result replay and new-winner replay');app.quit();
   }catch(error){console.error(error.stack||error);clearTimeout(timeout);app.exit(1);}
 }));
 require('../electron/main.cjs');

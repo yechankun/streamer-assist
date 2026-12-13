@@ -28,6 +28,18 @@ test('viewport windows cover every reachable logical face throughout the complet
  }
 });
 
+test('a sparse draw stays readable through each quarter-turn, including the opening split',()=>{
+ for(const count of [2,3])for(const height of [48,96])for(const viewport of [55,200,600,1080]){
+   const {step,start,bend,radius}=raffleReelLayout(count,height,viewport);
+   for(let angle=start;angle>=0;angle-=0.5){
+     const relative=Math.abs(angle-Math.round(angle/step)*step);
+     const tilt=relative*bend*Math.PI/180;
+     assert.ok(Math.cos(tilt)>=0.49,'at least one participant faces the camera');
+     assert.ok(radius*Math.sin(tilt)<viewport*0.34,'the nearest name clears the faded edge');
+   }
+ }
+});
+
 test('small reels and legacy results retain all actual identities without invented filler rows',()=>{
  for(const count of [1,2,20]){const {tools,draw}=fixture(count),window=tools.getRaffleReelWindow(draw.id,{start:-100,limit:100});assert.equal(window.total,count);assert.equal(window.rows.length,count);assert.equal(new Set(window.rows.map(row=>row.participant.key)).size,count);}
  const {tools,draw}=fixture(137),saved=JSON.parse(JSON.stringify(tools.persisted()));delete saved.raffleReel;

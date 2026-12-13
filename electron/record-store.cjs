@@ -4,6 +4,24 @@ const {randomBytes,randomUUID}=require('node:crypto');
 const {checkpointContext,JOURNAL_NAME,readJournal,writeJournal,removeJournal}=require('./record-observations.cjs');
 const {saveChatObservation,applyChatObservations}=require('./chat-openings.cjs');
 const {RECOVERY_TEMP,envelope,recover,writeSlot,clearStaged}=require('./record-recovery.cjs');
+// Preserve the existing on-disk encoding and fsync boundary without also
+// materializing a second complete copy of the encrypted session as a string.
+function writeEncrypted(file, bytes) {
+  const block = 3 * 32768; // Only the last base64 block may contain padding.
+  if (bytes.length <= block) return fs.writeFileSync(file, bytes.toString("base64"), { flush: true });
+  const fd = fs.openSync(file, "w");
+  try {
+    for (let i = 0; i < bytes.length; i += block) {
+      let pending = bytes.toString("base64", i, i + block);
+      while (pending.length) {
+        const written = fs.writeSync(fd, pending, null, "latin1");
+        if (!written) throw Error("방송 기록 파일을 끝까지 쓰지 못했습니다.");
+        pending = pending.slice(written);
+      }
+    }
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
+}
 class RecordStore {
   constructor(directory, storage) {
     this.directory = path.resolve(directory);
@@ -59,12 +77,13 @@ class RecordStore {
       );
     const binding=value.audience||this.binding?{version:1,id:randomUUID(),key:randomBytes(32).toString('hex')}:null;
     const intent=envelope(this,value);if(options.temporary!==undefined){intent.applied=false;intent.markers=[];}
-    const encrypted = this.storage
-      .encryptString(JSON.stringify({...value,...(generation?{historyGeneration:generation}:{}),...(binding?{recordObservations:binding}:{}),recordRecovery:intent}))
-      .toString("base64");
+    const encrypted = this.storage.encryptString(JSON.stringify({
+      ...value, ...(generation ? { historyGeneration: generation } : {}),
+      ...(binding ? { recordObservations: binding } : {}), recordRecovery: intent,
+    }));
     const writing=writeSlot(this,intent.applied);
     try{const stat=fs.lstatSync(writing);if(!stat.isFile()||stat.isSymbolicLink())throw Error('임시 기록 경로를 확인하세요.');}catch(error){if(error.code!=='ENOENT')throw error;}
-    fs.writeFileSync(writing, encrypted,{flush:true});this.recoveryPending=true;fs.renameSync(writing,temporary);
+    writeEncrypted(writing, encrypted);this.recoveryPending=true;fs.renameSync(writing,temporary);
     const legacyFiles=[];
     // Preserve a recoverable encrypted copy before removing the old plaintext.
     for (const name of fs

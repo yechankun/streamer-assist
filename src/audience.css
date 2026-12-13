@@ -601,13 +601,17 @@
   min-height: 0;
   background: var(--surface);
 }
+/* The newly excluded winner must not show through the spinning reel.
+   Retain the measured page so the same roster returns after the reveal. */
+.raffle-participants[inert] { visibility:hidden; }
 .raffle-pick.drawing {
   position:absolute;
-  z-index:2;
-  inset:10% 12%;
-  box-shadow:0 16px 60px #000a;
-  border-color: var(--accent-border);
+  inset:0;
+  border:none;
+  background:transparent;
+  padding:0;
 }
+.raffle-pick.drawing .raffle-reel { background:transparent; }
 .raffle-pick.drawing .raffle-winners {
   display: none;
 }

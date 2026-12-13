@@ -66,7 +66,13 @@ let nativeMouseState;
 let nativeMouseWaiters=[];
 async function input(win, event) {
   const origin=win.getContentBounds();
-  if(process.platform!=="win32"){win.webContents.sendInputEvent({...event,globalX:origin.x+event.x,globalY:origin.y+event.y});return;}
+  // An isolated renderer run must not move the user's desktop pointer. Keep
+  // system input as the default Windows test for interactive machines.
+  if(process.platform!=="win32" || process.env.STREAMER_ASSIST_TEST_INPUT==="renderer"){
+    win.webContents.sendInputEvent({...event,globalX:origin.x+event.x,globalY:origin.y+event.y});
+    await new Promise(resolve=>setTimeout(resolve,30));
+    return;
+  }
   if(!nativeMouse){nativeMouse=require("node:child_process").spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",path.join(__dirname,"workspace-native-pointer.ps1")],{windowsHide:true,stdio:["pipe","pipe","pipe"]});nativeMouse.stderr.on("data",value=>console.error(value.toString()));require("node:readline").createInterface({input:nativeMouse.stdout}).on("line",line=>{nativeMouseState=JSON.parse(line);nativeMouseWaiters.shift()?.();});app.on("before-quit",()=>nativeMouse.stdin.end(JSON.stringify({type:"stop"})+"\n"));}
   const point=screen.dipToScreenPoint({x:Math.round(origin.x+event.x),y:Math.round(origin.y+event.y)});
   await new Promise(resolve=>{nativeMouseWaiters.push(resolve);nativeMouse.stdin.write(JSON.stringify({type:event.type,...point})+"\n");});

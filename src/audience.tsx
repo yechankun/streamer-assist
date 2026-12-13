@@ -1,10 +1,11 @@
 import { useTabState } from "./workspace-state";
+import { useOutputRound } from "./output-target";
 import {normalizeChoiceLabel,validChoiceLabel} from '../electron/choice-label.mjs';
 import {donationCurrencies,donationAmountStep,validDonationAmount,defaultDonationPrice} from '../electron/donation-amount.mjs';
 import { PollTimerInput, pollTimerSeconds } from "./poll-timer";
 import { ToolSettings } from "./tool-setup";
 import { LiveOptionsDialog } from "./live-options";
-import { PollResultsButton } from "./poll-results";
+import { PollResultsButton, PollVisibilityOption } from "./poll-results";
 import { RaffleTitle, RaffleRuleToggles, RafflePlatformToggles, RaffleTimerControl, type RaffleChanges, type RaffleTimerExpectation } from "./raffle-live-controls";
 import { ChatSpeechToggle } from "./chat-speech-preference";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import { Icon, PlatformIcon } from "./icons";
 import { HelpTip } from "./help-tip";
 import { RaffleReel } from "./raffle-reel";
 import { RaffleRoster } from "./raffle-roster";
-import { raffleEntryNotice } from "../electron/raffle-entry-notice.mjs";
+import { raffleEntryState } from "../electron/raffle-entry-notice.mjs";
 import { pollEntryState } from "../electron/poll-entry-state.mjs";
 import { participantCount } from "./participant-count";
 import appearance from "../resources/appearance.json";
@@ -52,6 +53,8 @@ export const tools = [
   },
 ];
 type HomeProps = {
+  onDemo: () => void;
+  busy: boolean;
   onOpen: (id: string) => void;
   onSettings: () => void;
   recording: boolean;
@@ -63,6 +66,8 @@ type HomeProps = {
   demo: boolean;
 };
 export function ToolsHome({
+  onDemo,
+  busy,
   onOpen,
   onSettings,
   connected,
@@ -84,7 +89,13 @@ export function ToolsHome({
         <div>
           <h1>{recording ? "내 방송" : "방송 준비"}</h1>
         </div>
-        {(recording || demo) && <span className={"workspace-status" + (recording ? " recording" : "")}>
+        {needsConnection && <button className="secondary home-demo-start" disabled={busy || !window.assist} onClick={onDemo}>
+          <Icon name="play" size={15}/> 연결 없이 체험하기
+        </button>}
+        {demo && <button className="secondary home-demo-stop" disabled={busy} onClick={onDemo}>
+          <Icon name="stop" size={15}/> 테스트 채팅 끄기
+        </button>}
+        {recording && <span className={"workspace-status" + (recording ? " recording" : "")}>
           <i className={recording ? "dot green" : "dot"} />
           {demo ? "테스트 모드" : "기록 중"}
         </span>}
@@ -385,6 +396,26 @@ function clock(ms: number) {
     .join(":");
 }
 const defaultRafflePlatforms: AudiencePlatform[] = ["chzzk", "youtube", "twitch"];
+type RaffleFields = Omit<RaffleState["config"], "timerSeconds"> & {
+  title: string; timerEnabled: boolean; seconds: string;
+};
+type NextRaffle = {
+  replacing: { id: string; revision: number; closedAt?: number; drawId: string | null };
+  fields: RaffleFields;
+};
+// Keep the tab's existing draft separate from a copy of the completed round.
+function useRaffleField<K extends keyof RaffleFields>(
+  key: K, initial: RaffleFields[K], next: NextRaffle | null,
+  setNext: React.Dispatch<React.SetStateAction<NextRaffle | null>>,
+) {
+  const [value, setValue] = useTabState<RaffleFields[K]>("raffle." + key, initial);
+  function update(value: RaffleFields[K]) {
+    if (!next) setValue(value);
+    else setNext(current => current && { ...current, fields: { ...current.fields, [key]: value } });
+  }
+  return [next ? next.fields[key] : value, update] as const;
+}
+
 export function RafflePage({
   active,
   raffle,
@@ -396,15 +427,17 @@ export function RafflePage({
 }: ConnectionProps & { active: boolean; raffle: RaffleState | null; fullscreen?: boolean; nameSize?: number; characterEnabled?: boolean; viewerChatOpen?: boolean }) {
   const drawAnimations = useDrawAnimations();
   const [view, setView] = useTabState<"setup" | "stage">("raffle.view", "setup");
+  useOutputRound(view === "stage" ? raffle?.id : undefined);
   const [shownRound, setShownRound] = useTabState("raffle.roundSource", "");
-  const [title, setTitle] = useTabState("raffle.title", ""),
-    [entryMode, setEntryMode] = useTabState<"any" | "keyword">("raffle.entryMode", "any"),
-    [keyword, setKeyword] = useTabState("raffle.keyword", "!참여");
-  const [subscribersOnly, setSubscribersOnly] = useTabState("raffle.subscribersOnly", false),
-    [excludeWinners, setExcludeWinners] = useTabState("raffle.excludeWinners", true);
-  const [platforms, setPlatforms] = useTabState<AudiencePlatform[]>("raffle.platforms", defaultRafflePlatforms);
-  const [timerEnabled, setTimerEnabled] = useTabState("raffle.timerEnabled", false),
-    [seconds, setSeconds] = useTabState("raffle.seconds", "60");
+  const [next, setNext] = useTabState<NextRaffle | null>("raffle.next", null);
+  const [title, setTitle] = useRaffleField("title", "", next, setNext),
+    [entryMode, setEntryMode] = useRaffleField("entryMode", "any", next, setNext),
+    [keyword, setKeyword] = useRaffleField("keyword", "!참여", next, setNext);
+  const [subscribersOnly, setSubscribersOnly] = useRaffleField("subscribersOnly", false, next, setNext),
+    [excludeWinners, setExcludeWinners] = useRaffleField("excludeWinners", true, next, setNext);
+  const [platforms, setPlatforms] = useRaffleField("platforms", defaultRafflePlatforms, next, setNext);
+  const [timerEnabled, setTimerEnabled] = useRaffleField("timerEnabled", false, next, setNext),
+    [seconds, setSeconds] = useRaffleField("seconds", "60", next, setNext);
   const { selected, ready } = useTargets(connection, platforms);
   const { busy, error, setError, run } = useActions();
   const drawButton=useRef<HTMLButtonElement>(null),winnerCloseFocus=useRef<{token:KeyboardFocusToken;raffleId:string;drawId:string}|null>(null);
@@ -421,6 +454,13 @@ export function RafflePage({
     }
   },[active,busy,raffle?.id,raffle?.latestDraw?.id,raffle?.winnerChat?.drawId]);
   const pendingDraw = !!raffle?.latestDraw && roundNow(raffle.id) < raffle.latestDraw.endsAt;
+  useLayoutEffect(() => {
+    if (next && (raffle?.id !== next.replacing.id || raffle.active)) {
+      setNext(null);
+      setError("");
+      setView(raffle ? "stage" : "setup");
+    }
+  }, [next?.replacing.id, raffle?.id, raffle?.active]);
   const now = useRoundActivityClock(raffle?.id,active && (!!raffle?.active || pendingDraw), pendingDraw ? raffle!.latestDraw!.endsAt : raffle?.active ? raffle.endsAt ?? undefined : undefined, pendingDraw);
   useEffect(() => {
     if (!raffle) {
@@ -438,9 +478,13 @@ export function RafflePage({
   // previous sample and get stuck in the drawing state.
   const drawing = !!raffle?.latestDraw && pendingDraw && now < raffle.latestDraw.endsAt;
   const result = raffle?.latestDraw;
-  const entryNotice = raffle && raffleEntryNotice(raffle, connection.connections, connection.demo);
+  // Excluding a winner updates the next pool as soon as the spin starts.
+  // Keep the current spin's count visible until the winner is on screen.
+  const drawPool = drawing ? result?.participantCount : raffle?.eligibleCount;
+  const { notice: entryNotice, platforms: entryPlatforms } = raffleEntryState(raffle, connection.connections, connection.demo);
   const canStart =
     ready &&
+    !drawing &&
     timerValid(timerEnabled, seconds) &&
     (entryMode === "any" || !!keyword.trim()) &&
     !busy;
@@ -462,8 +506,20 @@ export function RafflePage({
     excludeWinners ? "당첨자 제외" : "중복 당첨 허용",
     timerEnabled ? (timerValid(true, seconds) ? `${seconds}초 후 종료` : "타이머 확인 필요") : "타이머 꺼짐",
   ].join(" · ");
+  function prepareNext(round: RaffleState) {
+    const { timerSeconds, ...conditions } = round.config;
+    changeScreen(() => {
+      setError("");
+      setNext({
+        replacing: { id: round.id, revision: round.settingsRevision || 0, closedAt: round.closedAt, drawId: round.latestDraw?.id ?? null },
+        fields: { ...conditions, title: round.title, timerEnabled: timerSeconds != null, seconds: String(timerSeconds ?? 60) },
+      });
+      setView("setup");
+    });
+  }
   async function start() {
     await run("raffle-start", {
+      replacing: next?.replacing ?? null,
       title,
       entryMode,
       keyword,
@@ -489,7 +545,7 @@ export function RafflePage({
         <div className="audience-setup tool-setup screen-enter">
           <section className="audience-editor tool-composer">
             <div className="tool-heading">
-              <h1>시청자 추첨</h1>
+              <h1>{next ? "다음 모집 준비" : "시청자 추첨"}</h1>
               <HelpTip label="시청자 추첨 안내">같은 플랫폼 계정은 한 번만 참여합니다. 모집 중에도 추첨할 수 있고, 모집 종료 후에도 다시 뽑을 수 있습니다.</HelpTip>
               <CharacterToggle enabled={characterEnabled} disabled={busy} onChange={enabled => void run("raffle-character-set", { enabled })} />
             </div>
@@ -571,6 +627,7 @@ export function RafflePage({
               />
             </ToolSettings>
             <div className="audience-form-bottom">
+              {next && <p className="audience-form-error">새 모집을 시작하면 이전 명단과 당첨 기록이 지워집니다.</p>}
               {(error || !ready || !timerValid(timerEnabled, seconds)) && <p role="status" className="audience-form-error">
                 {error || (!ready ? "연결된 방송 채팅을 선택하세요." : "자동 종료 시간을 1초~24시간으로 설정하세요.")}
               </p>}
@@ -582,14 +639,15 @@ export function RafflePage({
                 }
               >
                 <Icon name="play" size={17} />{" "}
-                {frozen ? "모집 현황 보기" : "참여자 모집 시작"}
+                {frozen ? "모집 현황 보기" : next ? "새 모집 시작" : "참여자 모집 시작"}
               </button>
               {raffle && !frozen && (
                 <button
                   className="secondary"
-                  onClick={() => changeScreen(() => setView("stage"))}
+                  disabled={busy}
+                  onClick={() => changeScreen(() => { setNext(null); setError(""); setView("stage"); })}
                 >
-                  이전 모집 현황
+                  {next ? "취소하고 이전 모집으로" : "이전 모집 현황"}
                 </button>
               )}
             </div>
@@ -608,7 +666,7 @@ export function RafflePage({
                 <div className="stage-phase">
                   <span className={raffle.active && !entryNotice ? "stage-status live" : "stage-status"}><i className="dot"/>{drawing ? "추첨 중" : !raffle.active ? "모집 종료" : entryNotice ?? "참여자 모집 중"}</span>
                   {raffle.active && !entryNotice && <div className="stage-participation raffle-guidance" data-open>
-                    <span className="stage-participation-text"><span className="stage-entry-platforms" role="group" aria-label="참여 가능한 채팅 플랫폼">{raffle.config.platforms.map(platform => <span key={platform} data-platform={platform} role="img" aria-label={(platform === "demo" ? "테스트" : platformLabel(platform)) + " 채팅"} title={(platform === "demo" ? "테스트" : platformLabel(platform)) + " 채팅"}>{platform === "demo" ? <Icon name="viewers" size={16}/> : <PlatformIcon platform={platform} size={16}/>}</span>)}</span>{raffle.config.entryMode === "keyword" ? <>채팅 맨 앞에 <strong>{raffle.config.keyword}</strong> 입력</> : "채팅을 남기면 추첨에 참여됩니다."}</span>
+                    <span className="stage-participation-text"><span className="stage-entry-platforms" role="group" aria-label="참여 가능한 채팅 플랫폼">{entryPlatforms.map(platform => <span key={platform} data-platform={platform} role="img" aria-label={(platform === "demo" ? "테스트" : platformLabel(platform)) + " 채팅"} title={(platform === "demo" ? "테스트" : platformLabel(platform)) + " 채팅"}>{platform === "demo" ? <Icon name="viewers" size={16}/> : <PlatformIcon platform={platform} size={16}/>}</span>)}</span>{raffle.config.entryMode === "keyword" ? <>채팅 맨 앞에 <strong>{raffle.config.keyword}</strong> 입력</> : "채팅을 남기면 추첨에 참여됩니다."}</span>
                   </div>}
                 </div>
               </div>
@@ -620,7 +678,7 @@ export function RafflePage({
               <div className="raffle-count-and-platforms">
               <div className="raffle-count" role="status" aria-label={"참여자 " + participantCount(raffle.candidateCount)}>
                 <Icon name="viewers" size={22} /><span className="raffle-count-label">참여자</span><strong>{participantCount(raffle.candidateCount)}</strong>
-                {raffle.eligibleCount!==raffle.candidateCount&&<span className="eligible-count">추첨 대상 {participantCount(raffle.eligibleCount)}</span>}
+                {drawPool != null && drawPool !== raffle.candidateCount && <span className="eligible-count">추첨 대상 {participantCount(drawPool)}</span>}
               </div>
               <RafflePlatformToggles raffle={raffle} available={connection.available} disabled={drawing||busy} demo={connection.demo} toggle={toggle}/>
               </div>
@@ -673,7 +731,17 @@ export function RafflePage({
                   </button>
                 )}
               </div>
-              <div className="raffle-secondary-controls"><button className="secondary" disabled={busy} aria-label="참여 안내 복사" title="참여 안내 복사" onClick={()=>void run("raffle-copy")}><Icon name="message" size={17}/><span className="raffle-copy-label">참여 안내 복사</span></button>
+              <div className="raffle-secondary-controls">
+                {!raffle.active && (
+                  <button className="secondary" disabled={drawing || busy} title="같은 조건으로 다음 모집을 준비합니다" onClick={() => prepareNext(raffle)}>
+                    <Icon name="plus" size={17} /> 다음 모집 준비
+                  </button>
+                )}
+                <button className={raffle.active ? "secondary" : "icon-button"} disabled={busy}
+                  aria-label={raffle.active ? "참여 안내 복사" : "모집 종료 안내 복사"}
+                  title={raffle.active ? "참여 안내 복사" : "모집 종료 안내 복사"} onClick={() => void run("raffle-copy")}>
+                  <Icon name="message" size={17}/>{raffle.active && <span className="raffle-copy-label">참여 안내 복사</span>}
+                </button>
               </div>
               {!raffle.active && <button className="secondary raffle-reset" disabled={drawing || busy}
                 title="참여자 명단과 당첨 기록을 비우고 새 추첨을 준비합니다"
@@ -723,6 +791,7 @@ export function DonationPage({
       "chzzk",
       "youtube",
     ]);
+  const [startHidden, setStartHidden] = useTabState("donation.startHidden", false);
   const optionInputs = useRef<(HTMLInputElement | null)[]>([]),
     nextId = useRef(Math.max(99, ...options.map(option => option.id)) + 1);
   const { busy, error, setError, run } = useActions();
@@ -758,7 +827,7 @@ export function DonationPage({
     : !priceValid ? "유효한 후원 금액을 입력하세요."
     : !prefixValid ? "참여 명령 접두어를 확인하세요."
     : Number.isNaN(timerSeconds) ? "자동 종료 시간을 확인하세요." : "" : "");
-  const settingsSummary = [targetSummary(selected, connection.demo),
+  const settingsSummary = [...(startHidden ? ["결과 가림"] : []), targetSummary(selected, connection.demo),
     priceValid ? `${Number(price).toLocaleString("ko-KR", { maximumFractionDigits: 6 })} ${currency}${plural ? "당 1표" : " 이상 · 1인 1표"}` : "금액 확인 필요",
     timerEnabled ? Number.isNaN(timerSeconds) ? "타이머 확인 필요" : `${timerSeconds}초 후 종료` : "타이머 꺼짐",
   ].join(" · ");
@@ -786,6 +855,7 @@ export function DonationPage({
       minimumMicros,
       plural,
       timerSeconds,
+      resultsHidden: startHidden,
     });
   }
   return (
@@ -947,6 +1017,7 @@ export function DonationPage({
                 onEnabled={setTimerEnabled} onMinutes={setMinutes} onSeconds={setSeconds}
                 disabled={frozen || busy}
               />
+              <PollVisibilityOption checked={startHidden} onChange={setStartHidden} disabled={frozen || busy} />
               <div className="tool-command-preview">{options.map((_, index) => prefix + (index + 1)).join(" · ")}</div>
             </ToolSettings>
             <div className="audience-form-bottom">

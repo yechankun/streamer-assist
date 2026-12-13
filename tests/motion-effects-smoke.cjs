@@ -31,8 +31,9 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
         const root=document.createElement('div');root.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;overflow:hidden;pointer-events:none;z-index:-1';
         // Winner entrance is a one-time React/WAAPI effect, covered by the
         // actual dialog in roulette-motion and winner-effects, not a CSS probe.
+        // viewer-smoke checks the real character's held SVG poses, including
+        // reduced motion, a hidden window, resuming and planted feet.
         root.innerHTML='<div data-probe="page" class="screen-enter"></div>'+
-          '<div class="winner-pixel-character" data-character-idle="true"><div data-probe="breathing" class="character-idle-breath"></div></div>'+
           '<div data-probe="response" class="character-chat-response"></div><div class="raffle-winner-dialog" style="position:static;width:auto;height:auto"><div class="winner-character-mode"><div data-probe="chat" class="winner-chat-current"></div></div></div>'+
           '<div data-probe="login" class="ai-login-spinner"></div><div class="ai-working"><i data-probe="working"></i></div>'+
           '<div class="speech-voice-wave"><i data-probe="speech"></i></div><div class="speech-voice-card"></div>'+
@@ -49,14 +50,15 @@ app.once('browser-window-created',(_,window)=>window.webContents.once('did-finis
         const transitions=['.speech-voice-card','.app-header'].map(selector=>({selector,animated:getComputedStyle(root.querySelector(selector)).transitionDuration.split(',').some(time=>parseFloat(time)>0)}));
         root.remove();return {progress,transitions};
       });
-      assert.equal(css.progress.length,7);assert.ok(css.progress.every(row=>row.animated),preference+': CSS effects advance '+JSON.stringify(css));
+      assert.equal(css.progress.length,6);assert.ok(css.progress.every(row=>row.animated),preference+': CSS effects advance '+JSON.stringify(css));
       assert.ok(css.transitions.every(row=>row.animated),preference+': voice cards and top bar retain transitions');
       if(engine.poll?.active)engine.endPoll();
       engine.createPoll('움직이는 득표수와 그래프',['첫 번째','두 번째'],'chat',['chzzk'],'!투표');engine.revision++;
       await call('state');await tab('숫자 투표');await waitFor(()=>js(()=>!!document.querySelector('.broadcast-poll')),'vote presentation');await settleUI(window);
       await js(()=>{
         const number=document.querySelector('.broadcast-stats .animated-number'),bar=document.querySelector('.broadcast-fill');
-        const read=()=>({total:Number(number.textContent.replaceAll(',','')),width:bar.getBoundingClientRect().width});
+        const read=()=>({total:Number(number.textContent.replaceAll(',','')),width:Math.max(0,
+          bar.getBoundingClientRect().right - bar.parentElement.getBoundingClientRect().left - bar.parentElement.clientLeft)});
         window.__motionSamples=[read()];window.__motionSamplesDone=false;const until=performance.now()+1000;let previous=0;
         const tick=now=>{if(now-previous>=30){window.__motionSamples.push(read());previous=now;}if(now<until)requestAnimationFrame(tick);else window.__motionSamplesDone=true;};requestAnimationFrame(tick);
       });

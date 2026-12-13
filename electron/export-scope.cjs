@@ -11,6 +11,16 @@ function exportScope(input={}){
   const text=searchText(input.text),dates=datesOf(input.dates||[]);
   return from!==null||to!==null||platform||kind!=='all'||participantKey||text||dates.length?{from,to,platform,kind,participantKey,text,dates}:null;
 }
+// Search matches nicknames as well as messages. Keep the full query for
+// filtering only, even when the selected scope has no matching rows.
+function exportScopeMetadata(scope, includeIdentity) {
+  if (!scope || includeIdentity || (!scope.text && !scope.participantKey)) return scope;
+  return {
+    ...scope, text: "", participantKey: "",
+    ...(scope.text ? { textFiltered: true } : {}),
+    ...(scope.participantKey ? { participantFiltered: true } : {}),
+  };
+}
 function inTime(event,session,scope,dayOf){
   const at=(event.timestamp??event.observedAt)-session.startedAt;
   return (scope.from===null||at>=scope.from)&&(scope.to===null||at<=scope.to)&&(!scope.dates.length||scope.dates.includes(dayOf(event)));
@@ -41,12 +51,13 @@ async function* scopedEvents(journal,session,seq,scope,analysis,includeIdentity)
   let batch=[],previousProfile=null;
   async function* flush(){
     const keys=includeIdentity?[...new Set(batch.map(item=>item.event.participantKey).filter(Boolean))]:[];
-    const ids=keys.length&&journal.participantIds?await journal.participantIds(session,keys):{};
+    const ids=keys.length&&journal.participantIds?await journal.participantIds(session,keys):null;
     for(const {event,profile}of batch){
       if(event.participantKey){
+        const platformUserId=ids?.get(event.participantKey);
         const actor={...profile,type:'participant',key:event.participantKey,platform:event.platform,
           displayName:event.displayName??profile?.displayName??'',subscriber:event.subscriber??profile?.subscriber??null,roles:event.roles??profile?.roles??[],
-          observedAt:event.timestamp,...(includeIdentity&&ids[event.participantKey]?{platformUserId:ids[event.participantKey]}:{})};
+          observedAt:event.timestamp,...(platformUserId?{platformUserId}:{})};
         analysis.accept(actor,session.startedAt);yield actor;
       }
       analysis.accept(event,session.startedAt);yield event;
@@ -67,7 +78,7 @@ function describeExportScope(scope){
   if(!scope)return '전체 범위';
   const names={chzzk:'치지직',youtube:'YouTube',twitch:'Twitch',demo:'테스트'},kinds={chat:'채팅',donation:'후원',viewers:'시청자 수'};
   return [scope.from!==null||scope.to!==null?(scope.from===null?'처음':scope.from/60000)+'~'+(scope.to===null?'끝':scope.to/60000)+'분':'전체 시간',
-    scope.platform?names[scope.platform]:'모든 플랫폼',scope.participantKey?'선택한 시청자':'',scope.text?'검색: '+scope.text.slice(0,32):'',
+    scope.platform?names[scope.platform]:'모든 플랫폼',scope.participantKey||scope.participantFiltered?'선택한 시청자':'',scope.text?'검색: '+scope.text.slice(0,32):scope.textFiltered?'검색 조건 적용':'',
     kinds[scope.kind]||'',scope.dates.length?scope.dates.length+'일':''].filter(Boolean).join(' · ');
 }
-module.exports={exportScope,describeExportScope,scopedEvent,scopedMarkers,scopedSummary,scopedEvents,ChatAnalysis};
+module.exports={exportScope,exportScopeMetadata,describeExportScope,scopedEvent,scopedMarkers,scopedSummary,scopedEvents,ChatAnalysis};

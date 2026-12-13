@@ -6,6 +6,42 @@ const config = { title: "추첨", platforms: ["chzzk", "youtube", "twitch"], ent
 const chat = (userId, platform = "chzzk", text = "참여") => ({ platform, userId, id: userId + text, name: userId, text });
 const create = () => { const a = new AudienceTools(); a.startRaffle(config, 1000); a.ingest(chat("one"), 1100); a.ingest(chat("two", "youtube"), 1101); a.ingest(chat("three", "twitch"), 1102); return a; };
 
+test("the next raffle only replaces the closed roster the operator prepared it from", () => {
+  const a = create();
+  const next = () => {
+    const { id, title, config, settingsRevision, closedAt, latestDraw } = a.raffle;
+    return { title, ...config, replacing: { id, revision: settingsRevision || 0, closedAt, drawId: latestDraw?.id ?? null } };
+  };
+  a.stopRaffle(1200);
+  const original = next();
+  assert.throws(() => a.startRaffle({ ...original, timerSeconds: 0 }, 1210), /타이머/);
+  assert.equal(a.candidates.size, 3);
+  a.resumeRaffle(a.raffle.id, 1300);
+  a.ingest(chat("four"), 1310);
+  a.stopRaffle(1320);
+  assert.throws(() => a.startRaffle(original, 1330), /변경/);
+  const beforeDraw = next();
+  a.drawRaffle(true, 1340, () => 0);
+  assert.throws(() => a.startRaffle(beforeDraw, 1350), /변경/);
+  const beforeEdit = next();
+  a.configureRaffle({ id: a.raffle.id, changes: { subscribersOnly: true, keyword: "!선물", entryMode: "keyword" } }, 1360);
+  assert.throws(() => a.startRaffle(beforeEdit, 1370), /변경/);
+  assert.throws(() => a.startRaffle({ ...config, replacing: null }, 1380), /변경/);
+  assert.equal(a.raffle.draws.length, 1);
+  assert.equal(a.candidates.size, 4);
+  const valid = next();
+  const fresh = a.startRaffle(valid, 1400);
+  assert.notEqual(fresh.id, original.replacing.id);
+  assert.equal(fresh.config.subscribersOnly, true);
+  assert.equal(fresh.config.keyword, "!선물");
+  assert.equal(a.raffle.draws.length, 0);
+  assert.equal(a.candidates.size, 0);
+  assert.equal(a.drawn.size, 0);
+  a.stopRaffle(1500);
+  assert.throws(() => a.startRaffle(valid, 1550), /변경/);
+  assert.equal(a.raffle.id, fresh.id);
+});
+
 test('turning off every visible platform also removes hidden disconnected targets without losing entrants',()=>{
   const a=create(),id=a.raffle.id;
   a.toggleRaffle({id,field:'platforms',platform:'chzzk',visiblePlatforms:['chzzk','twitch']},1200);

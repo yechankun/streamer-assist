@@ -9,7 +9,10 @@ function fixture(t){
 test('full-length search agrees across original queries, analysis, participant pages and scoped JSONL',async t=>{
  const {store,engine,session,send,read}=fixture(t),prefix='가'.repeat(200),needle=prefix+'끝A';send('wanted',needle);send('other',prefix+'끝B');engine.stop(session.startedAt+5000);await store.flush(session);
  const query=await store.queryAll([session],{text:needle}),analysis=await store.analyze(session,{text:needle}),people=await store.participants(session,{text:needle,limit:30}),rows=await read({text:needle});console.log('Long search baseline: '+JSON.stringify({query:query.events.length,analysis:analysis.chats,participantChats:people.items[0].chats,exported:rows.at(-1).chats}));
- assert.equal(query.events.length,1);assert.equal(analysis.chats,1);assert.equal(people.items[0].chats,1);assert.equal(rows.at(-1).chats,1);assert.equal(rows[0].scope.text,needle);
+ assert.equal(query.events.length,1);assert.equal(analysis.chats,1);assert.equal(people.items[0].chats,1);assert.equal(rows.at(-1).chats,1);
+ assert.equal(rows.find(row=>row.type==='chat').text,needle);
+ assert.equal(rows[0].scope.textFiltered,true);
+ assert.equal((await read({text:needle},true))[0].scope.text,needle);
 });
 test('long distinct messages never become a repeated two-hundred-character prefix',async t=>{
  const {store,engine,session,send,read}=fixture(t),prefix='x'.repeat(200),same=prefix+'same';for(const [i,text]of[prefix+'A',prefix+'BB','short','short',same,same].entries())send('m'+i,text);engine.stop(session.startedAt+5000);await store.flush(session);

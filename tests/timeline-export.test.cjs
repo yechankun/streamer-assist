@@ -1,5 +1,36 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {CaptureStore}=require('../electron/capture-store.cjs'),{Engine}=require('../electron/engine.cjs'),{exportTimeline}=require('../electron/timeline-export.cjs');
+const { editorTimeline, editorTimelineDialog } = require('../electron/editor-timeline.cjs');
+
+test('editing timeline uses only numeric marker fields, with no identifiers in the save dialog or file', () => {
+  const session = {
+    id: 'PRIVATE-id', title: 'PRIVATE-title', startedAt: new Date(2026, 9, 8, 4, 5, 6).getTime(),
+    markers: [
+      { id: 'PRIVATE-marker-id', at: 90061999, timecode: 'PRIVATE-timecode', kind: 'auto', label: 'PRIVATE-label',
+        evidence: { messages: 23, unique: 8, ratio: 2.7, samples: ['PRIVATE-chat'], sampleIds: ['PRIVATE-message'] } },
+      { at: 5000, kind: 'manual', label: 'PRIVATE-note' },
+      { at: -2000, kind: 'replay-auto', evidence: { messages: 'PRIVATE-string', unique: 0, ratio: 'PRIVATE-ratio' } },
+    ],
+  };
+  const original = structuredClone(session);
+  const dialog = editorTimelineDialog(session);
+  const contents = editorTimeline(session.markers);
+  assert.equal(dialog.defaultPath, 'edit-timeline-2026-10-08-040506.md');
+  assert.doesNotMatch(contents + JSON.stringify(dialog), /PRIVATE/);
+  assert.deepEqual(contents.trim().split('\n').slice(-3), [
+    '| -00:00:02 | -00:00:17 | — | 0 | — |',
+    '| 00:00:05 | 00:00:00 | — | — | — |',
+    '| 25:01:01 | 25:00:46 | 23 | 8 | 2.7배 |',
+  ]);
+  assert.deepEqual(session, original);
+});
+
+test('editing timeline declines missing or malformed marker offsets without echoing stored text', () => {
+  assert.throws(() => editorTimeline([]), /저장할 마커/);
+  assert.throws(() => editorTimeline([{at:'PRIVATE-time',timecode:'PRIVATE-time'}]),
+    error => error.message.includes('마커 시점') && !error.message.includes('PRIVATE'));
+});
+
 function fixture(t){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'scoped-export-')),storage={isEncryptionAvailable:()=>true,encryptString:text=>Buffer.from(text),decryptString:bytes=>bytes.toString()};
   const store=new CaptureStore(path.join(root,'records'),storage),engine=new Engine({}, {journal:store}),session=engine.start('scoped export',0,Date.parse('2026-11-28T00:00:00Z'));
@@ -72,6 +103,47 @@ test('participant and kind scopes keep only the selected actor and retain public
   const rows=await read({participantKey:actor,kind:'chat'},true);
   assert.deepEqual(rows.filter(row=>row.type==='chat').map(row=>row.text),['target chosen']);assert.equal(rows.at(-1).donations,0);
   assert.equal(rows.find(row=>row.type==='participant').platformUserId,'private-user-id');
+});
+
+test('a nickname filter selects the intended rows without copying the search term into pseudonymous metadata', async t => {
+  const { send, read } = fixture(t);
+  send('outside', 1000);
+  send('chosen', 65000);
+  send('other', 66000, { name: 'Other', userId: 'other' });
+  const filter = { from: 60000, text: 'PrivateName' };
+  for (const includeIdentity of [false, true, false]) {
+    const rows = await read(filter, includeIdentity);
+    assert.deepEqual(rows.filter(row => row.type === 'chat').map(row => row.text), ['target chosen']);
+    assert.equal(rows.at(-1).chats, 1);
+    assert.equal(JSON.stringify(rows).includes('PrivateName'), includeIdentity);
+    for (const { scope } of [rows[0], rows.at(-1)]) {
+      assert.equal(scope.from, 60000);
+      assert.equal(scope.text, includeIdentity ? filter.text : '');
+      if (!includeIdentity) assert.equal(scope.textFiltered, true);
+    }
+    // The selected viewer's profile precedes the time window.
+    assert.equal(rows.find(row => row.type === 'participant').platformUserId,
+      includeIdentity ? 'private-user-id' : undefined);
+  }
+  const empty = await read({text: 'UnmatchedName', participantKey: 'UnmatchedAccount'});
+  assert.equal(empty.at(-1).chats, 0);
+  assert.doesNotMatch(JSON.stringify(empty), /UnmatchedName|UnmatchedAccount/);
+});
+
+test('native poll message and chat room IDs stay out of pseudonymous JSONL without losing tallies', async t => {
+  const { session, engine, read } = fixture(t);
+  const poll = engine.createPoll('Choose one', ['A', 'B'], 'native', ['youtube'], '', null, session.startedAt);
+  poll.youtubeId = 'native-poll-message';
+  poll.youtubeChatId = 'native-chat-room';
+  poll.youtubeCounts = [2, 5];
+  engine.endPoll(session.startedAt + 1000);
+  for (const includeIdentity of [false, true, false]) {
+    const rows = await read({}, includeIdentity);
+    assert.deepEqual(rows[0].session.polls[0].youtubeCounts, [2, 5]);
+    for (const id of [poll.youtubeId, poll.youtubeChatId]) assert.equal(JSON.stringify(rows).includes(id), includeIdentity);
+  }
+  assert.equal(session.polls[0].youtubeId, 'native-poll-message');
+  assert.equal(session.polls[0].youtubeChatId, 'native-chat-room');
 });
 
 test('time/platform-only exports reduce viewer samples to the selected platform while text scopes exclude unrelated samples',async t=>{

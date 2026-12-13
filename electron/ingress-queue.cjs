@@ -4,7 +4,36 @@
 // even between metadata checkpoints and without an active recording.
 const {Worker}=require("node:worker_threads"),path=require("node:path"),fs=require("node:fs"),crypto=require("node:crypto");
 const {receivedBeforeClose}=require('./live-options.cjs');
+const CHECKPOINT_INTERVAL_MS = 250;
+const MAX_CHECKPOINT_BATCHES = 20;
 class IngressQueue {
+  // The first appliedCount entries are already in the engine and archive.
+  // Keep them in diskBatches until the checkpoint and cleanup both succeed.
+  appliedCount = 0;
+  nextCheckpointAt = 0;
+  checkpointTimer = null;
+  async checkpointApplied() {
+    const remaining = this.nextCheckpointAt - performance.now();
+    if (remaining > 0 && this.appliedCount < MAX_CHECKPOINT_BATCHES && !this.waiters.length) {
+      this.checkpointTimer ??= setTimeout(() => {
+        this.checkpointTimer = null;
+        this.schedule();
+      }, Math.ceil(remaining));
+      return;
+    }
+    clearTimeout(this.checkpointTimer);
+    this.checkpointTimer = null;
+    // Never re-ingest this group on a failed save or partial file cleanup.
+    // drain() bypasses the timer for round transitions, shutdown and erasure.
+    const names = this.diskBatches.slice(0, this.appliedCount);
+    await this.commit(this.engine);
+    await this.rpc("remove-many", names);
+    this.diskBatches.splice(0, this.appliedCount);
+    for (const name of names) this.diskCounts.delete(name);
+    this.appliedCount = 0;
+    this.nextCheckpointAt = performance.now() + CHECKPOINT_INTERVAL_MS;
+    this.error = "";
+  }
   constructor({engine,store,notify=()=>{},commit=()=>{},maxMemoryBytes=16*1024*1024}){Object.assign(this,{engine,store,notify,commit,maxMemoryBytes});this.items=[];this.head=0;this.bytes=0;this.spilling=false;this.diskBatches=[];this.diskCounts=new Map();this.pendingSpills=0;this.spillingRows=0;this.requests=new Map();this.next=0;this.receiptClock=Date.now()*1000;this.waiters=[];this.processing=false;this.closed=false;this.dropped=0;this.spoolDirectory=path.join(store.directory,"receipts");}
   ensureSpool(){if(this.spoolWorker)return;const worker=this.spoolWorker=new Worker(path.join(__dirname,"ingress-spool-worker.cjs"),{workerData:{directory:this.spoolDirectory,key:this.store.key}});worker.on("message",p=>{const request=this.requests.get(p.id);if(request){this.requests.delete(p.id);if(Number.isSafeInteger(p.corrupt)&&p.corrupt!==this.corrupt){this.corrupt=p.corrupt;this.notify();}p.error?request.reject(Error(p.error)):request.resolve(p.value);}});worker.on("error",error=>{this.error=error.message;for(const r of this.requests.values())r.reject(error);this.requests.clear();this.notify();});worker.on("exit",()=>{if(this.spoolWorker!==worker)return;this.spoolWorker=null;for(const r of this.requests.values())r.reject(Error("수신 기록 워커가 종료됐습니다. 복구를 시도합니다."));this.requests.clear();});}
   rpc(action,...args){this.ensureSpool();const id=++this.next;return new Promise((resolve,reject)=>{this.requests.set(id,{resolve,reject});this.spoolWorker.postMessage({id,action,args});});}
@@ -85,31 +114,37 @@ class IngressQueue {
         if(!this.engine.captureRetries.size){
           for(const session of this.activeSessions)if(!(await this.store.flush(session)))durable=false;
           if(durable){
-            // Original chat and its applied votes/roster must both survive a
-            // crash before the receipt that can recover them is removed.
-            await this.commit(this.engine);
-            await this.rpc("remove-many",this.activeDisks);
-            this.diskBatches.splice(0,this.activeDisks.length);
-            for(const name of this.activeDisks)this.diskCounts.delete(name);
-            this.activeDisks=null;this.activeSessions=null;this.error="";
+            this.appliedCount += this.activeDisks.length;
+            this.activeDisks=null;this.activeSessions=null;
           }
         }
       }
     }
-    if(!this.items.length&&!this.activeDisks?.length&&this.diskBatches.length){
-      const names=this.diskBatches.slice(0,20),batch=await this.rpc("read-known",names,this.knownSessions().map(session=>session.id));
-      this.diskBatches.splice(0,names.length,...batch.names);for(const name of names)this.diskCounts.delete(name);
+    if (!this.items.length && !this.activeDisks?.length && this.appliedCount)
+      await this.checkpointApplied();
+    if(!this.items.length&&!this.activeDisks?.length&&this.diskBatches.length>this.appliedCount){
+      const names=this.diskBatches.slice(this.appliedCount,MAX_CHECKPOINT_BATCHES),batch=await this.rpc("read-known",names,this.knownSessions().map(session=>session.id));
+      this.diskBatches.splice(this.appliedCount,names.length,...batch.names);for(const name of names)this.diskCounts.delete(name);
       for(const name of batch.names)this.diskCounts.set(name,batch.counts[name]);this.unmatched=batch.unmatched;
       const rows=batch.rows;this.activeSessions=[...new Set(rows.map(row=>row.sessionId).filter(Boolean))].map(id=>this.knownSessions().find(session=>session.id===id));
       this.items=rows;this.head=0;this.bytes=rows.reduce((total,row)=>total+512+(row.message.text?.length||0)*3,0);this.activeDisks=batch.names.length?batch.names:null;
       this.notify();
     }
-    if(!this.items.length&&!this.diskBatches.length&&!this.pendingSpills&&!this.spillBuffer?.length){this.spilling=false;for(const resolve of this.waiters.splice(0))resolve();}
+    if (!this.items.length && this.diskBatches.length === this.appliedCount && !this.pendingSpills && !this.spillBuffer?.length) {
+      this.spilling = false;
+      if (!this.appliedCount) for (const resolve of this.waiters.splice(0)) resolve();
+    }
     if(count)this.notify();
   }catch(error){this.error=error.message;this.notify();setTimeout(()=>this.schedule(),1000);return;}finally{this.processing=false;}
-    if(this.items.length||this.diskBatches.length)this.schedule();
+    if (this.items.length || this.diskBatches.length > this.appliedCount ||
+        (this.appliedCount && (this.waiters.length || !this.checkpointTimer))) this.schedule();
   }
-  get pending(){const active=new Set(this.activeDisks||[]);return this.items.length-this.head+(this.spillBuffer?.length||0)+this.spillingRows+this.diskBatches.reduce((n,name)=>n+(active.has(name)?0:this.diskCounts.get(name)||1),0);}
+  get pending() {
+    let count = this.items.length - this.head + (this.spillBuffer?.length || 0) + this.spillingRows;
+    for (let i = this.appliedCount + (this.activeDisks?.length || 0); i < this.diskBatches.length; i++)
+      count += this.diskCounts.get(this.diskBatches[i]) || 1;
+    return count;
+  }
   knownSessions(){return [this.engine.current,...(this.engine.sessions||[])].filter(Boolean);}
   async restore(){if(!fs.existsSync(this.spoolDirectory))return;this.unmatched=await this.rpc("restore-unmatched",this.knownSessions().map(session=>session.id));const names=await this.rpc("list");if(names.length){this.receiptClock=names.reduce((latest,name)=>Math.max(latest,Number(name.slice(0,16))),this.receiptClock);this.diskBatches=names;this.spilling=true;this.schedule();}}
   async removeUnmatchedPlatform(platform,before){if(!fs.existsSync(this.spoolDirectory))return;this.unmatched=await this.rpc("purge-unmatched",platform,before);this.notify();}

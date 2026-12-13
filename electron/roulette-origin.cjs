@@ -13,6 +13,19 @@ function youtubeRouletteOrigin(origin,before) {
   if(origin.kind==='unknown')return true;
   return origin.platforms.includes('youtube')&&(before==null||origin.collectedAt==null||origin.collectedAt<=before);
 }
+// Include platforms retained after a live change or restored from older rounds.
+// Both the public scoreboard and the derived wheel must use the same tally.
+function pollTally(result) {
+  const sources = [...new Set([...(result.platforms || []), ...(result.dataPlatforms || []),
+    ...(result.settingsHistory || []).flatMap(row => [...(row.platforms || []), ...(row.config?.platforms || [])])])];
+  const native = result.mode === 'native' && sources.includes('youtube');
+  const chat = !native || sources.some(platform => platform !== 'youtube');
+  const pending = native && (!Array.isArray(result.youtubeCounts) || result.youtubeCounts.length !== result.options.length ||
+    (!result.active && !result.youtubeTallyFinal));
+  const counts = pending ? null : result.options.map((_, i) =>
+    (chat ? result.counts[i] : 0) + (native ? result.youtubeCounts[i] : 0));
+  return { sources, counts };
+}
 function resolveRouletteImport(engine,payload) {
   // Older callers supplied only display values. Keep their import explicitly
   // unclassified instead of treating those values as a trusted source claim.
@@ -22,11 +35,9 @@ function resolveRouletteImport(engine,payload) {
   const result=kind==='poll'?engine.poll:engine.audience.donationPoll;
   if(!result||result.id!==id||result.active)throw Error('종료된 현재 투표 결과를 선택하세요.');
   if(result.resultsHidden)throw Error('투표 결과를 공개한 뒤 가져오세요.');
-  const sources=[...new Set([...(result.platforms||[]),...(result.dataPlatforms||[]),...(result.settingsHistory||[]).flatMap(row=>[...(row.platforms||[]),...(row.config?.platforms||[])])])];
-  const native=kind==='poll'&&result.mode==='native'&&sources.includes('youtube');
-  if(native&&(!result.youtubeTallyFinal||!Array.isArray(result.youtubeCounts)))throw Error('YouTube 집계가 끝난 뒤 가져오세요.');
-  const chat=!native||sources.some(platform=>platform!=='youtube');
-  const items=rouletteItems(result.options.map((name,index)=>({name,weight:(chat?result.counts[index]:0)+(native?result.youtubeCounts[index]:0)})));
+  const {sources,counts}=pollTally(result);
+  if(!counts)throw Error('YouTube 집계가 끝난 뒤 가져오세요.');
+  const items=rouletteItems(result.options.map((name,index)=>({name,weight:counts[index]})));
   return{title:result.question.slice(0,100),items,origin:normalizeRouletteOrigin({kind,id,platforms:sources,collectedAt:result.openedAt??result.startedAt})};
 }
-module.exports={normalizeRouletteOrigin,youtubeRouletteOrigin,resolveRouletteImport};
+module.exports={normalizeRouletteOrigin,youtubeRouletteOrigin,resolveRouletteImport,pollTally};

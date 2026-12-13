@@ -494,8 +494,10 @@ class Engine {
     chatPrefix = DEFAULT_VOTE_PREFIX,
     timerSeconds = null,
     now = Date.now(),
+    resultsHidden = false,
   ) {
     if (this.poll?.active) throw new Error("진행 중인 투표를 먼저 종료하세요.");
+    if (typeof resultsHidden !== "boolean") throw Error("투표 표시 설정을 확인하세요.");
     if (
       typeof question !== "string" ||
       !question.trim() ||
@@ -530,6 +532,7 @@ class Engine {
       options: options.map(normalizeChoiceLabel),
       counts: options.map(() => 0),
       youtubeCounts: null,
+      resultsHidden,
       active: true,
       mode,
       platforms: [...platforms],

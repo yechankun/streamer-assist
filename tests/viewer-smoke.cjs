@@ -248,31 +248,45 @@ app.on("browser-window-created", (_event, win) => {
       win.webContents.debugger.attach('1.3');
       try {
       await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
-      await waitFor(()=>js(()=>getComputedStyle(document.querySelector('.character-idle-breath')).animationName==='character-idle-breathe'),'idle animation starts with normal motion');
-      const breathing = await js(() => {
-        const rig=document.querySelector('.winner-pixel-character .character-idle-breath'),art=rig.firstElementChild,animation=rig.getAnimations()[0];
-        if(!animation)return null;
-        animation.pause();
-        const ground=Number(rig.parentElement.dataset.characterGround),point=(x,y)=>new DOMPoint(x,y).matrixTransform(art.getScreenCTM());
-        const poses=[100,1200,1800,2700,3300].map(time=>{animation.currentTime=time;return{foot:point(561,ground).y,head:point(561,230).y,x:point(561,230).x};});
-        animation.currentTime=1200;const held=art.getScreenCTM().d;animation.currentTime=1450;const heldAgain=art.getScreenCTM().d;
-        const easing=getComputedStyle(rig).animationTimingFunction;animation.play();
-        return{footRange:Math.max(...poses.map(p=>p.foot))-Math.min(...poses.map(p=>p.foot)),headRange:Math.max(...poses.map(p=>p.head))-Math.min(...poses.map(p=>p.head)),xRange:Math.max(...poses.map(p=>p.x))-Math.min(...poses.map(p=>p.x)),held:Math.abs(held-heldAgain)<1e-8,easing};
+      const pose = () => js(() => document.querySelector(".character-idle-breath")?.getAttribute("transform"));
+      const running = () => js(() => document.querySelector(".winner-pixel-character")?.dataset.characterIdle === "true");
+      const advances = async label => {
+        const from = await pose();
+        await waitFor(async () => (await running()) && (await pose()) !== from, label);
+      };
+      await waitFor(running, "normal-motion breathing starts");
+      // Observe a real cycle including held poses, without seeking an animation
+      // or replacing the request clock. A pose moves all parts around the feet.
+      const breathing = await js(async () => {
+        const rig = document.querySelector(".winner-pixel-character .character-idle-breath");
+        const art = rig.firstElementChild, ground = Number(rig.parentElement.dataset.characterGround);
+        const point = (x, y) => new DOMPoint(x, y).matrixTransform(art.getScreenCTM());
+        const poses = [];
+        const until = performance.now() + 3800;
+        do {
+          const head = point(561, 230);
+          poses.push({ foot: point(561, ground).y, head: head.y, x: head.x, pose: rig.getAttribute("transform") });
+          await new Promise(resolve => setTimeout(resolve, 70));
+        } while (performance.now() < until);
+        const range = key => Math.max(...poses.map(p => p[key])) - Math.min(...poses.map(p => p[key]));
+        return { footRange: range("foot"), headRange: range("head"), xRange: range("x"),
+          distinct: new Set(poses.map(p => p.pose)).size,
+          held: poses.some((p, i) => i > 0 && p.head === poses[i - 1].head) };
       });
-      assert.ok(breathing&&breathing.footRange<.01&&breathing.xRange<.01,'global idle rig plants the feet and never drifts sideways');
-      assert.ok(breathing.headRange>.5&&breathing.headRange<4&&breathing.held,'idle poses move only a few screen pixels and hold between steps');
-      assert.match(breathing.easing,/^steps\(1/,'pixel breathing uses discrete poses');
-      await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-      await waitFor(()=>js(()=>getComputedStyle(document.querySelector('.character-idle-breath')).animationName==='character-idle-breathe'),'pixel breathing remains enabled with Windows reduced motion');
-      const reducedBreathingTime=await js(()=>document.querySelector('.character-idle-breath').getAnimations()[0]?.currentTime??0);
-      await waitFor(()=>js(before=>{const animation=document.querySelector('.character-idle-breath').getAnimations()[0];return animation?.playState==='running'&&animation.currentTime>before;},reducedBreathingTime),
-        'breathing advances under Windows reduced motion');
-      await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
-      await waitFor(()=>js(()=>getComputedStyle(document.querySelector('.character-idle-breath')).animationName==='character-idle-breathe'),'changing Windows motion keeps breathing enabled');
-      await js(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
-      await waitFor(()=>js(()=>getComputedStyle(document.querySelector('.character-idle-breath')).animationPlayState==='paused'),'hidden winner pauses normal-motion breathing');
-      await js(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'));});
-      await waitFor(()=>js(()=>getComputedStyle(document.querySelector('.character-idle-breath')).animationPlayState==='running'),'visible winner resumes breathing');
+      assert.ok(breathing.footRange < .01 && breathing.xRange < .01, "the global rig keeps both feet planted");
+      assert.ok(breathing.headRange > .5 && breathing.headRange < 4 && breathing.held, "breathing holds each pixel pose");
+      assert.equal(breathing.distinct, 3, "three distinct poses through the breath cycle");
+      await win.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await advances("breathing advances with Windows reduced motion");
+      await win.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+      await advances("switching Windows motion keeps breathing enabled");
+      await js(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange")); });
+      await waitFor(async () => !await running(), "hidden winner stops breathing");
+      const paused = await pose();
+      await new Promise(resolve => setTimeout(resolve, 1600));
+      assert.equal(await pose(), paused, "stays at the same pose longer than the longest hold");
+      await js(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); });
+      await advances("visible winner resumes breathing");
       } finally {
         await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[]});win.webContents.debugger.detach();
       }
@@ -314,7 +328,7 @@ app.on("browser-window-created", (_event, win) => {
       if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS !== "0") fs.writeFileSync(path.join(__dirname, "../release/winner-tts-preview.png"), (await win.webContents.capturePage()).toPNG());
       await js(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); Object.defineProperty(document, "visibilityState", { configurable:true,get:()=> 'hidden' }); document.dispatchEvent(new Event("visibilitychange")); });
       await waitFor(() => speech.owner === null, "hidden chat cancels TTS");
-      await waitFor(()=>js(()=>{const style=getComputedStyle(document.querySelector('.character-idle-breath'));return style.animationName==='none'||style.animationPlayState==='paused';}),'hidden winner has no running breathing animation');
+      await waitFor(()=>js(()=>document.querySelector('.winner-pixel-character')?.dataset.characterIdle==='false'),'hidden winner has no running breathing animation');
       await click(".raffle-winner-close"); await state();
       await waitFor(() => js(platform => !!document.querySelector('.raffle-participant-button.ineligible .platform-badge.' + platform), draw.winner.platform),
         "the roster marks the drawn winner as excluded");

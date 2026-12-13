@@ -93,6 +93,9 @@ class AudienceTools {
     this.donationSeen = new Set(saved.donationSeen || []);
     this.donationVoters = restoreVoters(saved.donationVoterRules === 2 || !saved.donationPoll?.donation?.plural ? saved.donationVoters : []);
     this.rosterRows=[...this.candidates.values()]; this.rosterRevision=0;
+    // Appends do not invalidate existing names. Filter changes have their
+    // own eligibilityRevision and reset public pagination separately.
+    this.rosterEditRevision=0;
     this.recentCandidates=this.rosterRows.slice(-100);
     this.eligibleTotal=this.eligible().length;
     // Live dialog streams never enter draw history. Engine separately restores
@@ -108,6 +111,13 @@ class AudienceTools {
     if (this.raffle?.active) throw new Error("참여자 모집을 먼저 종료하세요.");
     if (this.raffle?.latestDraw?.endsAt > (this.roundClocks?this.clockNow(this.raffle):now))
       throw new Error("추첨이 끝난 뒤 다시 모집하세요.");
+    // Replacing a completed round clears its winners. A stale window must never
+    // replace another round, a new draw, or a roster reopened in the meantime.
+    const previous = input.replacing, current = this.raffle;
+    if (previous !== undefined && (previous === null ? !!current :
+      !current || current.id !== previous.id || (current.settingsRevision || 0) !== previous.revision ||
+      current.closedAt !== previous.closedAt || (current.latestDraw?.id ?? null) !== previous.drawId))
+      throw Error("이전 모집이 변경됐습니다. 모집 현황을 확인한 뒤 다시 준비하세요.");
     const platforms = targets(input.platforms);
     if (
       !["any", "keyword"].includes(input.entryMode) ||
@@ -155,7 +165,7 @@ class AudienceTools {
   }
   clearRaffleRoster() {
     this.candidates.clear();
-    this.rosterRows=[]; this.rosterRevision++;
+    this.rosterRows=[]; this.rosterRevision++; this.rosterEditRevision++;
     this.recentCandidates=[];this.eligibleTotal=0;
     this.drawn.clear();
     this.reel = null;
@@ -392,6 +402,8 @@ class AudienceTools {
   startDonation(input, now = Date.now()) {
     if (this.donationPoll?.active)
       throw new Error("진행 중인 도네 투표를 종료하세요.");
+    const { resultsHidden = false } = input;
+    if (typeof resultsHidden !== "boolean") throw Error("투표 표시 설정을 확인하세요.");
     choices(input.question, input.options);
     const platforms = targets(input.platforms);
     if (platforms.some((platform) => platform !== "demo" && !info[platform].donation))
@@ -414,6 +426,7 @@ class AudienceTools {
       question: input.question.trim(),
       options: input.options.map(normalizeChoiceLabel),
       counts: input.options.map(() => 0),
+      resultsHidden,
       active: true,
       mode: "donation",
       platforms,
@@ -494,6 +507,7 @@ class AudienceTools {
       old.name = name;
       old.subscriber = subscriber;
       this.rosterRevision++;
+      this.rosterEditRevision++;
       const change=Number(this.isEligible(old))-Number(eligible);
       this.eligibleTotal += change;
       if(change)this.raffle.eligibilityRevision=(this.raffle.eligibilityRevision||0)+1;
@@ -610,6 +624,7 @@ class AudienceTools {
             candidates: this.recentCandidates.map(p => ({...visibleParticipant(p), eligible:this.isEligible(p)})),
             candidateCount: this.candidates.size,
             rosterRevision: this.rosterRevision,
+            rosterEditRevision: this.rosterEditRevision,
             eligibleCount: this.eligibleTotal,
             draws: this.raffle.draws.slice(-30),
             winnerChat: this.winnerChat,

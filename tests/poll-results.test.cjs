@@ -1,10 +1,40 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {Engine}=require('../electron/engine.cjs');
+const {resolveRouletteImport}=require('../electron/roulette-origin.cjs');
 const {stripYoutubeRecords,expireYoutubeRecords}=require('../electron/youtube-data.cjs');
 const donation={question:'벌칙',options:['사과','배'],platforms:['chzzk'],chatPrefix:'!',currency:'KRW',minimumMicros:1e9,plural:false,timerSeconds:null};
 const paid=(id,choice,amount,timestamp)=>({platform:'chzzk',id,userId:id,kind:'donation',text:'!'+choice,currency:'KRW',amountMicros:amount,timestamp});
 const closed=(id,counts)=>({id,snippet:{pollDetails:{status:'closed',metadata:{options:counts.map(count=>({tally:String(count)}))}}}});
+
+for(const kind of ['poll','donation'])test(kind+' can be hidden before the first event through restart and explicit reveal',()=>{
+  const e=new Engine();
+  e.start('방송',0,1000);
+  const round=kind==='poll'?e.createPoll('질문',['A','B'],'chat',['chzzk'],'!',null,1100,true)
+    :e.audience.startDonation({...donation,resultsHidden:true},1100);
+  const snapshot=e.snapshot();
+  assert.equal((kind==='poll'?snapshot.poll:snapshot.audience.donationPoll).resultsHidden,true);
+  e.ingest(kind==='poll'?{platform:'chzzk',id:'one',userId:'one',text:'!2',timestamp:1200}:paid('one',2,1e9,1200),1200);
+  assert.deepEqual(round.counts,[0,1]);
+  const restored=new Engine(structuredClone(e.persisted()));
+  if(kind==='poll')restored.endPoll(1300);else restored.audience.stopDonation(1300);
+  const final=new Engine(structuredClone(restored.persisted()));
+  const source={kind,id:round.id};
+  assert.equal(final.listPollResults(source).items[0].resultsHidden,true);
+  assert.equal(final.current.polls[0].resultsHidden,true);
+  assert.throws(()=>resolveRouletteImport(final,{result:source}),/결과를 공개/);
+  final.setPollResultsHidden({...source,hidden:false});
+  assert.deepEqual(resolveRouletteImport(final,{result:source}).items.map(item=>item.weight),[0,1]);
+  assert.equal(final.listPollResults(source).items[0].resultsHidden,false);
+  assert.equal(final.current.polls[0].resultsHidden,false);
+});
+
+test('invalid visibility values do not open a public round',()=>{
+  const e=new Engine();
+  assert.throws(()=>e.createPoll('질문',['A','B'],'native',['youtube'],'!',null,1000,'true'),/표시/);
+  assert.throws(()=>e.audience.startDonation({...donation,resultsHidden:1},1000),/표시/);
+  assert.ok(!e.poll && !e.audience.donationPoll);
+});
 
 test('standalone native results survive a replacement poll and receive their final tally after restart',()=>{
   const e=new Engine();

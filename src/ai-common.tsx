@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { usePageActive } from "./activity";
 import type { AiMode, AiProvider, AiState, AiQuota, AiJob } from "./ai-types";
 export async function aiCall<T>(action: string, payload?: unknown): Promise<T> {
@@ -67,7 +67,9 @@ export function ModelControls({ provider, mode, model, effort, onModel, onEffort
   const [choices, setChoices] = useState(["default"]);
   const [models, setModels] = useState(provider?.models || []);
   const modelSignature = (provider?.models || []).map(row => row.id + ":" + (row.efforts || []).join(",")).join("|");
-  useEffect(() => {
+  // A saved change in another window can replace the model while this form is
+  // open. Retire the previous effort choices before painting the new model.
+  useLayoutEffect(() => {
     let active = true;
     setChoices(["default"]);
     setModels(mode === provider?.mode ? provider?.models || [] : []);

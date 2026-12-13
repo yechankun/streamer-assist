@@ -16,6 +16,7 @@ export type RaffleDraw = {
   endsAt: number;
 };
 export type WinnerChatMessage = {
+  position?: number;
   token?: string;
   id: string | null;
   text: string;
@@ -49,9 +50,10 @@ export type RaffleState = {
     excludeWinners: boolean;
     timerSeconds: number | null;
   };
-  candidates: Participant[];
+  hasDemoCandidates: boolean;
   candidateCount: number;
   rosterRevision?: number;
+  rosterEditRevision?: number;
   eligibilityRevision?: number;
   eligibleCount: number;
   draws: RaffleDraw[];

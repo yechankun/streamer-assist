@@ -32,14 +32,28 @@ app.on('browser-window-created',(_event,win)=>{
       phase='the actual filtered UI saves only its selected scope';await click(main,'분석 데이터 내보내기');await waitFor(()=>fs.existsSync(file),'filtered export');
       const rows=fs.readFileSync(file,'utf8').trim().split('\n').map(JSON.parse);
       assert.deepEqual(rows.filter(row=>row.type==='chat').map(row=>row.text),['목표 한 건']);assert.equal(rows.at(-1).chats,1);assert.equal(rows[0].scope.platform,'chzzk');
-      assert.ok(saveOptions.title.includes('1~2분')&&saveOptions.title.includes('치지직')&&saveOptions.title.includes('목표'),'the native save dialog identifies the exact range');
+      assert.ok(saveOptions.title.includes('1~2분')&&saveOptions.title.includes('치지직')&&saveOptions.title.includes('검색 조건 적용'),'the native save dialog identifies a filtered range');
+      assert.ok(!saveOptions.title.includes('목표'));
+      assert.equal(rows[0].scope.textFiltered,true);assert.equal(rows.at(-1).scope.text,'');
       await assertLayout(main,'scoped export');
       if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==='1')fs.writeFileSync(path.join(__dirname,'../release/export-scope-fixed.png'),(await main.webContents.capturePage()).toPNG());
+      phase='editing timeline from the marker panel';
+      await click(main,'타임라인');
+      const timelineFile=path.join(profile,'timeline.md');
+      dialog.showSaveDialog=async(_caller,options)=>{saveOptions=options;return{canceled:false,filePath:timelineFile};};
+      await click(main,'시간표만 저장');
+      await waitFor(()=>fs.existsSync(timelineFile),'editing timeline exported');
+      assert.match(saveOptions.defaultPath,/^edit-timeline-\d{4}-\d\d-\d\d-\d{6}\.md$/);
+      const timeline=fs.readFileSync(timelineFile,'utf8');
+      assert.match(timeline,/00:01:05 \| 00:00:50/);
+      for(const privateValue of [session.id,session.title,'삭제될 마커','검수 시청자','목표','export-marker'])
+        assert.ok(!(timeline+JSON.stringify(saveOptions)).includes(privateValue));
+      await assertLayout(main,'marker panel with editing timeline');
       phase='a pending save cannot revive metadata after another window clears history';
       const before=new Set(BrowserWindow.getAllWindows().map(win=>win.id));await js(main,()=>window.assist.workspace('new-window',{id:'timeline'}));
       await waitFor(()=>BrowserWindow.getAllWindows().some(win=>!before.has(win.id)),'second window');const second=BrowserWindow.getAllWindows().find(win=>!before.has(win.id));
       await waitFor(()=>js(second,()=>!!document.querySelector('[data-workspace-ready="true"]')),'second workspace');
-      for(const format of ['json','md','jsonl']){
+      for(const format of ['json','md','jsonl','editor-timeline']){
         const current=format==='json'?session:await seed(main,'삭제될 '+format),entered=Promise.withResolvers(),answer=Promise.withResolvers(),output=path.join(profile,'deleted-'+format+'.'+format);
         dialog.showSaveDialog=async()=>{entered.resolve();return answer.promise;};
         const saving=reply(main,format==='jsonl'?'timeline-export':'export',{sessionId:current.id,format});await entered.promise;
@@ -47,7 +61,7 @@ app.on('browser-window-created',(_event,win)=>{
         const result=await saving;assert.equal(result.ok,false,'removed metadata invalidates '+format+' saving');assert.ok(!fs.existsSync(output));
         assert.equal(engine.sessions.length,0);
       }
-      console.log('PASS: filtered UI and native save dialog agree with JSONL rows/summary; pending JSON, Markdown and JSONL saves cannot resurrect records cleared from another real window.');clearTimeout(timeout);app.quit();
+      console.log('PASS: pseudonymous filters, editor-only timeline and pending exports respect the selected scope and history deletion.');clearTimeout(timeout);app.quit();
     }catch(error){console.error(phase+': '+error.stack);clearTimeout(timeout);app.exit(1);}
   });
 });

@@ -643,6 +643,16 @@ export function TimelineWorkspace({
                 <span className="count">{markers.length}</span>
               </h2>
               {active && <span className="tag">{recentCount}개 / 10초</span>}
+              {session && markers.length > 0 && (
+                <button
+                  className="text-button"
+                  disabled={busy}
+                  title="제목·메모·채팅 없이 모든 마커 시점과 클립 시작 후보, 반응 수치만 저장합니다 (Markdown)"
+                  onClick={() => void onAction("export", { sessionId: session.id, format: "editor-timeline" })}
+                >
+                  시간표만 저장
+                </button>
+              )}
             </div>
             <div className="marker-form">
               <input
@@ -796,7 +806,7 @@ export function TimelineWorkspace({
                   <Icon name="export" size={17} /> AI용 데이터 내보내기
                 </h2>
                 <small className="export-scope">{[from||to?`${from||0}~${to||"끝"}분`:"전체 시간",platform?label(platform):"모든 플랫폼",participant?"선택한 시청자":"",query?`검색: ${query}`:"",kind!=="all"?kind==="chat"?"채팅":"후원":""].filter(Boolean).join(" · ")}</small>
-                <p>시점·채팅·후원·통계를 JSONL로 내보냅니다. <HelpTip label="분석 데이터 구성">화자 ID·역할·시청자 수·마커도 포함합니다. 공개 닉네임과 플랫폼 ID 포함 여부는 아래 옵션으로 선택합니다.</HelpTip></p>
+                <p>채팅·후원·제목·메모 원문을 JSONL로 저장합니다. <HelpTip label="분석 데이터 구성">시점·통계·화자 키·역할·시청자 수·마커를 포함합니다. 가명 파일에는 검색어를 따로 저장하지 않습니다. 본문에 적힌 개인정보는 그대로 남습니다.</HelpTip></p>
                 <label className="identity-option">
                   <input
                     type="checkbox"
@@ -807,8 +817,8 @@ export function TimelineWorkspace({
                 </label>
                 <small>
                   {includeIdentity
-                    ? "플랫폼에서 제공된 공개 식별 정보를 포함합니다."
-                    : "공개 계정 ID 제외·닉네임 가명화. 화자 키·본문은 유지합니다."}
+                    ? "공개 닉네임·ID와 검색어를 포함합니다."
+                    : "닉네임 가명화 · 공개 계정 ID 제외 · 화자 키 유지"}
                 </small>
                 <button
                   className="primary"

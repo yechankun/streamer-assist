@@ -4,11 +4,11 @@
 
 Try the tools with generated chat first, then connect a real broadcast. The interface is Korean.
 
-[Connections](#platform-connections) · [Chat history](#chat-history-and-date-selection) · [Tabs and windows](#tabs-and-window-layout)
+[Audience window](#audience-window) · [Connections](#platform-connections) · [Chat history](#chat-history-and-date-selection) · [Tabs and windows](#tabs-and-window-layout)
 
 ## Try it offline
 
-1. Enable **설정 → 일반 → 테스트 채팅** (Settings → General → Test chat).
+1. Before connecting a channel, select **연결 없이 체험하기** on Home. You can also enable **설정 → 일반 → 테스트 채팅** (Settings → General → Test chat).
 2. Start a **시청자 추첨** (viewer raffle), **숫자 투표** (number vote) or **도네 투표** (donation vote). To spin a roulette wheel, just enter its items.
 
 The app generates sample messages without accounts or payments. Turn test chat off before using a real broadcast. Turning it off resumes broadcast monitoring for connected channels, while preserving an explicit disconnected state.
@@ -23,6 +23,33 @@ Run `npm run dev` and enable **설정 → 일반 → 테스트 채팅** (Setting
 Generated events create highlights, raffle entrants and sample donations. A test platform appears while demo mode is active. Demo events do not post platform polls or charge donations. Turn test chat off before using real platforms. Roulette works independently.
 
 </details>
+
+## Audience window
+
+1. On a raffle, vote or roulette stage, press the monitor button in the top bar. To prepare before the show, choose **송출 창 → 대기 화면 열기**.
+2. In OBS, set Window Capture to **Streamer Assist · 송출** and choose **Window Match Priority → Window title must match**. When you close the audience window, [OBS keeps the source blank until a matching title returns](https://obsproject.com/kb/window-capture-sources). Opening the window does not start a stream.
+3. Open other tabs in the operator window as needed. The audience stays on your chosen round until you select another source or return to standby.
+
+The public raffle roster shows the names and platforms of eligible entrants. Excluded entrants stay on the operator's list. Viewers see the draw and winner, voting instructions, public results or a roulette wheel. Profiles, records, chat reviews, the history dialog, AI analysis and settings remain in the operator window. Changes you apply to the live title, question or entry keyword also appear on the audience screen.
+
+| Goal | Control |
+| --- | --- |
+| Keep the activity running in private | Press pause or `Ctrl+Shift+B`. In the audience window you can also use `Esc`. |
+| Take a break | Set 1–120 minutes in the output menu and press **시작**. The timer returns to standby. |
+| Hide viewer and winner chat and stop speech | Use `Ctrl+Shift+H`. Select **새 채팅부터 보기** with the eye button to resume with new messages. |
+| Toggle fullscreen | Press `F11` in the audience window. |
+
+These shortcuts work while the app has focus. A matching marker shortcut takes priority. New rounds and roulette edits never go live automatically. Closing the audience window clears the selection and remembers only its size and position.
+
+**설정 → 송출 화면 → 작업 창 캡처 제외** is off by default. It excludes operator windows, including new detached ones, from supported Windows capture methods. A desktop capture may show whatever is behind them. Check external apps, system file pickers and audio separately. Your broadcast audio mix can include speech from the operator window. Chat hiding lasts for the current app session and leaves recording and tallies running.
+
+| Operator window | Audience window |
+| --- | --- |
+| ![Raffle with the output menu open](assets/screenshots/output-operator.png) | ![Entry instructions and roster on stream](assets/screenshots/output-raffle.png) |
+
+### Low-memory mode
+
+Use **설정 → 일반 → 앱 실행 → 메모리 절약 모드** to save your choice. After the stream, quit the app including the tray and reopen it. This optional setting disables hardware acceleration and may increase CPU use and reduce animation smoothness. It defaults to off.
 
 ## Platform connections
 
@@ -84,6 +111,8 @@ New participation targets show connected platforms, and only confirmed live broa
 </details>
 
 ## Timeline and highlights
+
+Use **기억할 순간 → 시간표만 저장** to send an editor just the marker times, suggested clip starts up to 15 seconds earlier and reaction counts. The Markdown table omits titles, notes, chat and account IDs.
 
 Use the **타임라인 · 채팅·후원 · 채팅 통계 · AI 분석 · 다시보기 수집** tabs at the top of the workspace. Navigation sits above the broadcast controls and stays in the same position when switching views. Scroll the tab bar horizontally in a narrow window. Select a broadcast on the right; **채팅·후원** has its own broadcast/date selector inside the archive panel.
 
@@ -209,7 +238,7 @@ In **방송 준비**, choose a broadcast before exporting. The header **기록 �
 
 Broadcast choices show the local start date, time and title. An explicit broadcast selection is shared by timeline, chat records, statistics and replay within that timeline tab. **전체 방송** remains available in chat records and disables single-broadcast header exports. Export-button tooltips and native save-dialog titles identify the selected broadcast; default file names include its start date, time and partial ID. Switching between chat records and statistics keeps JSON and JSONL exports on that broadcast. Date-deletion confirmations show the number of affected broadcasts and their start times/titles, listing up to eight and the remaining count.
 
-Analysis exports use pseudonymous nicknames by default. Personal information typed into message text remains, and exported files are unencrypted.
+Pseudonymous analysis exports omit search terms from filter metadata. Original message text, titles, notes and linkable speaker keys remain. Exported files are unencrypted.
 
 <details>
 <summary>Export fields and participant identity</summary>
@@ -228,6 +257,8 @@ Default JSONL removes public native account/message IDs and broadcaster names/ac
 </details>
 
 ## Viewer raffles
+
+After recruitment ends, select **다음 모집 준비** to reuse and edit your rules. Only **새 모집 시작** replaces the previous list and winners. Select **다시 추첨하기** to draw again from the same list.
 
 Each tab keeps its next-raffle title, entry rules, platforms and timer draft. Starting or editing recruitment in another window leaves that draft intact. **추첨 초기화** clears the shared roster and draw history plus the form in the tab where it was clicked; pending drafts in other tabs remain.
 
@@ -299,6 +330,10 @@ Tab into a viewer/winner chat list to navigate with Page Up/Down. Activating **�
 Closing a viewer chat opened from the raffle roster restores keyboard focus to the same viewer, even when resizing or changed nickname lengths repack the roster. Its page is shown when needed. Focus already moved to another control is preserved.
 
 ## Number votes
+
+Select **처음부터 결과 가리기** when preparing a number or donation vote to hide totals and ranks from the first vote. When the on-air tally is final, press **여기서만 보기** to preview the result in the operator tab. Switching tabs clears the preview. Press **송출에 공개** to share the results. Hiding them again also returns a wheel derived from them to standby.
+
+**지난 결과 → 여기서만 보기** previews results inside the history dialog. Closing the dialog or switching rounds clears this preview.
 
 Each tab keeps its own next-poll question, choices, platforms and timer draft. Starting or editing a running poll in another window leaves that draft intact. Only explicit edits to the chat prefix or YouTube participation method update that field's default for new tabs. Cloning an older tab or restoring a previous poll does not change these defaults.
 

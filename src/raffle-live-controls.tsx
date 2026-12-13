@@ -11,6 +11,11 @@ export type RaffleTimerExpectation = { expectedEndsAt: number | null; resume: bo
 type Configure = (changes: RaffleChanges, timer?: RaffleTimerExpectation) => Promise<boolean>;
 type Toggle = (field: "subscribersOnly" | "excludeWinners" | "platforms", platform?: AudiencePlatform) => Promise<boolean>;
 
+// Switching the audience view must not publish a half-typed title or keyword.
+function movingToOutput(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest(".output-controls");
+}
+
 export function RaffleTitle({ title, disabled, configure }: { title: string; disabled: boolean; configure: Configure }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(title);
   const baseline=useRef(title),editingNow=useRef(false),trigger=useRef<HTMLButtonElement>(null),returnFocus=useRef<KeyboardFocusToken|null>(null);
@@ -32,7 +37,7 @@ export function RaffleTitle({ title, disabled, configure }: { title: string; dis
     else setDraft(title);
   };
   return editing ? <input autoFocus className="raffle-inline-title" aria-label="추첨 제목 변경" value={draft} maxLength={100}
-    onChange={event => setDraft(event.target.value)} onBlur={() => finish(true)}
+    onChange={event => setDraft(event.target.value)} onBlur={event => { if (!movingToOutput(event.relatedTarget)) finish(true); }}
     onKeyDown={event => { if(event.nativeEvent.isComposing||event.nativeEvent.keyCode===229)return; if (event.key === "Enter") {event.preventDefault();finish(true,true);} if (event.key === "Escape") { event.preventDefault();finish(false,true); } }} /> :
     <h2><button ref={trigger} type="button" className="raffle-title-edit" title="추첨 제목 변경" disabled={disabled} onClick={() => {baseline.current=title;editingNow.current=true;setDraft(title);setEditing(true);}}><span>{title}</span><Icon name="edit" size={16} /></button></h2>;
 }
@@ -61,7 +66,12 @@ export function RaffleRuleToggles({ raffle, disabled, configure, toggle }: { raf
     </div>
     {config.entryMode === "keyword" && <label className="raffle-keyword-control"><span>참여 키워드</span><input ref={keywordInput} aria-label="실시간 참여 키워드" className="raffle-inline-keyword" maxLength={30} value={keyword} disabled={disabled} placeholder="!참여"
       size={Math.max(6, Math.min(20, [...keyword].reduce((width, char) => width + (char.charCodeAt(0) > 255 ? 2 : 1), 0)))}
-      onChange={event => setKeyword(event.target.value)} onBlur={() => { const value = keyword.trim(); if (value && value !== config.keyword) { setKeyword(value); void configure({ keyword: value }); } else setKeyword(config.keyword); }}
+      onChange={event => setKeyword(event.target.value)} onBlur={event => {
+        if (movingToOutput(event.relatedTarget)) return;
+        const value = keyword.trim();
+        if (value && value !== config.keyword) { setKeyword(value); void configure({ keyword: value }); }
+        else setKeyword(config.keyword);
+      }}
       onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } if (event.key === "Escape") { event.preventDefault(); setKeyword(config.keyword); } }} /><Icon name="edit" size={13} /></label>}
     <div className="raffle-filter-toggles" role="group" aria-label="추첨 대상 조건">
     <button type="button" aria-label="구독자·멤버십만 참여" aria-pressed={config.subscribersOnly} disabled={disabled}
@@ -73,7 +83,7 @@ export function RaffleRuleToggles({ raffle, disabled, configure, toggle }: { raf
 }
 
 export function RafflePlatformToggles({ raffle, available, disabled, demo, toggle }: { raffle: RaffleState; available: Platform[]; disabled: boolean; demo: boolean; toggle: Toggle }) {
-  if (!demo && (!available.length || raffle.config.platforms.includes("demo") || raffle.dataPlatforms?.includes("demo") || raffle.candidates.some(p => p.platform === "demo"))) return null;
+  if (!demo && (!available.length || raffle.config.platforms.includes("demo") || raffle.dataPlatforms?.includes("demo") || raffle.hasDemoCandidates)) return null;
   const platforms: AudiencePlatform[] = demo ? ["demo"] : available;
   return <div className="raffle-platform-toggles" role="group" aria-label="추첨 대상 플랫폼">
     {platforms.map(platform => <button key={platform} type="button" className={"icon-button " + platform} aria-label={(platform === "demo" ? "테스트" : platformLabel(platform)) + " 추첨 대상"}

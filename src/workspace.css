@@ -10,17 +10,13 @@
 .roulette-legacy-review li span { color:var(--muted); font-size:12px; }
 @media(max-width:1050px){.roulette-legacy-review li { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }.roulette-legacy-review li>div { grid-column:1/-1; }.roulette-legacy-review li button { white-space:normal; }}
 .workspace-layout .app-header nav { min-width: 0; flex: 1; }
-.workspace-tabstrip { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 80px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; min-height: 46px; touch-action: none; }
+.workspace-tabstrip { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 80px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; min-height: 46px; touch-action: none; container:toolstrip / inline-size; font-size:calc(12px * var(--text-scale)); }
 .workspace-tabstrip::-webkit-scrollbar { display: none; }
 .workspace-tabstrip .nav { flex: none; position: relative; }
 .settings-tab { flex: none; }
 .workspace-tabstrip .nav.unloaded { color:var(--muted); }
 .workspace-tabstrip .nav.unloaded:hover { color:var(--text); }
-.empty-tabstrip.compact-only { display: none; }
-@media (max-width:980px) {
-  .workspace-tabstrip .nav.unloaded:not(.active) { display:none; }
-  .empty-tabstrip.compact-only { display:block; overflow:hidden; text-overflow:ellipsis; }
-}
+.workspace-tabstrip .empty-tabstrip.compact-only { padding:0; flex:1; min-width:0; height:36px; }
 .workspace-tabstrip .nav.dragging { opacity: .45; }
 .workspace-tabstrip.drop-ready { background: var(--accent-soft); border-radius: 7px; }
 .workspace-tabstrip .drop-before::before, .drop-at-end { background: var(--accent-ink); width: 2px; height: 28px; border-radius: 2px; flex: none; }
@@ -44,4 +40,21 @@
 @media (max-width: 1150px) {
   .workspace-layout .app-header { gap: 10px; }
   .workspace-layout .nav { padding-inline: 8px; }
+}
+/* Adapt to the space left by the operator controls, including long profiles.
+   Keep all five tools reachable, and keep instance numbers on compact tabs. */
+@container toolstrip (width < 45em) {
+  .workspace-tabstrip .nav { padding-inline:7px; gap:5px; }
+}
+@container toolstrip (width < 40em) {
+  .workspace-tabstrip .nav:not(.active) .icon { display:none; }
+}
+@container toolstrip (width < 32em) {
+  .workspace-tabstrip .nav:not(.active) .icon { display:block; }
+  .workspace-tabstrip .nav:not(.active) .tab-caption { display:none; }
+  .workspace-tabstrip .nav { padding-inline:8px; }
+}
+@container toolstrip (width < 23em) {
+  .workspace-tabstrip .nav .tab-caption { display:none; }
+  .workspace-tabstrip .nav { padding-inline:6px; }
 }

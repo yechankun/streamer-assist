@@ -4,22 +4,29 @@ import type { Fireworks } from "fireworks-js";
 import { useDrawAnimations, usePageActive } from "./activity";
 
 export function WinnerCelebration({ id, enabled }: { id: string; enabled: boolean }) {
-  const layer = useRef<HTMLDivElement>(null), sky = useRef<HTMLDivElement>(null), paper = useRef<HTMLCanvasElement>(null);
-  const cannon = useRef<confetti.CreateTypes | null>(null), celebrated = useRef(false);
+  const layer = useRef<HTMLDivElement>(null), celebrated = useRef<string | null>(null);
   const active = usePageActive() && enabled;
   const drawAnimations = useDrawAnimations();
   useEffect(() => {
-    const element = layer.current, container = sky.current, canvas = paper.current;
-    if (!element || !container || !canvas || !active || celebrated.current) return;
+    const element = layer.current;
+    if (!element || !active || celebrated.current === id) return;
     // The saved broadcast-motion preference owns all deliberate draw effects.
     // A skipped result must not start celebrating later when this setting changes.
-    if (!drawAnimations) { celebrated.current = true; return; }
-    let disposed = false, fireworks: Fireworks | undefined;
+    if (!drawAnimations) { celebrated.current = id; return; }
+    let disposed = false, fireworks: Fireworks | undefined, cannon: confetti.CreateTypes | undefined;
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const stop = () => {
+      if (disposed) return;
       disposed = true;
       for (const timer of timers) clearTimeout(timer);
-      timers.clear(); cannon.current?.reset(); fireworks?.stop(true);
+      timers.clear();
+      cannon?.reset();
+      cannon = undefined;
+      fireworks?.stop(true);
+      fireworks = undefined;
+      // launch() can finish by itself before stop(true), leaving a full-size
+      // canvas behind. The winner and chat may remain open for a long time.
+      element.replaceChildren();
       element.dataset.running = "false";
     };
     const later = (milliseconds: number, action: () => void) => {
@@ -28,7 +35,11 @@ export function WinnerCelebration({ id, enabled }: { id: string; enabled: boolea
     };
     void Promise.all([import("canvas-confetti"), import("fireworks-js")]).then(([{ default: confetti }, { Fireworks }]) => {
       if (disposed) return;
-      celebrated.current = true;
+      celebrated.current = id;
+      const container = document.createElement("div"), canvas = document.createElement("canvas");
+      container.className = "winner-fireworks";
+      canvas.className = "winner-confetti";
+      element.append(container, canvas);
       const width = container.clientWidth, height = container.clientHeight;
       fireworks = new Fireworks(container, {
         autoresize: true, rocketsPoint: { min: 15, max: 85 },
@@ -40,10 +51,10 @@ export function WinnerCelebration({ id, enabled }: { id: string; enabled: boolea
         mouse: { click: false, move: false, max: 0 }, sound: { enabled: false, files: [] },
       });
       fireworks.updateBoundaries({ x: Math.round(width * .08), y: Math.round(height * .1), width, height: Math.round(height * .6) });
-      cannon.current ??= confetti.create(canvas, { resize: true, useWorker: true, disableForReducedMotion: false });
+      cannon = confetti.create(canvas, { resize: true, useWorker: true, disableForReducedMotion: false });
       const colors = ["#ffcb69", "#ff8fab", "#80eddb", "#72bfff", "#c4b5fd", "#fff1b8"];
       const ribbon = confetti.shapeFromPath({ path: "M0 0 L3 0 L3 18 L0 18 Z" });
-      const burst = (x: number, angle: number) => { void cannon.current?.({
+      const burst = (x: number, angle: number) => { void cannon?.({
         particleCount: 85, angle, spread: 72, startVelocity: 43, decay: .92,
         gravity: 1.1, ticks: 200, scalar: .95, colors,
         shapes: ["square", "circle", ribbon], origin: { x, y: .76 },
@@ -52,7 +63,7 @@ export function WinnerCelebration({ id, enabled }: { id: string; enabled: boolea
       fireworks.launch(2);
       later(300, () => fireworks?.launch(1));
       later(720, () => { burst(.04, 58); burst(.96, 122); });
-      later(1320, () => { void cannon.current?.({
+      later(1320, () => { void cannon?.({
         particleCount: 40, spread: 160, startVelocity: 15, gravity: .65,
         decay: .94, ticks: 170, scalar: .85, colors,
         shapes: ["star", "square"], origin: { x: .5, y: .12 },
@@ -61,8 +72,5 @@ export function WinnerCelebration({ id, enabled }: { id: string; enabled: boolea
     }).catch(error => { stop(); console.error("당첨 축하 효과를 불러오지 못했습니다.", error); });
     return stop;
   }, [id, active, drawAnimations]);
-  return <div className="winner-celebration" ref={layer} hidden={!drawAnimations} aria-hidden="true" data-effects="fireworks confetti" data-libraries="fireworks-js canvas-confetti">
-    <div className="winner-fireworks" ref={sky} />
-    <canvas className="winner-confetti" ref={paper} />
-  </div>;
+  return <div className="winner-celebration" ref={layer} hidden={!drawAnimations} aria-hidden="true" data-effects="fireworks confetti" data-libraries="fireworks-js canvas-confetti" />;
 }

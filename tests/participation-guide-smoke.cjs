@@ -6,7 +6,8 @@ process.env.STREAMER_ASSIST_SHORTCUT='CommandOrControl+Alt+Shift+F21';require('.
 let engine,platforms,main,copied='',phase='startup';clipboard.writeText=text=>{copied=text;};
 const modulePlatforms=require('../electron/platforms.cjs');modulePlatforms.Platforms=class extends modulePlatforms.Platforms{constructor(...args){super(...args);platforms=this;engine=this.engine;}};
 const js=(win,fn,...args)=>win.webContents.executeJavaScript('('+fn+')(...'+JSON.stringify(args)+')');
-const call=async(win,action,payload={})=>{platforms.status={chzzk:'연결됨',youtube:'연결됨',twitch:'미연결'};platforms.live={chzzk:true,youtube:true,twitch:false};const reply=await js(win,(a,p)=>window.assist.call(a,p),action,payload);assert.ok(reply.ok,reply.error);return reply.data;};
+const connections={chzzk:'연결됨',youtube:'연결됨',twitch:'미연결'};
+const call=async(win,action,payload={})=>{platforms.status={...connections};platforms.live={chzzk:true,youtube:true,twitch:false};const reply=await js(win,(a,p)=>window.assist.call(a,p),action,payload);assert.ok(reply.ok,reply.error);return reply.data;};
 const open=async(win,id)=>{const reply=await js(win,id=>window.assist.workspace('open',{id}),id);assert.ok(reply.ok,reply.error);await settleUI(win);};
 const input=async(win,selector,value)=>{await js(win,(s,v)=>{const e=document.querySelector(s);e.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));},selector,value);await settleUI(win);};
 // Chromium does not emit native focusout when a hidden window lacks OS focus.
@@ -16,7 +17,7 @@ const config={title:'참여 안내 점검',platforms:['chzzk','youtube'],entryMo
 async function raffle(changes={}){if(engine.audience.raffle?.active)engine.audience.stopRaffle();engine.audience.startRaffle({...config,...changes});await call(main,'state');await open(main,'raffle');await waitFor(()=>js(main,()=>!!document.querySelector('main:not([hidden]) .raffle-stage')),'raffle stage');}
 const timeout=setTimeout(()=>{console.error('Participation guidance timeout: '+phase);app.exit(1);},60000);process.on('uncaughtException',error=>{console.error(phase+': '+error.stack);app.exit(1);});
 app.on('browser-window-created',(_event,win)=>{
-  const send=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,...args)=>{if(channel==='assist:state')args[0]={...args[0],auth:{...args[0].auth,accounts:{chzzk:{connected:true,configured:true,name:'치지직 테스트'},youtube:{connected:true,configured:true,name:'YouTube 테스트'}}},connections:{chzzk:'연결됨',youtube:'연결됨',twitch:'미연결'},livePlatforms:{chzzk:true,youtube:true}};return send(channel,...args);};
+  const send=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,...args)=>{if(channel==='assist:state')args[0]={...args[0],auth:{...args[0].auth,accounts:{chzzk:{connected:true,configured:true,name:'치지직 테스트'},youtube:{connected:true,configured:true,name:'YouTube 테스트'}}},connections:{...connections},livePlatforms:{chzzk:true,youtube:true}};return send(channel,...args);};
   if(main)return;main=win;win.webContents.once('did-finish-load',async()=>{
     try{
       await waitFor(()=>js(main,()=>!!document.querySelector('[data-workspace-ready="true"]')),'workspace');main.setContentSize(1280,850);const selected=process.env.STREAMER_ASSIST_GUIDE_CASE;
@@ -39,6 +40,12 @@ app.on('browser-window-created',(_event,win)=>{
       }
       if(!selected||selected==='305'){
         phase='raffle guide and clipboard identify only the current selected platforms';await raffle();const selector='main:not([hidden]) .raffle-guidance [aria-label="참여 가능한 채팅 플랫폼"] [data-platform]';const targets=await js(main,s=>[...document.querySelectorAll(s)].map(e=>e.dataset.platform),selector);console.log('Raffle guide target platforms: '+JSON.stringify(targets));assert.deepEqual(targets,['chzzk','youtube']);await call(main,'raffle-copy');assert.match(copied,/치지직/);assert.match(copied,/YouTube/);
+        connections.youtube='재연결 중';await call(main,'state');await settleUI(main);
+        assert.deepEqual(await js(main,s=>[...document.querySelectorAll(s)].map(e=>e.dataset.platform),selector),['chzzk']);
+        await call(main,'raffle-copy');assert.match(copied,/치지직/);assert.doesNotMatch(copied,/YouTube/);
+        assert.deepEqual(engine.audience.raffle.config.platforms,['chzzk','youtube']);
+        connections.youtube='연결됨';await call(main,'state');await settleUI(main);
+        assert.deepEqual(await js(main,s=>[...document.querySelectorAll(s)].map(e=>e.dataset.platform),selector),targets);
         await call(main,'raffle-configure',{id:engine.audience.raffle.id,changes:{platforms:['youtube']}});await settleUI(main);assert.deepEqual(await js(main,s=>[...document.querySelectorAll(s)].map(e=>e.dataset.platform),selector),['youtube']);await call(main,'raffle-copy');assert.match(copied,/YouTube/);assert.doesNotMatch(copied,/치지직/);
         main.setContentSize(900,650);await call(main,'text-scale-set',{scale:150});await settleUI(main);await assertLayout(main,'participation platforms at 150 percent');if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==='1'){const directory=path.join(__dirname,'../release/bug-fix-participation-guide');fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,'guide-900-150.png'),(await main.webContents.capturePage()).toPNG());}await call(main,'text-scale-set',{scale:100});main.setContentSize(1280,850);
         await call(main,'raffle-configure',{id:engine.audience.raffle.id,changes:{platforms:[]}});await call(main,'raffle-copy');assert.ok(copied.endsWith('선택한 플랫폼 없음'));assert.equal(await js(main,()=>document.querySelectorAll('main:not([hidden]) .raffle-stage [role="alert"]').length),0);console.log('PASS #305: current raffle target icons/copy update immediately and an empty selection stays quiet.');

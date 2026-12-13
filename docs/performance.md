@@ -2,6 +2,53 @@
 
 [한국어](performance.ko.md) · [Development](development.md)
 
+## Memory use — 2026-12-13
+
+The starting build already included the audience-window work below. Each column reports the median of three fresh profiles per workload. Values are summed Windows private commit in MiB for all app processes at the end of each phase. Physical residency and transient peaks can differ.
+
+| Phase | Before | Default | Low memory |
+| --- | ---: | ---: | ---: |
+| Home | 214.50 | 224.17 | 146.33 |
+| Standby with output | 254.73 | 258.66 | 178.11 |
+| 200 entrants, both windows | 369.24 | 352.96 | 216.49 |
+| 100 votes, both windows | 380.65 | 362.79 | 238.14 |
+| 4,000 entrants, operator only | 385.15 | 323.04 | 201.07 |
+| 4,000 entrants, both windows | 447.29 | 374.97 | 229.13 |
+| 2,000 votes, both windows | 436.52 | 386.18 | 260.50 |
+| Draw animation | 469.91 | 407.05 | 268.02 |
+| After celebration | 541.29 | 506.65 | 346.49 |
+| 2,000 votes with recording | 576.84 | 555.58 | 342.88 |
+
+The smaller workload starts with 100 entrants, adds 100 and then collects 100 votes, delivering 25 messages per second for four seconds in each phase. The larger workload follows the 500 messages per second scenario below. The engine and both windows agreed on all four totals. With recording enabled the archive contained 2,000 messages and the ingress queue was empty.
+
+The default keeps hardware acceleration enabled. V8 favors smaller heaps. Large checkpoints encode Base64 in 96 KiB blocks and hash the parent file in 64 KiB blocks, retaining the file format and sync boundary.
+
+The memory-saving switch under Settings → General → App behavior persists across launches. Fully quit the app including the tray and reopen it to apply a change. Run `npm start -- --low-memory` from the development directory to disable hardware acceleration for one launch. In column order, draw CPU was 3.66% → 3.95% → 7.98%. Per window, four draws before and after and two in low-memory mode yielded 228–240 → 205–236 → 36–43 animation callbacks per second during the celebration. Displayed frame rate was not measured. Prefer the default for smooth motion.
+
+Run `npm run benchmark:broadcast -- --name normal` with a distinct name per run. Add `--low-memory` for software compositing and `--small` for the 200-entrant workload.
+
+## Audience window and live chat — 2026-12-13
+
+Each column shows medians from three runs on the same PC. Both development builds included the audience window. These measurements cover the optimization pass and do not predict throughput on a particular stream or compare against a Store release.
+
+| Phase | App CPU as a share of machine capacity, before → after | Private commit, before → after (MiB) |
+|---|---:|---:|
+| Home, operator only | 0.08% → 0.09% | 220.39 → 220.84 |
+| Audience window on standby | 0.39% → 0.13% | 253.79 → 256.81 |
+| Add 2,000 entrants, operator only | 2.85% → 1.11% | 370.69 → 385.21 |
+| Add 2,000 entrants, both windows | 3.60% → 1.19% | 452.85 → 439.38 |
+| Repeat messages from existing entrants | 1.09% → 0.81% | 446.78 → 412.35 |
+| 2,000 votes, both windows | 9.97% → 2.19% | 500.97 → 444.06 |
+| Ordinary chat during the poll | 1.05% → 0.74% | 494.07 → 431.08 |
+
+With the first roster page already full, each window fetched 0 additional rows during appends, down from 4,200. Name and eligibility edits still invalidate the page. Layout counts during voting fell from 1,001 to 40 in the operator window and from 1,002 to 34 in the audience window. Participation inputs still go to the encrypted journal before processing. The queue groups state checkpoints for up to 250 ms or 20 receipt files and saves immediately when draining.
+
+Additional post-change measurements showed 3.59% CPU during the first 2.5 seconds of a 4,000-person draw, 0.20% while the character idled after the celebration and 3.28% while voting with recording enabled. With recording both on and off, the engine and both windows agreed on 500 votes for each of four options. The recorded run also verified 2,000 archived messages and an empty receipt queue.
+
+A separate check ran six consecutive draws from a roster of 2,000 people. With the winner dialog still open after each celebration, the number of effect canvases left in the two windows fell from four to zero. In 15 close and reopen cycles, each close left one window and one WebContents instance. This checks window and canvas cleanup. It does not measure when the graphics driver releases memory.
+
+Run `npm run benchmark:broadcast -- --name verify` to write `release/broadcast-performance-verify.json`. The test used Windows, 16 logical processors and Electron 41.10.7. It kept the 1280×800 operator and 1280×720 audience windows active at zero opacity in a temporary profile, without network traffic or OBS. Idle samples lasted 6.8 seconds. Each load sent 80 batches of 25 messages at 50 ms intervals and included at least 350 ms after draining. CPU sums all app processes and divides CPU time by wall time and processor count. Memory is the sum of private committed bytes at the end of each phase. Phases ran in table order without forced garbage collection.
+
 ## Late nickname observation index — 2026-12-03
 
 A Node.js 24 synthetic run wrote 20,000 name observations for one viewer and inserted another 1,000 at earlier event times in a separate SQLite file. It took 207ms and matched the independent full-history result of 20,999 transitions. Neighbor lookups use the composite primary-key range; SQLite's page cache is configured to 512KiB. The disk observation index grows with retained records. The file and WAL contained no synthetic plaintext nickname strings. This measures name HMACs, indexing and commit only; it excludes encrypted originals, rendering and platform delivery. Reproduce with `release/bug-fix-participant-history-benchmark.cjs`; its `.log` records the result.

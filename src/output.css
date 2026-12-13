@@ -1,0 +1,166 @@
+/* A flat video canvas. Size type to the capture, independently of the operator's UI. */
+html:has(#output), body:has(#output) { background:#111214; margin:0; overflow:hidden; user-select:none; }
+.audience-screen {
+  --paper:#f6f5f2;
+  --quiet:#b7b9bf;
+  --line:#333538;
+  --edge:min(5.6vw, 9vh);
+  width:100vw; height:100dvh;
+  background:#111214; color:var(--paper); overflow:hidden;
+  font-size:clamp(12px,min(1.88vw,3.4vh),76px); font-variant-numeric:tabular-nums;
+  letter-spacing:-.025em; line-height:1.35; pointer-events:none;
+}
+.audience-screen :is(h1, ul, ol) { margin:0; padding:0; }
+.audience-screen h1 { display:flex; align-items:center; font-weight:750; line-height:1.12; letter-spacing:-.055em; }
+.screen-fit { display:flex; align-items:center; flex:1; height:100%; min-width:0; }
+.screen-fit > span { display:block; overflow-wrap:anywhere; max-width:100%; white-space:pre-wrap; }
+.screen-round { display:flex; flex-direction:column; height:100%; padding:5vh var(--edge) 7vh; }
+.screen-heading {
+  flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto;
+  align-items:center; gap:.8vh 2.5vw;
+}
+.screen-heading h1 { height:14.5vh; font-size:min(4.55vw,8.3vh); }
+.screen-timer {
+  font-size:min(3.3vw,5.7vh); font-weight:650; text-align:right; letter-spacing:-.035em;
+}
+.screen-instructions {
+  grid-area:2/1; display:flex; flex-wrap:wrap; gap:.3em .9em; align-items:center;
+  min-width:0; color:var(--quiet); font-weight:550; line-height:1.4;
+}
+.screen-instructions > span { min-width:0; overflow-wrap:anywhere; }
+.screen-instructions b { color:var(--accent); white-space:pre-wrap; font-size:1.1em; }
+.screen-platforms { display:inline-flex; gap:.38em; align-items:center; }
+.screen-meta { grid-area:2/2; text-align:right; color:var(--quiet); white-space:nowrap; font-weight:600; }
+.audience-screen .participant-platform, .audience-screen .participant-platform :is(.icon,.platform-icon) {
+  width:.88em; height:.88em; flex:none;
+}
+
+/* One line per option. Its baseline is also the vote meter. */
+.screen-answers {
+  display:grid; grid-auto-rows:minmax(0,1fr); flex:1; min-height:0;
+  margin-top:3vh; gap:2vh;
+}
+.screen-answer {
+  display:flex; align-items:center; gap:1.8vw; position:relative; min-height:0;
+  padding-bottom:1.45vh;
+}
+.screen-command {
+  width:min(25vw,var(--command-width)); height:100%; display:flex; align-items:center; flex:none;
+  font-size:min(3.2vw,6vh); line-height:1.14; font-weight:750; color:var(--accent);
+}
+.screen-answer-name {
+  font-size:min(2.95vw,5.25vh); font-weight:650; line-height:1.2; letter-spacing:-.035em;
+}
+.screen-poll[data-count="2"] .screen-answers { margin-block:6vh 9vh; gap:4vh; }
+.screen-poll[data-count="2"] .screen-answer-name { font-size:min(3.5vw,7vh); }
+.screen-votes { display:flex; align-items:baseline; gap:1.8vw; font-weight:550; color:var(--quiet); white-space:nowrap; }
+.screen-votes strong { text-align:right; min-width:3.6em; color:var(--paper); font-weight:700; font-size:1.42em; }
+.screen-track, .screen-answer:not(:has(.screen-track))::after {
+  position:absolute; inset:auto 0 0; height:1.1vh; background:var(--line);
+}
+.screen-answer:not(:has(.screen-track))::after { content:""; height:1px; }
+.screen-fill { height:100%; background:var(--accent); transform-origin:left; transition:transform .38s cubic-bezier(.22,.75,.25,1); }
+.screen-command .screen-fit > span { white-space:pre; }
+.screen-poll[data-ranked=true] .screen-command { font-size:min(2.8vw,4.9vh); color:var(--quiet); }
+.screen-poll[data-ranked=true] .screen-fill { background:#868a91; }
+.screen-poll[data-ranked=true] .screen-answer[data-winner=true] .screen-fill { background:var(--accent); }
+.screen-poll[data-ranked=true] .screen-answer[data-winner=true] :is(.screen-command, .screen-votes strong) { color:var(--accent); }
+
+/* Roster names flow across the full page, using the selected name size. */
+.audience-screen :is(.screen-roster, .screen-waiting) {
+  flex:1; min-height:0; min-width:0; margin-top:4vh; padding-top:4vh; border-top:1px solid var(--line);
+}
+.audience-screen .screen-roster {
+  font-size:clamp(13px,min(var(--roster-size),6.8vh),94px);
+  display:flex; flex-wrap:wrap; align-content:flex-start; overflow:hidden;
+  gap:.67em 1.18em; line-height:1.3; list-style:none; font-weight:650;
+}
+.screen-roster li { display:flex; align-items:center; gap:.38em; max-width:100%; }
+.screen-roster li[hidden] { display:none; }
+.screen-roster .participant-display-name { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.screen-waiting { display:grid; place-items:center; }
+.screen-waiting .resting-cat { width:min(12vw,20vh); }
+.screen-drum { position:relative; flex:1; min-height:0; }
+.screen-drum .raffle-reel { font-size:min(4.2vw,7.2vh); background:transparent; }
+.screen-drum .raffle-reel::before, .screen-drum .raffle-reel::after {
+  content:""; position:absolute; top:50%; width:.36em; height:.56em; transform:translateY(-50%);
+  background:var(--accent); border:none; clip-path:polygon(0 0,100% 50%,0 100%);
+}
+.screen-drum .raffle-reel::before { left:0; right:auto; }
+.screen-drum .raffle-reel::after { right:0; transform:translateY(-50%) scaleX(-1); }
+.screen-drum .raffle-reel-row { padding-inline:.8em; }
+.screen-winner, .screen-rest {
+  position:relative; isolation:isolate; display:flex; flex-direction:column; justify-content:center;
+  align-items:center; width:100%; height:100%; padding:4vh var(--edge); text-align:center;
+}
+.screen-winner .winner-character-stage { width:min(48vh,70vw); height:46vh; min-height:0; max-height:none; }
+.screen-winner .character-halo { display:none; }
+.screen-winner .character-portrait { height:100%; }
+.screen-winner h1 {
+  justify-content:center; gap:.23em; min-width:0; max-width:100%; height:22vh;
+  font-size:min(8vw,14vh); font-weight:800;
+}
+.screen-winner h1 .participant-platform { font-size:.6em; }
+.screen-winner .screen-fit { flex:auto; justify-content:center; }
+.screen-winner .screen-fit > span { text-wrap:balance; }
+.screen-congrats { color:var(--quiet); font-weight:600; font-size:1.22em; }
+.screen-congrats, .screen-winner h1 { position:relative; z-index:3; }
+
+/* The wheel takes the full height. Keep the unrotated names within one sight line. */
+.screen-wheel {
+  display:grid; grid-template-columns:minmax(0,1.14fr) minmax(0,1fr); gap:4vw;
+  padding:5vh var(--edge) 5vh 3vw;
+}
+.screen-wheel .roulette-wheel-space {
+  width:100%; height:100%; display:grid; place-items:center; min-height:0; min-width:0; container-type:size;
+}
+.screen-wheel .wheel-frame { width:min(99cqw,99cqh); }
+.screen-wheel .wheel-rim { stroke:none; fill:var(--bg); }
+.screen-wheel .wheel-pointer { width:7%; left:46.5%; height:9%; top:0; background:var(--paper); }
+.screen-wheel .wheel-center { width:16%; border:none; box-shadow:none; background:var(--bg); }
+.screen-wheel .wheel-center .icon { width:45%; height:45%; }
+.screen-wheel-copy { display:flex; flex-direction:column; min-height:0; min-width:0; justify-content:center; }
+.screen-wheel-state { font-weight:550; color:var(--quiet); }
+.screen-wheel h1 { height:14vh; flex:none; font-size:min(3.8vw,6.65vh); }
+.screen-wheel-state + h1 { color:var(--accent); }
+.screen-legend { min-width:0; min-height:0; display:grid; grid-auto-rows:minmax(0,10vh); }
+.screen-legend li {
+  display:flex; align-items:center; gap:.8em; line-height:1.12; min-height:0; min-width:0; font-weight:600;
+}
+.screen-legend:has(li:nth-child(8)) li { font-size:.93em; }
+.screen-legend:has(li:nth-child(10)) li { font-size:min(1.6vw,3vh); }
+.screen-legend li[data-winner=true] { color:var(--accent); }
+.screen-legend li[data-excluded=true] { color:var(--quiet); opacity:.62; }
+.screen-legend i { display:grid; place-items:center; width:1.55em; height:1.55em; font-style:normal; font-size:.8em; font-weight:750; }
+.screen-legend b { color:var(--quiet); font-size:.94em; font-weight:550; }
+
+.resting-cat { width:min(16vw,28vh); height:auto; overflow:visible; }
+.screen-rest h1 { font-size:min(5.5vw,9vh); margin-top:4vh; }
+.screen-rest[data-timed=true] h1 { font-size:min(3vw,5vh); color:var(--quiet); margin-top:3vh; font-weight:550; }
+.screen-rest time { font-size:min(17vw,25vh); font-weight:700; line-height:1; letter-spacing:-.01em; }
+
+@media (max-aspect-ratio:1/1) {
+  .audience-screen { font-size:clamp(12px,3.25vw,4vh); }
+  .screen-round { padding:4vh 5vw 5vh; }
+  .screen-heading { gap:.5vh 2vw; }
+  .screen-heading h1 { height:13vh; font-size:6.7vw; }
+  .screen-timer { font-size:4.8vw; }
+  .screen-instructions { gap:.3em .65em; }
+  .screen-answers { gap:1.4vh; }
+  .screen-command { font-size:5vw; }
+  .screen-poll[data-ranked=true] .screen-command { font-size:4.2vw; }
+  .screen-answer-name, .screen-poll[data-count="2"] .screen-answer-name { font-size:4.8vw; }
+  .screen-votes { flex-direction:column-reverse; align-items:end; gap:.1em; }
+  .screen-wheel { grid-template-columns:1fr; grid-template-rows:minmax(0,1.12fr) minmax(0,1fr); gap:2vh; }
+  .screen-wheel h1 { font-size:6vw; height:8vh; }
+  .screen-legend { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:4vw; }
+  .screen-legend li, .screen-legend:has(li:nth-child(8)) li { font-size:2.7vw; gap:.5em; }
+  .resting-cat { width:26vw; }
+  .screen-rest h1 { font-size:8.5vw; }
+  .screen-rest[data-timed=true] h1 { font-size:5vw; }
+}
+@media (max-height:360px) {
+  .screen-heading { row-gap:1.8vh; }
+  .screen-votes strong { font-size:1.25em; }
+  .screen-instructions { font-size:11px; gap:.3em .55em; }
+}

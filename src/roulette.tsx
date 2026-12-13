@@ -75,7 +75,7 @@ function wedge(start: number, end: number) {
     "A184 184 0 0 1 " + point(start + (end - start) * (index + 1) / count).join(" "));
   return "M200 200L" + point(start).join(" ") + arcs.join(" ") + "Z";
 }
-function Wheel({
+export function Wheel({
   items,
   rotation = 0,
   spinning = false,

@@ -87,6 +87,97 @@ test('recovered receipts are acknowledged only after their applied state is chec
  const {queue,engine,messages}=fixture(t);let checkpoint=null,atDelete=null;queue.commit=owner=>{assert.equal(owner,engine);checkpoint=messages.map(row=>row.id);};const rpc=queue.rpc.bind(queue);queue.rpc=(action,...args)=>{if(action==='remove-many')atDelete=checkpoint;return rpc(action,...args);};
  const name=String(Date.now()*1000).padStart(16,'0')+'-'+crypto.randomUUID()+'.enc';await queue.rpc('write',name,[{sessionId:engine.current.id,now:1000,message:{id:'durable-vote',text:'vote'}}]);await queue.restore();await queue.drain();assert.deepEqual(atDelete,['durable-vote']);
 });
+test("bursts update immediately, stay recoverable and checkpoint together before drain resolves", async t => {
+  const { queue, root, store } = fixture(t);
+  const engine = queue.engine = new Engine();
+  engine.createPoll("함께 할 게임", ["A", "B"], "chat", ["chzzk"], "!", null, 1000);
+  const saved = structuredClone(engine.checkpoint());
+  const commits = [];
+  queue.commit = owner => commits.push([...owner.poll.counts]);
+  // Hold the interval open even on slow CI. drain must not wait for it.
+  queue.nextCheckpointAt = performance.now() + 60000;
+  for (let i = 1; i <= 3; i++) {
+    queue.push({ platform: "chzzk", userId: "v" + i, id: "id" + i, text: "!1" }, 1000 + i);
+    queue.flushSpill();
+    const until = performance.now() + 3000;
+    while (queue.appliedCount < i && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(engine.poll.counts[0], i);
+    assert.equal(queue.pending, 0, "already tallied rows aren't reported as waiting input");
+    assert.equal(queue.diskBatches.length, i);
+    assert.deepEqual(commits, []);
+  }
+  const names = await queue.rpc("list");
+  assert.equal(names.length, 3);
+  // Reopen a copy of the pre-checkpoint data as after an unexpected exit.
+  const recovery = fixture(t);
+  recovery.store.key = store.key;
+  recovery.queue.engine = new Engine(saved);
+  fs.mkdirSync(recovery.queue.spoolDirectory, { recursive: true });
+  for (const name of names)
+    fs.copyFileSync(path.join(root, "receipts", name), path.join(recovery.queue.spoolDirectory, name));
+  await recovery.queue.restore();
+  await recovery.queue.drain();
+  assert.deepEqual(recovery.queue.engine.poll.counts, [3, 0]);
+  await queue.drain();
+  assert.deepEqual(commits, [[3, 0]]);
+  assert.deepEqual(await queue.rpc("list"), []);
+  assert.equal(queue.checkpointTimer, null);
+});
+
+test("a full group checkpoints without a timer and a failed removal never replays its first row", async t => {
+  const { queue, engine, messages } = fixture(t);
+  engine.poll = { active: true, id: "round", openedAt: 1000 };
+  const released = queue.pause();
+  const rpc = queue.rpc.bind(queue), commits = [];
+  queue.nextCheckpointAt = performance.now() + 60000;
+  queue.commit = () => commits.push(messages.length);
+  let interrupt = true;
+  queue.rpc = async (action, names, ...args) => {
+    if (action === "remove-many" && interrupt) {
+      interrupt = false;
+      await rpc("remove", names[0]);
+      throw Error("partial cleanup");
+    }
+    return rpc(action, names, ...args);
+  };
+  try {
+    for (let i = 0; i < 23; i++) {
+      queue.push({ id: "row-" + i, text: "vote" }, 1100 + i);
+      queue.flushSpill();
+    }
+    const until = performance.now() + 3000;
+    while (queue.pendingSpills && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(queue.diskBatches.length, 23);
+  } finally { released(); }
+  const until = performance.now() + 3000;
+  while (!queue.error && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(queue.error, "partial cleanup");
+  assert.deepEqual(commits, [20]);
+  assert.equal(queue.pending, 3);
+  assert.equal(queue.diskBatches.length, 23);
+  assert.equal((await rpc("list")).length, 22);
+  await queue.drain();
+  assert.deepEqual(commits, [20, 20, 23]);
+  assert.deepEqual(messages.map(m => m.id), Array.from({ length: 23 }, (_, i) => "row-" + i));
+  assert.deepEqual(await rpc("list"), []);
+});
+
+test("a quiet queue checkpoints its final group even without another input or drain", async t => {
+  const { queue, engine, messages } = fixture(t);
+  engine.poll = { active: true, id: "round", openedAt: 1000 };
+  let saves = 0;
+  queue.commit = () => saves++;
+  queue.nextCheckpointAt = performance.now() + 250;
+  queue.push({ id: "last", text: "one" }, 1100);
+  const until = performance.now() + 4000;
+  while ((!saves || queue.diskBatches.length) && performance.now() < until)
+    await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(saves, 1);
+  assert.equal(messages.length, 1);
+  assert.equal(queue.checkpointTimer, null);
+  assert.deepEqual(await queue.rpc("list"), []);
+});
+
 test('a failed state checkpoint retains receipts and retries acknowledgement without applying twice',async t=>{
  const {queue,engine,messages}=fixture(t);let locked=true,attempts=0;queue.commit=()=>{attempts++;if(locked)throw Error('checkpoint locked');};
  const name=String(Date.now()*1000).padStart(16,'0')+'-'+crypto.randomUUID()+'.enc';await queue.rpc('write',name,[{sessionId:engine.current.id,now:1000,message:{id:'retry-vote',text:'vote'}}]);await queue.restore();

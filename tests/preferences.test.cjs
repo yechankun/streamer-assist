@@ -154,6 +154,25 @@ test("failed disk save rolls back a newly registered shortcut", (t) => {
   assert.deepEqual([...f.registered.keys()], [f.config.defaultShortcut]);
   assert.equal(f.preferences.value.shortcut, f.config.defaultShortcut);
 });
+test("memory mode is read before ready and only persisted on successful writes", t => {
+  const f = fixture(t);
+  const startup = () => Preferences.lowMemoryAtStartup(f.config.file);
+  assert.equal(startup(), false);
+  f.preferences.setLowMemory(true);
+  assert.equal(startup(), true);
+  const restored = new Preferences(f.config);
+  assert.equal(restored.snapshot().lowMemory, true);
+  restored.setLowMemory(false);
+  assert.equal(startup(), false);
+  assert.throws(() => restored.setLowMemory("true"));
+  restored.write = () => { throw Error("disk full"); };
+  assert.throws(() => restored.setLowMemory(true), /disk full/);
+  assert.equal(restored.value.lowMemory, false);
+  fs.writeFileSync(f.config.file, '{"lowMemory":"true"}');
+  assert.equal(startup(), false);
+  fs.writeFileSync(f.config.file, "{");
+  assert.equal(startup(), false);
+});
 test("tray preference persists and failed writes keep the prior behavior", (t) => {
   const f = fixture(t);
   f.preferences.setTray(false);

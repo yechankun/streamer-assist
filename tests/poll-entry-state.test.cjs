@@ -1,7 +1,24 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {pollEntryState}=require('../electron/poll-entry-state.mjs');
+const {raffleEntryState,raffleEntryNotice}=require('../electron/raffle-entry-notice.mjs');
 const {pollAnnouncement}=require('../electron/platforms.cjs');
 const poll={active:true,mode:'chat',platforms:['chzzk','twitch'],dataPlatforms:['youtube'],question:'Q',options:['A','B'],chatPrefix:'!'};
+
+test('raffle guidance excludes interrupted targets and restores them without changing eligibility',()=>{
+  const raffle={active:true,config:{platforms:['youtube','chzzk']},candidateCount:5};
+  const status={youtube:'재연결 중',chzzk:'연결됨',twitch:'연결됨'};
+  assert.deepEqual(raffleEntryState(raffle,status,false),{platforms:['chzzk'],notice:null});
+  assert.deepEqual(raffle.config.platforms,['youtube','chzzk']);
+  status.youtube='연결됨';
+  assert.deepEqual(raffleEntryState(raffle,status,false),{platforms:['youtube','chzzk'],notice:null});
+  assert.deepEqual(raffleEntryState(raffle,{},false),{platforms:[],notice:'모집 대기'});
+  assert.deepEqual(raffleEntryState({...raffle,active:false},status,false),{platforms:[],notice:'모집이 종료됐습니다.'});
+  assert.equal(raffleEntryNotice({...raffle,config:{platforms:[]}},status,false),'선택한 플랫폼 없음');
+  const demo={...raffle,config:{platforms:['demo']}};
+  assert.deepEqual(raffleEntryState(demo,status,false),{platforms:[],notice:'모집 대기'});
+  assert.deepEqual(raffleEntryState(demo,status,true),{platforms:['demo'],notice:null});
+  assert.deepEqual(raffleEntryState(null,status,true).platforms,[]);
+});
 
 test('entry availability follows current connected targets and leaves retained tally origins alone',()=>{
   const state=pollEntryState(poll,{chzzk:'재연결 중',twitch:'연결됨',youtube:'연결됨'},false);

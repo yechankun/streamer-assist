@@ -1,6 +1,6 @@
 {
   "name": "streamer-assist",
-  "version": "0.4.14",
+  "version": "0.4.15",
   "description": "Lightweight streaming timeline, highlights and cross-platform polls",
   "author": "yechankun",
   "license": "MIT",
@@ -23,6 +23,7 @@
     "dist:all:built": "node scripts/package.cjs --all",
     "benchmark:timeline": "node scripts/benchmark-timeline.cjs",
     "benchmark:idle": "npm run build && node scripts/benchmark-idle.cjs",
+    "benchmark:broadcast": "npm run build && node scripts/benchmark-broadcast.cjs",
     "docs:screenshots:store": "node scripts/capture-docs.cjs --store",
     "docs:check": "node scripts/check-docs.cjs"
   },
