@@ -80,8 +80,19 @@ async function main() {
     });
     window.assist.call("state").then(result => { if (!result.ok) finish(new Error("Installed state request failed")); }).catch(error => finish(error));
   }), stage);
+  // The IPC state can be available before the cold renderer has painted.
+  // Wait for the view, then independently verify its contents and layout.
+  const waitForView = async (selector) => {
+    const deadline = Date.now() + 15000;
+    do {
+      if (await run(s => !!document.querySelector(s), selector)) return;
+      await delay(100);
+    } while (Date.now() < deadline);
+    throw Error("Installed app did not render " + selector);
+  };
   try {
-    await delay(500);
+    await waitForView('[data-workspace-ready="true"]');
+    await waitForView(".tool-cards .tool-card");
     const state = await snapshot();
     const initial = await run(() => {
       return {
@@ -109,7 +120,7 @@ async function main() {
         .find((b) => b.textContent.includes("설정"))
         .click();
     });
-    await delay(500);
+    await waitForView(".startup-system-button");
     assert.equal(
       await run(() => !!document.querySelector(".startup-system-button")),
       true,
@@ -119,9 +130,9 @@ async function main() {
         .find((b) => b.textContent.includes("정보·데이터"))
         .click();
     });
-    await delay(100);
+    await waitForView(".privacy-card .secondary");
     await run(() => document.querySelector(".privacy-card .secondary").click());
-    await delay(100);
+    await waitForView(".privacy-document");
     assert.ok(
       await run(() =>
         document
