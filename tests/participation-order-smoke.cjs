@@ -7,6 +7,8 @@ app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load
  try{
   await waitFor(()=>js(()=>!!document.querySelector('[data-workspace-ready="true"]')),'workspace');const engine=platforms.engine,queue=platforms.ingress;
   for(const [mode,total]of [['replay',20972],['replay',0],['live',20972]]){
+   // Give each independent load the same watchdog on shared Windows runners.
+   if (process.env.CI === 'true') timer.refresh();
    phase=mode+' load '+total;await call('capture-mode-set',{mode,autoAnalyze:false});await call('start',{title:'Participation FIFO '+phase});await call('raffle-start',{title:'Order',platforms:['chzzk','youtube'],entryMode:'keyword',keyword:'!join',subscribersOnly:false,excludeWinners:false});const id=engine.current.id,raffle=engine.audience.raffle;assert.equal(queue.maxMemoryBytes,16*1024*1024);const resume=queue.pause(),base=Date.now(),message=(platform,userId,text)=>({platform,kind:'chat',userId,name:userId,id:phase+'-'+userId,text,timestamp:base});
    for(let i=0;i<total;i++)queue.push(message('chzzk','ordinary-'+i,'x'.repeat(96)),base);
    queue.push(message('youtube','First viewer','!join'),base);queue.push(message('chzzk','Second viewer','!join'),base);queue.flushSpill();resume();await queue.drain();const actual=await call('raffle-participants',{id:raffle.id,offset:0,limit:10});assert.equal(actual.total,2);assert.deepEqual(actual.participants.map(row=>row.name),['First viewer','Second viewer']);

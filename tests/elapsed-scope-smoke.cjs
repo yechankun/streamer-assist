@@ -44,7 +44,16 @@ const timeout=setTimeout(()=>{console.error('Elapsed scope timeout: '+phase);app
    console.log('Decimal timeline observations: '+JSON.stringify(observations));
    phase='AI single-point range and submitted evidence';await tab('AI 분석');await fields({'AI 분석 요청':'경계 채팅을 정리하세요'});const ai=[];
    for(const[from,to]of cases){
-    await js(()=>document.querySelector('[aria-label="AI 분석 범위 변경"]').click());await fields({'AI 분석 플랫폼':'chzzk','AI 분석 시작 시점':from,'AI 분석 종료 시점':to});requests=[];await js(()=>[...document.querySelectorAll('.ai-scope-dialog button,dialog button')].find(button=>button.textContent==='범위 적용').click());
+    phase='AI scope '+from+'–'+to;
+    // The service finishes before the renderer receives the completed job.
+    // Check readiness and click in the same renderer turn.
+    await waitFor(()=>js(()=>{
+      const edit=document.querySelector('[aria-label="AI 분석 범위 변경"]:enabled');
+      if (!edit) return false;
+      edit.click();
+      return true;
+    }),'enabled scope editor for '+phase);
+    await fields({'AI 분석 플랫폼':'chzzk','AI 분석 시작 시점':from,'AI 분석 종료 시점':to});requests=[];await js(()=>[...document.querySelectorAll('.ai-scope-dialog button,dialog button')].find(button=>button.textContent==='범위 적용').click());
     let preview;await waitFor(()=>{preview=requests.findLast(row=>row.action==='ai-preview'&&near(row.input?.scope?.from,Number(from)*60000)&&near(row.input?.scope?.to,Number(to)*60000)&&row.result.ok);return!!preview;},'decimal AI preview');
     await waitFor(()=>js(total=>document.querySelector('.ai-preview strong')?.textContent===total+' / '+total+'건',preview.result.data.totalEvents),'rendered AI preview');
     const runEnabled=await js(()=>![...document.querySelectorAll('.ai-analysis-workspace button')].find(button=>button.textContent.includes('분석 실행')).disabled);let evidence=[];
