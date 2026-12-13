@@ -8,7 +8,7 @@ import "./presentation.css";
 import "./audience.css";
 import "./privacy.css";
 import { InformationSettings } from "./privacy";
-import { OutputSettings } from "./output-control";
+import { ChatVisibilitySetting } from "./chat-visibility";
 import { ToolsHome, RafflePage, DonationPage } from "./audience";
 import type { AudienceState } from "./audience-types";
 import { PollPresentation, changeScreen } from "./presentation";
@@ -75,7 +75,6 @@ type Poll = {
   endsAt?: number | null;
 };
 export type State = {
-  output?: import("./output-types").OutputStatus;
   roundClocks?:{id:string;openedAt:number;time:number}[];
   appInfo?: { version: string; distribution: "development" | "msix" | "nsis" };
   audience: AudienceState;
@@ -983,7 +982,6 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 >
                   <Icon name="link" size={16} /> 플랫폼 연결
                 </button>
-                <button role="tab" aria-selected={settingsSection === "output"} aria-controls="settings-output" onClick={() => setSettingsSection("output")}><Icon name="broadcast" size={16} /> 송출 화면</button>
                 <button role="tab" aria-selected={settingsSection === "capture"} aria-controls="settings-capture" onClick={() => setSettingsSection("capture")}><Icon name="timeline" size={16} /> 방송 기록</button>
                 <button role="tab" aria-selected={settingsSection === "ai"} aria-controls="settings-ai" onClick={() => { setAiSettingsPage("connections"); setAiSettingsTarget(undefined); setSettingsSection("ai"); }}><Icon name="activity" size={16} /> AI 연결</button>
                 <button
@@ -998,7 +996,6 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
               {settingsSection === "capture" && <section id="settings-capture" className="panel" style={{padding:20,overflow:"auto",minHeight:0}} role="tabpanel" aria-label="방송 기록 설정"><h2>방송 기록과 채팅 수집</h2>                      <div className="setting-row"><div><strong>채팅 수집 방식</strong><p>다음 방송부터 적용 · 투표·추첨·시청자 수는 유지합니다.</p></div><select aria-label="채팅 수집 방식" disabled={busy} value={state.settings.chatCaptureMode||"live"} onChange={e=>void call("capture-mode-set",{mode:e.target.value})}><option value="live">실시간 저장·분석</option><option value="deferred">실시간 원본 저장 · 종료 후 분석</option><option value="replay">실시간 기능만 · 종료 후 다시보기 수집</option></select></div>
                       <div className="setting-row"><div><strong>종료 후 통계·하이라이트 자동 계산</strong><p>원본 또는 가져온 다시보기 채팅으로 계산합니다.</p></div><button className="switch" role="switch" aria-label="종료 후 자동 채팅 분석" aria-checked={state.settings.replayAutoAnalyze===true} disabled={busy} onClick={()=>void call("capture-mode-set",{autoAnalyze:!state.settings.replayAutoAnalyze})}><span/></button></div><p style={{fontSize:12,color:"var(--muted)",lineHeight:1.7}}>다시보기 수집은 Twitch·치지직을 지원하며 이 모드에서는 두 플랫폼의 실시간 원문을 저장하지 않습니다. YouTube는 종료 후 전체 채팅 조회 API가 없어 이 모드에서도 공식 API의 실시간 원본을 저장합니다. 투표·추첨·마커와 시청자 수 기록은 유지합니다.</p></section>}
               {settingsSection === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 설정을 준비하고 있습니다.</div>}><AiSettings initialPage={aiSettingsPage} initialFunctionId={aiSettingsTarget} /></Suspense>}
-              {settingsSection === "output" && <OutputSettings state={state} />}
               {settingsSection === "info" && (
                 <InformationSettings
                   appVersion={state.appInfo?.version || "0.3.0"}
@@ -1031,7 +1028,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                   onSupport={() => void call("support-open")}
                 />
               )}
-              {settingsSection !== "info" && settingsSection !== "ai" && settingsSection !== "capture" && settingsSection !== "output" &&
+              {settingsSection !== "info" && settingsSection !== "ai" && settingsSection !== "capture" &&
                 (settingsSection === "general" ? (
                   <div
                     className="general-settings"
@@ -1101,6 +1098,17 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                           기본값 복원
                         </button>
                       </div>
+                      <div className="setting-row">
+                        <div><strong>작업 창 캡처 제외 <HelpTip label="작업 창 캡처 제외 안내">지원되는 Windows 캡처에서 분리한 창을 포함한 모든 앱 창을 숨깁니다. 추첨이나 투표 창을 방송에 띄울 때는 꺼 두세요.</HelpTip></strong>
+                          {state.settings.captureIncomplete && <p role="alert">일부 창에 적용하지 못했습니다. 다시 켜 주세요.</p>}
+                        </div>
+                        <button type="button" className="switch" role="switch" aria-label="작업 창 캡처 제외"
+                          aria-checked={!!state.settings.excludeWorkspaceCapture && !state.settings.captureIncomplete}
+                          disabled={busy || !window.assist} onClick={() => void call("capture-exclusion-set", {
+                            enabled: !state.settings.excludeWorkspaceCapture || !!state.settings.captureIncomplete,
+                          })}><span /></button>
+                      </div>
+                      <ChatVisibilitySetting />
                     </section>
                     <section className="panel behavior-settings">
                       <h2>

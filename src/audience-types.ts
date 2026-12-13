@@ -24,6 +24,7 @@ export type WinnerChatMessage = {
   receivedAt: number;
 };
 export type WinnerChat = {
+  visibility?: { hidden: boolean; revision: number };
   loading?:boolean;
   drawId: string;
   lastMessage: WinnerChatMessage | null;

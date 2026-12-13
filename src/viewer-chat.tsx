@@ -2,14 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Icon } from "./icons";
 import { ParticipantName } from "./participant-name";
 import { ChatSpeechButton } from "./chat-speech";
-import { useChatVisibility } from "./chat-visibility";
+import { ConversationVisibility, useChatVisibility } from "./chat-visibility";
 import { cancelScreenTransition } from "./presentation";
-import type { Participant, WinnerChatMessage } from "./audience-types";
+import type { Participant, WinnerChat, WinnerChatMessage } from "./audience-types";
 import "./viewer-chat.css";
 
 const chatClock = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
-export type ViewerChatState = { id: string; loading?:boolean; participant: Pick<Participant, "key" | "platform" | "name" | "subscriber">; lastMessage: WinnerChatMessage | null; messages: WinnerChatMessage[]; messageCount: number };
+export type ViewerChatState = Omit<WinnerChat, "drawId"> & { id: string; participant: Pick<Participant, "key" | "platform" | "name" | "subscriber"> };
 export type ViewerChatTarget = { platform: Participant["platform"]; name: string; userId?: string; participantKey?: string; subscriber?: boolean };
 export function openViewerChat(target: ViewerChatTarget) { window.dispatchEvent(new CustomEvent("assist:viewer-chat", { detail: target })); }
 
@@ -52,10 +52,17 @@ export function ViewerChatDialog({ chat, onClose }: { chat: ViewerChatState; onC
       (!document.activeElement||document.activeElement===document.body)&&!document.querySelector('dialog[open]'))
       opener.roster.dispatchEvent(new CustomEvent('assist:restore-viewer-opener',{detail:{key:opener.key,offset:opener.offset,raffleId:opener.raffleId}}));});
   }; }, []);
-  return <dialog ref={dialog} className="viewer-chat-dialog" aria-label={chat.participant.name + " 시청자 채팅"} onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header className="viewer-chat-heading"><div className="viewer-chat-identity"><ParticipantName participant={chat.participant} /></div>
-      <div className="viewer-chat-actions"><ChatSpeechButton channel={"viewer:" + chat.id} active={!chat.loading} messages={chat.messages} messageCount={chat.messageCount} />
-      <button autoFocus className="icon-button" aria-label="시청자 채팅 닫기" title="닫기" onClick={onClose}><Icon name="close" size={22} /></button></div></header>
-    <ChatMessages {...chat} active label="시청자 채팅" />
-  </dialog>;
+  const channel = "viewer:" + chat.id;
+  return <ConversationVisibility channel={channel} visibility={chat.visibility}>
+    <dialog ref={dialog} className="viewer-chat-dialog" aria-label={chat.participant.name + " 시청자 채팅"} onCancel={event => { event.preventDefault(); onClose(); }}>
+      <header className="viewer-chat-heading">
+        <div className="viewer-chat-identity"><ParticipantName participant={chat.participant} /></div>
+        <div className="viewer-chat-actions">
+          <ChatSpeechButton channel={channel} active={!chat.loading} messages={chat.messages} messageCount={chat.messageCount} />
+          <button autoFocus className="icon-button" aria-label="시청자 채팅 닫기" title="닫기" onClick={onClose}><Icon name="close" size={22} /></button>
+        </div>
+      </header>
+      <ChatMessages {...chat} active label="시청자 채팅" />
+    </dialog>
+  </ConversationVisibility>;
 }

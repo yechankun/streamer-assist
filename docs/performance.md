@@ -2,6 +2,8 @@
 
 [한국어](performance.ko.md) · [Development](development.md)
 
+The current `npm run benchmark:broadcast -- --name verify` runs with one 1280 × 800 app window. The measurements from 2026-12-13 below include cases with two windows.
+
 ## Memory use — 2026-12-13
 
 The starting build already included the audience-window work below. Each column reports the median of three fresh profiles per workload. Values are summed Windows private commit in MiB for all app processes at the end of each phase. Physical residency and transient peaks can differ.
@@ -47,7 +49,7 @@ Additional post-change measurements showed 3.59% CPU during the first 2.5 second
 
 A separate check ran six consecutive draws from a roster of 2,000 people. With the winner dialog still open after each celebration, the number of effect canvases left in the two windows fell from four to zero. In 15 close and reopen cycles, each close left one window and one WebContents instance. This checks window and canvas cleanup. It does not measure when the graphics driver releases memory.
 
-Run `npm run benchmark:broadcast -- --name verify` to write `release/broadcast-performance-verify.json`. The test used Windows, 16 logical processors and Electron 41.10.7. It kept the 1280×800 operator and 1280×720 audience windows active at zero opacity in a temporary profile, without network traffic or OBS. Idle samples lasted 6.8 seconds. Each load sent 80 batches of 25 messages at 50 ms intervals and included at least 350 ms after draining. CPU sums all app processes and divides CPU time by wall time and processor count. Memory is the sum of private committed bytes at the end of each phase. Phases ran in table order without forced garbage collection.
+In v0.4.15 the command `npm run benchmark:broadcast -- --name verify` wrote `release/broadcast-performance-verify.json`. The test used Windows, 16 logical processors and Electron 41.10.7. It kept the 1280×800 operator and 1280×720 audience windows active at zero opacity in a temporary profile, without network traffic or OBS. Idle samples lasted 6.8 seconds. Each load sent 80 batches of 25 messages at 50 ms intervals and included at least 350 ms after draining. CPU sums all app processes and divides CPU time by wall time and processor count. Memory is the sum of private committed bytes at the end of each phase. Phases ran in table order without forced garbage collection.
 
 ## Late nickname observation index — 2026-12-03
 

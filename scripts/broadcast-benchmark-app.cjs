@@ -19,7 +19,7 @@ const cores = os.cpus().length, small = process.argv.includes("--small");
 const { batch, batches, spacing, seed } = small
   ? { batch: 5, batches: 20, spacing: 200, seed: 100 }
   : { batch: 25, batches: 80, spacing: 50, seed: 2000 };
-let engine, connections, main, stage, sample;
+let engine, connections, main, sample;
 for (const [target, method] of [
   [require("../electron/record-store.cjs").RecordStore.prototype, "save"],
   [require("../electron/record-store.cjs").RecordStore.prototype, "saveObservations"],
@@ -46,10 +46,6 @@ platforms.Platforms = class extends platforms.Platforms {
 const handle = ipcMain.handle.bind(ipcMain);
 ipcMain.handle = (channel, callback) => handle(channel, async (event, ...args) => {
   const stats = sample, result = await callback(event, ...args);
-  if (stats && channel === "output:names") {
-    stats.publicRequests++;
-    stats.publicRows += result.length;
-  }
   if (stats && channel === "assist:call" && args[0] === "raffle-participants") {
     stats.operatorRequests++;
     stats.operatorRows += result?.data?.participants?.length || 0;
@@ -63,7 +59,6 @@ app.on("browser-window-created", (_event, win) => {
   win.setSkipTaskbar(true);
   const send = win.webContents.send.bind(win.webContents);
   win.webContents.send = (channel, ...args) => {
-    if (sample && channel === "output:frame") sample.frames++;
     if (sample && channel === "assist:state") {
       sample.snapshots++;
       sample.recentRows += args[0].audience?.raffle?.candidates?.length || 0;
@@ -78,9 +73,6 @@ app.on("browser-window-created", (_event, win) => {
       win.showInactive();
       run().catch(error => { console.error(error.stack); app.exit(1); });
     });
-  } else {
-    stage = win;
-    win.on("closed", () => { if (stage === win) stage = null; });
   }
 });
 
@@ -95,11 +87,6 @@ async function wait(predicate, label) {
 async function workspace(action, payload) {
   const result = await query(main, (a, p) => window.assist.workspace(a, p), action, payload);
   assert.ok(result.ok, result.error);
-}
-async function show(kind, id) {
-  await workspace("output", { action: "show", kind, id });
-  await wait(() => stage && query(stage, key => document.querySelector(".audience-screen")?.dataset.screen === key, kind), kind);
-  stage.setContentSize(1280, 720);
 }
 async function metrics(win) {
   if (!win) return null;
@@ -128,8 +115,7 @@ function processTotals() {
     cpuMs: data.reduce((s, row) => s + row.cpu.cumulativeCPUUsage * 1000, 0),
     privateMiB: round(data.reduce((s, row) => s + (row.memory.privateBytes || 0), 0) / 1024),
     processes: data.map(row => ({
-      role: row.pid === main.webContents.getOSProcessId() ? "operator"
-        : row.pid === stage?.webContents.getOSProcessId() ? "output" : row.type,
+      role: row.pid === main.webContents.getOSProcessId() ? "operator" : row.type,
       privateMiB: round(row.memory.privateBytes / 1024),
       workingSetMiB: round(row.memory.workingSetSize / 1024),
     })),
@@ -139,12 +125,10 @@ function processTotals() {
 const phases = [];
 async function measure(name, send, validate, during) {
   await delay(420);
-  for (const win of [main, stage].filter(Boolean)) {
-    assert.ok(win.isVisible() && await query(win, () => !document.hidden), "renderer inactive");
-  }
+  assert.ok(main.isVisible() && await query(main, () => !document.hidden), "renderer inactive");
   const loop = monitorEventLoopDelay({ resolution: 10 });
-  const operator = await metrics(main), output = await metrics(stage);
-  const counters = { snapshots: 0, frames: 0, operatorRequests: 0, operatorRows: 0, publicRequests: 0, publicRows: 0, recentRows: 0, storage: {} };
+  const operator = await metrics(main);
+  const counters = { snapshots: 0, operatorRequests: 0, operatorRows: 0, recentRows: 0, storage: {} };
   const start = processTotals(), usage = process.cpuUsage(), at = performance.now();
   sample = counters;
   loop.enable();
@@ -167,7 +151,7 @@ async function measure(name, send, validate, during) {
     cpuPct: round((end.cpuMs - start.cpuMs) * 100 / ms / cores), privateMiB: end.privateMiB,
     processes: end.processes, mainMemory: end.mainMemory,
     loopP99Ms: round(loop.percentile(99) / 1e6), operator: compare(operator, await metrics(main)),
-    output: compare(output, await metrics(stage)), ...counters,
+    ...counters,
   };
   if (validate) await validate();
   phases.push(result);
@@ -182,29 +166,22 @@ function chat(prefix, i, index = i, text = "같이 해요") {
 async function verifyTallies(poll) {
   const expected = Array(4).fill(batch * batches / 4);
   assert.deepEqual(poll.counts, expected);
-  // Verify both renderers reached the engine's final values even under load.
-  for (const [win, selector] of [[main, "main:not([hidden]) .broadcast-tally b"], [stage, ".screen-votes > span"]]) {
-    await wait(() => query(win, (selector, expected) => {
-      const rows = Array.from(document.querySelectorAll(selector), el => Number(el.textContent.replace(/\D/g, "")));
-      return rows.length === expected.length && rows.every((n, i) => n === expected[i]);
-    }, selector, expected), "visible tally in " + selector);
-  }
+  await wait(() => query(main, expected => {
+    const rows = Array.from(document.querySelectorAll("main:not([hidden]) .broadcast-tally b"), el => Number(el.textContent.replace(/\D/g, "")));
+    return rows.length === expected.length && rows.every((n, i) => n === expected[i]);
+  }, expected), "visible tally");
 }
-async function prepareRaffle(on) {
+async function prepareRaffle() {
   if (engine.audience.raffle?.active) engine.audience.stopRaffle();
   engine.audience.startRaffle({ title: "오늘 함께 게임할 분", platforms: ["chzzk"], entryMode: "any", keyword: "",
     subscribersOnly: false, excludeWinners: false, timerSeconds: null });
   const id = engine.audience.raffle.id;
-  for (let n = 0; n < seed; n++) engine.ingest(chat("seed-" + on, n));
+  for (let n = 0; n < seed; n++) engine.ingest(chat("seed", n));
   assert.equal(engine.audience.candidates.size, seed);
   await workspace("open", { id: "raffle" });
   await query(main, () => window.assist.call("state"));
   await wait(() => query(main, key => document.querySelector(".raffle-participants")?.dataset.raffleId === key &&
     !!document.querySelector(".raffle-participant-button"), id), "operator roster");
-  if (on) {
-    await show("raffle", id);
-    await wait(() => query(stage, () => !!document.querySelector(".screen-roster li")), "output roster");
-  }
 }
 async function run() {
   await wait(() => query(main, () => !!document.querySelector('[data-workspace-ready="true"]')), "workspace");
@@ -212,25 +189,16 @@ async function run() {
   connections.status.chzzk = "연결됨";
   await query(main, () => window.assist.call("state"));
   await delay(1250);
-  if (!small) {
-    await measure("home");
-    await show("standby");
-    await measure("standby");
-    await workspace("output", { action: "close" });
-    await wait(() => !stage, "closed stage");
-  }
-  for (const on of small ? [true] : [false, true]) {
-    await prepareRaffle(on);
-    await measure("join-" + (on ? "on" : "off"), i => connections.receive(chat("join-" + on, i, seed + i)),
-      () => assert.equal(engine.audience.candidates.size, seed + batch * batches));
-  }
+  if (!small) await measure("home");
+  await prepareRaffle();
+  await measure("join", i => connections.receive(chat("join", i, seed + i)),
+    () => assert.equal(engine.audience.candidates.size, seed + batch * batches));
   if (!small) await measure("repeat", i => connections.receive(chat("repeat", i)),
     () => assert.equal(engine.audience.candidates.size, seed + batch * batches));
   engine.audience.stopRaffle();
   const poll = engine.createPoll("다음 방송에서 뭘 할까요?", ["같이 게임", "라디오", "공포 게임", "요리"], "chat", ["chzzk"], "!", 180);
   await workspace("open", { id: "poll" });
   await query(main, () => window.assist.call("state"));
-  await show("poll", poll.id);
   const tally = () => verifyTallies(poll);
   await measure("vote", i => connections.receive(chat("vote", i, i, "!" + (i % 4 + 1))), tally);
   if (small) return finish();
@@ -238,7 +206,6 @@ async function run() {
   engine.endPoll();
   await workspace("open", { id: "raffle" });
   await query(main, () => window.assist.call("state"));
-  await show("raffle", engine.audience.raffle.id);
   let winner;
   await measure("draw", null, () => {
     assert.equal(engine.audience.raffle.latestDraw.participantCount, seed + batch * batches);
@@ -246,16 +213,14 @@ async function run() {
     const draw = await query(main, () => window.assist.call("raffle-draw", { reducedMotion: false }));
     assert.ok(draw.ok, draw.error);
     winner = draw.data.winner.name;
-    for (const win of [main, stage]) {
-      await wait(() => query(win, () => document.querySelector(".raffle-reel-track")?.dataset.animating === "true"), "active draw");
-    }
+    await wait(() => query(main, () => document.querySelector(".raffle-reel-track")?.dataset.animating === "true"), "active draw");
   });
-  await wait(() => query(stage, name => document.querySelector(".screen-winner")?.innerText.includes(name), winner), "winner");
+  await wait(() => query(main, name => document.querySelector(".raffle-winner-dialog[open]")?.innerText.includes(name), winner), "winner");
   assert.ok(!engine.current);
   await query(main, () => window.assist.call("raffle-character-set", { enabled: true }));
-  for (const win of [main, stage]) await wait(() => query(win, () => !!document.querySelector(".character-idle-breath")), "winner character");
+  await wait(() => query(main, () => !!document.querySelector(".character-idle-breath")), "winner character");
   // Avoid charging a late-loading celebration to the character's idle time.
-  for (const win of [main, stage]) await wait(() => query(win, () =>
+  await wait(() => query(main, () =>
     document.querySelector(".winner-celebration")?.dataset.running === "false" &&
     !document.querySelector(".winner-celebration canvas")), "finished celebration cleanup");
   await measure("winner");
@@ -266,7 +231,6 @@ async function run() {
   const recorded = engine.createPoll("방송 기록 중 투표", ["A", "B", "C", "D"], "chat", ["chzzk"], "!", 180);
   await workspace("open", { id: "poll" });
   await query(main, () => window.assist.call("state"));
-  await show("poll", recorded.id);
   await measure("recorded-vote", i => connections.receive({ ...chat("recorded", i, i, "!" + (i % 4 + 1)), kind: "chat" }), async () => {
     await verifyTallies(recorded);
     const raw = await connections.ingress.store.refreshCounts(engine.current);
@@ -281,8 +245,8 @@ function finish() {
     workload: { small, batch, batches, spacing, seed },
     lowMemory: process.argv.includes("--low-memory"),
     gpuCompositing: app.getGPUFeatureStatus().gpu_compositing,
-    method: "Invisible, active 1280px windows and local synthetic chat. Only recorded-vote archives the input. CPU normalized by logical processors. Memory is process private commit. No forced GC." }, null, 2));
-  for (const win of [main, stage]) if (win?.webContents.debugger.isAttached()) win.webContents.debugger.detach();
+    method: "Invisible, active 1280px window and local synthetic chat. Only recorded-vote archives the input. CPU normalized by logical processors. Memory is process private commit. No forced GC." }, null, 2));
+  if (main.webContents.debugger.isAttached()) main.webContents.debugger.detach();
   app.quit();
 }
 require("../electron/main.cjs");

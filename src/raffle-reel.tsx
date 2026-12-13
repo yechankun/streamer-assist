@@ -7,19 +7,18 @@ import {raffleReelLayout} from '../electron/raffle-reel-layout.mjs';
 const textScaleEvent = "assist:text-scale";
 type ReelWindow={total:number;rows:{index:number;participant:Pick<Participant, "name" | "platform"> & {key?:string;subscriber?:boolean}}[]};
 
-export function RaffleReel({ draw, active,clockId, playback }: {
+export function RaffleReel({ draw, active, clockId }: {
   draw: Pick<RaffleDraw, "id" | "participantCount" | "startedAt" | "endsAt">;
-  active: boolean; clockId?:string; playback?: ReelWindow;
+  active: boolean; clockId?:string;
 }) {
   const visible = usePageActive(), shown = active && visible;
   const viewport = useRef<HTMLDivElement>(null), track = useRef<HTMLDivElement>(null);
   const request = useRef<{key:string;promise:Promise<ReelWindow>} | null>(null);
   const total=useRef(Math.max(1,draw.participantCount??1));
-  const [loadedReel, setReel] = useState<ReelWindow|null>(null);
-  const reel = playback ?? loadedReel;
+  const [reel, setReel] = useState<ReelWindow|null>(null);
   useEffect(() => {
     const element=viewport.current;
-    if (playback || !shown||!element) return;
+    if (!shown || !element) return;
     let disposed = false;
     const load=()=>{
       if(disposed||!element.isConnected)return;
@@ -40,7 +39,7 @@ export function RaffleReel({ draw, active,clockId, playback }: {
     load();const observer=new ResizeObserver(load);observer.observe(element);
     globalThis.window.addEventListener(textScaleEvent,load);
     return () => { disposed = true;observer.disconnect();globalThis.window.removeEventListener(textScaleEvent,load); };
-  }, [draw.id, shown, playback]);
+  }, [draw.id, shown]);
   useLayoutEffect(() => {
     const window = viewport.current, strip = track.current;
     if (!window || !strip || !shown || !reel?.rows.length) return;

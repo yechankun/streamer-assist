@@ -42,13 +42,6 @@ const paths = {
       <path d="M12 3v7m2 2h7m-9 2v7m-9-9h7m-4.4-6.4 5 5m2.8 2.8 5 5m0-12.8-5 5m-2.8 2.8-5 5" />
     </>
   ),
-  broadcast: (
-    <>
-      <rect x="2.5" y="3.5" width="19" height="13" rx="2.5" />
-      <path d="M8 20.5h8m-4-4v4" />
-      <path d="m10.5 7 4.5 3-4.5 3z" fill="currentColor" strokeWidth="1" />
-    </>
-  ),
   chevronDown: <path d="m6 9 6 6 6-6" />,
   eye: (
     <>

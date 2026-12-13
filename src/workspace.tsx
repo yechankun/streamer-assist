@@ -13,8 +13,6 @@ import { ViewerChatDialog, type ViewerChatTarget } from "./viewer-chat";
 import { BroadcastProfile } from "./broadcast-profile";
 import { ChatSpeechPreferenceContext } from "./chat-speech-preference";
 import { ChatVisibilityProvider } from "./chat-visibility";
-import { OutputControl } from "./output-control";
-import { OutputTarget } from "./output-target";
 import { readRouletteCaches,clearRouletteCaches } from "./roulette-cache";
 import { purgeRouletteCaches } from '../electron/roulette-cache-cleanup.mjs';
 import {syncRoundClocks} from './round-clock.mjs';
@@ -41,14 +39,12 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
   const [reviewRoulettes,setReviewRoulettes]=useState(false);
   const [topbarHover, setTopbarHover] = useState(false), [topbarFocus, setTopbarFocus] = useState(false), [dragActive, setDragActive] = useState(false);
   const [profileMenuOpen,setProfileMenuOpen] = useState(false);
-  const [outputMenuOpen, setOutputMenuOpen] = useState(false);
-  const [displayedRound, setDisplayedRound] = useState<string | null>(null);
   const header = useRef<HTMLElement>(null);
   const nav = useRef<HTMLDivElement>(null), menuRef = useRef<HTMLDivElement>(null), suppressClick = useRef(false);
   const addTabButton = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ id: string; windowMove: boolean; surface: HTMLElement; pointer: number; x: number; y: number; started: boolean; token?: string; motion?: WorkspacePointerDrag; lastPoint: PointerPoint } | null>(null);
   const active = window.assist ? layout.active : localTab;
-  const topbarVisible = !layout.hideTopbar || topbarHover || topbarFocus || profileMenuOpen || outputMenuOpen || !!menu || dragActive || !!layout.topbarPeek;
+  const topbarVisible = !layout.hideTopbar || topbarHover || topbarFocus || profileMenuOpen || !!menu || dragActive || !!layout.topbarPeek;
   useEffect(() => {
     if (!layout.hideTopbar) { setTopbarHover(false); return; }
     const move = (event: globalThis.PointerEvent) => {
@@ -267,8 +263,6 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
         <button className={"nav settings-tab" + (active === "settings" ? " active" : "")} aria-current={active === "settings" ? "page" : undefined} onClick={() => openTab("settings")} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); context(undefined, event.clientX, event.clientY); }}><Icon name="settings" size={18} />설정</button>
       </nav>
       <div className="header-actions">
-        <OutputControl state={state} active={active} round={displayedRound} onOpenChange={setOutputMenuOpen}
-          onSettings={() => openTab("settings", { section: "output" })} />
         <BroadcastProfile state={state} hideWhenUnconnected={active === "home" && !state.current && !state.demo} onOpenChange={setProfileMenuOpen} onSettings={()=>openTab("settings",{section:"platforms"})}/>
         <span className={state.current ? "live-badge live" : "live-badge"}><i className="dot" />{state.demo ? (state.current ? "테스트 기록" : "테스트 채팅") : state.current?.recordingMode === "automatic" ? "자동 기록 중" : state.current ? "기록 중" : Object.values(state.livePlatforms ?? {}).some(Boolean) ? "방송 중" : "방송 대기"}</span>
         <button className="icon-button fullscreen-toggle" aria-label={state.windowFrame.fullscreen ? "전체화면 종료" : "전체화면"} title={state.windowFrame.fullscreen ? "전체화면 종료 (F11)" : "전체화면 (F11)"} aria-pressed={!!state.windowFrame.fullscreen} disabled={!window.assist} onClick={() => control("toggle-fullscreen")}><Icon name={state.windowFrame.fullscreen ? "fullscreenExit" : "fullscreen"} size={18} /></button>
@@ -290,12 +284,10 @@ export function Workspace({ empty, Page }: { empty: State; Page: ComponentType<W
     </section>}
     {error && <div className="workspace-error" role="alert">{error}<button className="icon-button" aria-label="알림 닫기" onClick={() => setError("")}><Icon name="close" size={14} /></button></div>}
     {state.viewerChat && <ViewerChatDialog key={state.viewerChat.id} chat={state.viewerChat} onClose={() => { void window.assist?.call("viewer-chat-close", { id: state.viewerChat?.id }); }} />}
-    <OutputTarget.Provider value={{ bind: setDisplayedRound, published: state.output?.source && "id" in state.output.source ? state.output.source.id : undefined }}>
     {ready && pages.map(page => <PageActivityContext.Provider key={page.id + ":" + (layout.epochs[page.id] || 0)} value={active === page.id}><TabDraftContext.Provider value={{ id: page.id, kind: page.kind, draft: layout.drafts[page.id] || {}, rouletteRun: layout.rouletteRuns?.[page.id] || null,epoch:layout.epochs[page.id]||0,rouletteGeneration:layout.rouletteLibraryGeneration||0,rouletteDocumentGeneration:layout.rouletteDocumentGenerations?.[page.id]||0 }}>
       <Page state={legacyReview&&/^(YouTube 데이터 정리가 끝날 때까지|YouTube 보관 정책 적용 중|이전 버전 룰렛의 출처를 확인)/.test(state.notice)?{...state,notice:''}:state} tab={page.kind} instanceId={page.id} active={active === page.id} theme={theme} setTheme={setTheme} openTab={openTab} settingsTarget={settingsTarget}
         rouletteImport={(layout.drafts[page.id]?.imported as RouletteImport) || null} rouletteSpinning={spinningFor(page.id, page.kind)} resetRoulette={() => { void request("roulette-reset"); }} />
     </TabDraftContext.Provider></PageActivityContext.Provider>)}
-    </OutputTarget.Provider>
     {menu && <div ref={menuRef} className="tab-context-menu" role="menu" aria-label={menu.type === "add" ? "새 탭" : "탭 관리"} style={{ left: menu.x, top: menu.y }} onKeyDown={event => {
       if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
       event.preventDefault(); const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];

@@ -20,12 +20,12 @@
 
 - **Record your broadcast** — Keep chat, supported donations and viewer samples, and mark moments with a keyboard shortcut.
 - **Involve your viewers** — Run viewer raffles, number votes, supported donation votes and weighted roulette.
-- **[Audience window](docs/user-guide.md#audience-window)** — Show the selected activity while keeping settings, history and individual chat reviews in the operator window.
+- **[Split your workspace](docs/user-guide.md#windows-and-chat)** — Keep a raffle open while you check the timeline in another window.
 - **Review the stream** — Search chat and inspect activity. Optionally analyze selected records with a connected AI.
 
 Arrange tools across tabs and windows, and adjust text size to suit your screen.
 
-Use fullscreen with F11 or the toolbar button. Raffle names flow by their individual lengths with platform icons and −/+ size controls. Click a viewer to follow their public chat. The roster speaker saves automatic reading of viewer and winner messages; chat-window speakers share that saved setting. The optional face icon presents the winner as a modular pixel character with coordinated colors, speech bubbles and a subtle breathing idle; your choice is saved. Control slot-reel, roulette and winner-celebration effects under **설정 → 일반 → 추첨·룰렛 연출**. With speech enabled, the viewer and winner dialogs wait about 0.8 seconds, read the last displayed message once, then read incoming chat. After recruitment closes, resume with the same roster or reset the raffle. See the [v0.4.15 release notes](docs/releases/v0.4.15.md).
+Use fullscreen with F11 or the toolbar button. Raffle names flow by their individual lengths with platform icons and −/+ size controls. Click a viewer to follow their public chat. The roster speaker saves automatic reading of viewer and winner messages; chat-window speakers share that saved setting. The optional face icon presents the winner as a modular pixel character with coordinated colors, speech bubbles and a subtle breathing idle; your choice is saved. Control slot-reel, roulette and winner-celebration effects under **설정 → 일반 → 추첨·룰렛 연출**. With speech enabled, the viewer and winner dialogs wait about 0.8 seconds, read the last displayed message once, then read incoming chat. After recruitment closes, resume with the same roster or reset the raffle. See the [v0.4.16 release notes](docs/releases/v0.4.16.md).
 
 
 Choose live archive, deferred analysis or post-broadcast replay collection in **Settings → Broadcast recording**. Available Twitch/CHZZK replay chat can be merged per video. YouTube retains originals received through the official live API in every mode; full ended-chat collection is unavailable. Live viewer samples and participation remain independent. See [capture modes and official post-broadcast retrieval limits](docs/timeline-data.md).
@@ -61,13 +61,13 @@ See the [development guide](docs/development.md) for builds, tests and OAuth set
 
 Click a picture for full resolution. All screens use synthetic data.
 
-### Choose what goes on stream
+### Open the timeline in a separate window
 
-Capture Streamer Assist · 송출 in OBS to show a raffle, poll or roulette round. Viewers stay on that round while you check records or adjust settings. Show a break timer or review poll results privately before revealing them.
+Right-click the **방송 타임라인** tab and select **새 창에서 보기**. Keep a raffle, vote or wheel in the original window and use the second window to add markers or review the stream.
 
-| Operator window | Audience window |
+| Viewer raffle | Broadcast timeline |
 | --- | --- |
-| ![Raffle with the output menu open](docs/assets/screenshots/output-operator.png) | ![Entry instructions and roster on stream](docs/assets/screenshots/output-raffle.png) |
+| ![Raffle participants](docs/assets/screenshots/viewer-raffle.png) | ![Viewer counts and timeline markers](docs/assets/screenshots/timeline.png) |
 
 ### Winner celebration
 

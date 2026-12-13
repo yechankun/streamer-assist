@@ -63,17 +63,35 @@ const target = name => ({ platform: "chzzk", userId: name, name });
 const ingest = (name, text, timestamp = Date.now()) => engine.ingest({ ...target(name), text, timestamp, id: text }, Date.now());
 const toggle = "dialog[open] .chat-visibility-toggle";
 const closeViewer = '[aria-label="시청자 채팅 닫기"]';
-async function verifyHidden(win) {
+async function verifyHidden(win, all = true) {
   await waitFor(() => js(win, () => {
     const dialog = document.querySelector("dialog[open]");
     return dialog?.querySelector(".chat-hidden") && !dialog.querySelector('[role="log"]') &&
       dialog.querySelector(".chat-speech-toggle")?.disabled && dialog.querySelector(".chat-voice-settings")?.disabled;
   }), "chat omitted from visible and accessible log");
+  if (!all) return;
   assert.equal(speech.owner, null);
   assert.equal(speech.queue.length + speech.suspended.length + speech.failed.size, 0);
 }
 async function run() {
   await ready(main);
+  if (process.argv.includes("--low-memory")) assert.equal(app.isHardwareAccelerationEnabled(), false);
+  assert.equal(await js(main, () => document.querySelector(".output-controls")), null);
+  assert.equal((await js(main, () => window.assist.workspace("output", { action: "show", kind: "standby" }))).ok, false);
+  await click(main, ".home-demo-start");
+  await waitFor(() => js(main, () => !!document.querySelector(".home-demo-stop")), "test chat active");
+  await call(main, "demo", { enabled: true });
+  await click(main, ".home-demo-stop");
+  await waitFor(() => js(main, () => !!document.querySelector(".home-demo-start")), "test chat off");
+  assert.ok(!engine.current);
+  assert.equal(BrowserWindow.getAllWindows().length, 1);
+  const protection = '#settings-general [aria-label="작업 창 캡처 제외"]';
+  await click(main, ".settings-tab");
+  assert.equal(await js(main, () => document.querySelector("#settings-output, [aria-controls=settings-output]")), null);
+  if (process.platform === "win32") {
+    await click(main, protection);
+    await waitFor(() => main.isContentProtected(), "workspace capture protection");
+  }
   await js(main, () => window.assist.workspace("open", { id: "timeline" }));
   const prior = new Set(BrowserWindow.getAllWindows());
   await js(main, () => window.assist.workspace("new-window", { id: "timeline" }));
@@ -81,6 +99,12 @@ async function run() {
   await waitFor(other, "second window");
   const second = other();
   await ready(second);
+  if (process.platform === "win32") {
+    assert.ok(second.isContentProtected(), "a detached timeline respects capture exclusion");
+    await click(main, ".settings-tab");
+    await click(main, protection);
+    await waitFor(() => !main.isContentProtected() && !second.isContentProtected(), "both windows can be captured again");
+  }
 
   ingest("first", "first-opening");
   await call(main, "viewer-chat-open", target("first"));
@@ -102,6 +126,22 @@ async function run() {
   await settleUI(second);
   assert.equal(speech.active.text, "second-opening");
   await click(main, toggle);
+  await verifyHidden(main, false);
+  assert.equal(speech.active.text, "second-opening");
+  assert.equal(speech.suspended.length, 0, "only the first viewer stopped");
+  assert.equal(speech.queue.length, 1);
+  assert.deepEqual(await js(second, () => Array.from(document.querySelectorAll(".winner-chat-messages p"), e => e.textContent)), ["second-opening", "queued"]);
+  const stale = engine.viewerChats.snapshot(main.id).id;
+  await click(main, closeViewer);
+  const third = await call(main, "viewer-chat-open", target("third"));
+  const rejected = await js(main, id => window.assist.speech("visibility", { channel: "viewer:" + id, hidden: true, revision: 0 }), stale);
+  assert.equal(rejected.ok, false);
+  assert.equal(third.visibility, undefined);
+  await click(main, closeViewer);
+  await call(main, "viewer-chat-open", target("first"));
+  await verifyHidden(main, false);
+  await click(main, toggle);
+  assert.ok(ctrlH(second));
   await verifyHidden(main);
   await verifyHidden(second);
   assert.equal(await js(second, () => window.cancels > 0), true);
@@ -145,6 +185,18 @@ async function run() {
   const draw = engine.audience.drawRaffle(true, Date.now(), () => 0);
   await call(main, "state");
   await waitFor(() => speech.active?.text === "winner-body", "winner read");
+  await click(main, toggle);
+  await verifyHidden(main);
+  const sameWinner = await call(second, "viewer-chat-open", target("당첨자"));
+  assert.equal(sameWinner.lastMessage, null);
+  await verifyHidden(second);
+  await click(second, closeViewer);
+  ingest("별도시청자", "독립된 채팅");
+  const separate = await call(second, "viewer-chat-open", target("별도시청자"));
+  assert.equal(separate.lastMessage.text, "독립된 채팅");
+  await waitFor(() => speech.active?.text === "독립된 채팅", "unrelated viewer keeps speech");
+  await click(second, closeViewer);
+  await click(main, toggle);
   assert.ok(ctrlH(main));
   await verifyHidden(main);
   assert.ok(ctrlH(main));
@@ -161,7 +213,7 @@ app.once("browser-window-created", (_event, win) => {
   win.webContents.once("did-finish-load", async () => {
     try {
       await run();
-      console.log("PASS: hiding cancels all chat audio, keeps names and resumes only new messages.");
+      console.log("PASS: split windows, capture protection, per-viewer eyes and emergency chat/voice pause.");
       app.quit();
     } catch (error) { console.error(error.stack); app.exit(1); }
   });

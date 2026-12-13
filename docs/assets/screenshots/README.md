@@ -3,13 +3,12 @@
 샘플 데이터로 촬영한 실제 앱 화면입니다. 보고 싶은 화면을 눌러 원본 크기로 확인하세요.
 Actual app screens with synthetic data. Choose a picture to open it at full resolution.
 
-**v0.4.15 · 2026-12-13** 홈, 방송 준비, 추첨, 실시간 투표와 최종 순위, AI 분석을 실제 앱에서 촬영했습니다. 채팅과 투표수, 저장된 분석 결과는 예시 데이터입니다.
+**v0.4.16 · 2026-12-14** 홈, 방송 준비, 추첨, 실시간 투표와 최종 순위, AI 분석을 실제 앱에서 촬영했습니다. 채팅과 투표수, 저장된 분석 결과는 예시 데이터입니다.
 
-**v0.4.15 · 2026-12-13** The home, pre-stream timeline, raffle, live votes, final standings and AI analysis were captured in the release build. Chat, votes and saved analysis text use sample data.
+**v0.4.16 · 2026-12-14** The home, pre-stream timeline, raffle, live votes, final standings and AI analysis were captured for this release. Chat, votes and saved analysis text use sample data.
 
 | 보고 싶은 화면 / Area | 스크린샷 / Pictures |
 | --- | --- |
-| 송출 창 / Audience window | [작업 창 / Operator](output-operator.png) · [같은 시점의 송출 창 / On stream](output-raffle.png) · [투표 / Poll](output-poll.png) · [당첨 / Winner](output-winner.png) · [쉬는 시간 / Break](output-break.png) |
 | 방송 기록 / Recording | [방송 준비 / Before the stream](timeline-ready.png) · [기록 중 / Recording](timeline.png) · [채팅 / Chat](chat-history.png) · [분석 / Analysis](chat-analysis.png) · [날짜 관리 / Storage](chat-storage.png) |
 | 타임라인 작업 / Timeline workspaces | [AI 분석 / AI analysis](ai-analysis.png) · [다시보기 수집 / Replay collection](replay.png) |
 | 시청자 참여 / Audience tools | [추첨 / Raffle](viewer-raffle.png) · [숫자 투표 / Number vote](live-poll.png) · [최종 순위 / Final standings](poll-result.png) · [후원 투표 / Donation vote](donation-vote.png) · [룰렛 / Roulette](roulette.png) |
@@ -22,10 +21,10 @@ Actual app screens with synthetic data. Choose a picture to open it at full reso
 
 [제품 소개 / Overview](../../../README.md) · [사용 가이드 / User guide](../../user-guide.ko.md)
 
-v0.4.15에서 바뀐 화면은 [릴리즈 노트](../../releases/v0.4.15.md)에서 확인할 수 있습니다.
-The [release notes](../../releases/v0.4.15.md) describe the interface changes in v0.4.15.
+v0.4.16에서 바뀐 화면은 [릴리즈 노트](../../releases/v0.4.16.md)에서 확인할 수 있습니다.
+The [release notes](../../releases/v0.4.16.md) describe the interface changes in v0.4.16.
 
-The winner dialogue was recaptured in v0.4.15. The palette board shows one outfit in its original colors and eight palettes, captured in v0.4.6.
+The winner dialogue was recaptured with the updated toolbar. The palette board shows one outfit in its original colors and eight palettes, captured in v0.4.6.
 
 `character-idle.gif` captures five held poses from the production character rig over one 3.6-second breathing cycle, with normal-motion preference explicitly enabled for the preview. The feet stay planted and the PNG artwork is unchanged. The app respects system reduced motion for character idle and pauses it in hidden or inactive views.
 
@@ -34,7 +33,7 @@ The winner dialogue was recaptured in v0.4.15. The palette board shows one outfi
 <details>
 <summary>Capture data and reproduction</summary>
 
-The main gallery uses unedited **1280 × 800** native Electron captures, refreshed **2026-12-13** from **v0.4.15**. Separate AI login/function captures use **1240 × 850** and workspace captures use **900 × 650**, as described below. The app interface is Korean. Timeline, analysis and calendar pictures use a real encrypted synthetic archive spanning 31 earlier broadcasts plus a current recording. Chats, participants, donation/viewer samples and dates are generated. Number/donation totals use explicit synthetic renderer fixtures, with 10/15-minute closing timers. No accounts connect, no payments occur and no personal profile is loaded.
+The main gallery uses unedited **1280 × 800** native Electron captures, refreshed **2026-12-14** for v0.4.16. Separate AI login/function captures use **1240 × 850** and workspace captures use **900 × 650**, as described below. The app interface is Korean. Timeline, analysis and calendar pictures use a real encrypted synthetic archive spanning 31 earlier broadcasts plus a current recording. Chats, participants, donation/viewer samples and dates are generated. Number/donation totals use explicit synthetic renderer fixtures, with 10/15-minute closing timers. No accounts connect, no payments occur and no personal profile is loaded.
 
 | Capture | Contents |
 | --- | --- |
@@ -83,7 +82,7 @@ Reproduce the text-size capture with `node scripts/test-desktop.cjs --build --su
 <details>
 <summary>캡처 데이터와 재현 방법</summary>
 
-기본 갤러리는 **2026-12-13**에 **v0.4.15**에서 갱신한 편집 없는 **1280 × 800** 실제 Electron 창입니다. 별도 AI 로그인·기능별 설정 캡처는 **1240 × 850**, 탭 배치 캡처는 **900 × 650**입니다. 한국어 UI이며 타임라인·분석·달력은 이전 31개 방송과 현재 기록의 암호화 샘플 파일을 실제로 조회합니다. 채팅·참여자·후원·동접·날짜는 생성 데이터이고 숫자·도네 합계는 명시적인 샘플 화면 상태이며 10분·15분 자동 종료를 설정합니다. 개인 프로필·계정 연결·결제는 없습니다.
+기본 갤러리는 **2026-12-14**에 v0.4.16용으로 갱신한 편집 없는 **1280 × 800** 실제 Electron 창입니다. 별도 AI 로그인·기능별 설정 캡처는 **1240 × 850**, 탭 배치 캡처는 **900 × 650**입니다. 한국어 UI이며 타임라인·분석·달력은 이전 31개 방송과 현재 기록의 암호화 샘플 파일을 실제로 조회합니다. 채팅·참여자·후원·동접·날짜는 생성 데이터이고 숫자·도네 합계는 명시적인 샘플 화면 상태이며 10분·15분 자동 종료를 설정합니다. 개인 프로필·계정 연결·결제는 없습니다.
 
 위 명령으로 검증된 빌드·격리 임시 프로필·동작 줄이기·스크롤/잘림 검사를 사용합니다. 종료 후 프로필을 제거하며 README는 `release/readme-screens/`, Store용 1600 × 900은 `release/store-assets/screenshots/`에 남습니다. 앱 설치나 실제 투표 게시를 하지 않습니다.
 

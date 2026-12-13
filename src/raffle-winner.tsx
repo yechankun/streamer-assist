@@ -6,6 +6,7 @@ import type { RaffleDraw, WinnerChat } from "./audience-types";
 import { WinnerCelebration } from "./winner-celebration";
 import { ChatMessages } from "./viewer-chat";
 import { ChatSpeechButton } from "./chat-speech";
+import { ConversationVisibility } from "./chat-visibility";
 import { CharacterToggle, WinnerCharacter } from "./winner-character";
 import { cancelScreenTransition } from "./presentation";
 import "./raffle-winner.css";
@@ -71,7 +72,9 @@ export function RaffleWinner({ draw, chat, active, busy, characterEnabled, onCha
     {characterEnabled && <WinnerCharacter key="character" seed={draw.id} messageCount={chat.messageCount} active={active} />}
     <div className="winner-dialogue" key="dialogue">
     <div className="winner-identity" ref={identity}><ParticipantName participant={draw.winner} /></div>
-    <ChatMessages {...chat} active={active} characterMode={characterEnabled} label="당첨자 채팅" controls={<ChatSpeechButton channel={"winner:" + draw.id} active={active} messages={chat.messages} messageCount={chat.messageCount} />} />
+    <ConversationVisibility key={draw.id} channel={"winner:" + draw.id} visibility={chat.visibility}>
+      <ChatMessages {...chat} active={active} characterMode={characterEnabled} label="당첨자 채팅" controls={<ChatSpeechButton channel={"winner:" + draw.id} active={active} messages={chat.messages} messageCount={chat.messageCount} />} />
+    </ConversationVisibility>
     </div></div>
     </div>
   </dialog>;

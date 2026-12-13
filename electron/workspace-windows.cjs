@@ -6,9 +6,8 @@ const { libraryOf, putDocument, validRouletteId, purgeYoutubeLibrary, pendingRou
 const point = value => value && Number.isFinite(value.x) && Number.isFinite(value.y) && Math.abs(value.x) < 100000 && Math.abs(value.y) < 100000;
 const inside = (p, r) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 class WorkspaceWindows {
-  constructor({ main, BrowserWindow, screen, file, icon, dev, hidden, broadcast, onSettings, onBlur, onMainChanged, onMainClose, onClosed, onHidden, isShortcutCapturing, drawAnimations, resolveImport, onLegacyClassified, onPrepare, onWorkspaceChange }) {
+  constructor({ main, BrowserWindow, screen, file, icon, dev, hidden, broadcast, onSettings, onBlur, onMainChanged, onMainClose, onClosed, onHidden, isShortcutCapturing, drawAnimations, resolveImport, onLegacyClassified, onPrepare }) {
     this.onPrepare = onPrepare;
-    this.onWorkspaceChange = onWorkspaceChange;
     Object.assign(this, { main, BrowserWindow, screen, icon, dev, hidden, broadcast, onSettings, onBlur, onMainChanged, onMainClose, onClosed, onHidden, isShortcutCapturing, drawAnimations, resolveImport, onLegacyClassified });
     this.layout = new WorkspaceLayout(file);
     this.windows = new Map([["main", main]]);
@@ -117,7 +116,6 @@ class WorkspaceWindows {
       drop: this.drag?.target?.windowId === windowId ? { id: this.drag.id, before: this.drag.target.before } : null };
   }
   emit() {
-    this.onWorkspaceChange?.();
     for (const win of this.all()) win.webContents.send("assist:workspace-state", this.snapshot(win));
   }
   restore() {
@@ -407,7 +405,6 @@ class WorkspaceWindows {
         if(entry.tab.kind==='roulette'&&payload.key.startsWith('roulette.'))this.saveRoulette(payload.id,draft);
         this.drafts.set(payload.id, draft);
         if (payload.key === "roulette.spinEndsAt") this.emit();
-        else if (entry.tab.kind === "roulette" && ["roulette.view", "roulette.dismissedRun", "roulette.items", "roulette.title"].includes(payload.key)) this.onWorkspaceChange?.();
         return;
       }
       case "open": {

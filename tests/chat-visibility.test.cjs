@@ -6,6 +6,45 @@ const { Engine } = require("../electron/engine.cjs");
 const target = { platform: "chzzk", userId: "fixture", name: "테스트 당첨자" };
 const chat = (text, timestamp) => ({ ...target, id: text, text, timestamp });
 
+test("the eye follows one account across reopened rooms and draws without filtering other viewers", () => {
+  const gate = new ChatVisibility(), engine = new Engine();
+  const other = { ...target, userId: "another" }, twin = { ...target, platform: "twitch" };
+  engine.audience.startRaffle({ title: "개별 표시", platforms: ["chzzk"], entryMode: "any", keyword: "", subscribersOnly: false, excludeWinners: false }, 1000);
+  engine.ingest(chat("opening", 1100), 1100);
+  const { participant: { key } } = engine.openViewerChat(1, target, 1200);
+  engine.audience.drawRaffle(true, 1200, () => 0);
+  const winner = () => gate.audience(engine.snapshot().audience, key).raffle.winnerChat;
+  const view = () => gate.project(engine.viewerChats.snapshot(1));
+  gate.setPerson(key, true, 0, 1250);
+  assert.equal(winner().lastMessage, null);
+  assert.equal(view().visibility.hidden, true);
+  assert.equal(gate.hidden, false);
+  for (const [person, body] of [[other, "another viewer"], [twin, "other platform"]]) {
+    engine.ingest({ ...chat(body, 1300), ...person }, 1300);
+    assert.equal(gate.project(engine.openViewerChat(2, person, 1301)).lastMessage.text, body);
+  }
+  engine.ingest(chat("hidden", 1400), 1400);
+  engine.openViewerChat(1, target, 1450);
+  assert.equal(view().lastMessage, null);
+  assert.deepEqual(winner().messages, []);
+  gate.set(true, 0, 1500);
+  assert.equal(gate.project(engine.viewerChats.snapshot(2)).lastMessage, null);
+  gate.set(false, gate.revision, 1600);
+  engine.ingest(chat("still hidden", 1650), 1650);
+  assert.equal(winner().visibility.hidden, true);
+  assert.deepEqual(view().messages, []);
+  assert.throws(() => gate.setPerson(key, false, 0, 1700));
+  gate.setPerson(key, false, view().visibility.revision, 1700);
+  engine.ingest(chat("fresh", 1800), 1800);
+  engine.ingest(chat("late", 1690), 1900);
+  for (const room of [winner(), view()]) {
+    assert.equal(room.lastMessage, null);
+    assert.deepEqual(room.messages.map(m => m.text), ["fresh"]);
+    assert.equal(room.messages[0].position, room.messageCount - 1);
+  }
+  assert.equal(engine.audience.winnerChat.lastMessage.text, "opening");
+});
+
 test("hiding applies across winner and viewer windows without mutating the draw or stored chat", () => {
   const gate = new ChatVisibility(), engine = new Engine();
   engine.audience.startRaffle({ title: "표시 검사", platforms: ["chzzk"], entryMode: "any", keyword: "", subscribersOnly: false, excludeWinners: false }, 1000);

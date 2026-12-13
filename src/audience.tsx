@@ -1,5 +1,4 @@
 import { useTabState } from "./workspace-state";
-import { useOutputRound } from "./output-target";
 import {normalizeChoiceLabel,validChoiceLabel} from '../electron/choice-label.mjs';
 import {donationCurrencies,donationAmountStep,validDonationAmount,defaultDonationPrice} from '../electron/donation-amount.mjs';
 import { PollTimerInput, pollTimerSeconds } from "./poll-timer";
@@ -427,7 +426,6 @@ export function RafflePage({
 }: ConnectionProps & { active: boolean; raffle: RaffleState | null; fullscreen?: boolean; nameSize?: number; characterEnabled?: boolean; viewerChatOpen?: boolean }) {
   const drawAnimations = useDrawAnimations();
   const [view, setView] = useTabState<"setup" | "stage">("raffle.view", "setup");
-  useOutputRound(view === "stage" ? raffle?.id : undefined);
   const [shownRound, setShownRound] = useTabState("raffle.roundSource", "");
   const [next, setNext] = useTabState<NextRaffle | null>("raffle.next", null);
   const [title, setTitle] = useRaffleField("title", "", next, setNext),

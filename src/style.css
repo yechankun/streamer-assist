@@ -1492,6 +1492,10 @@ details[open] > summary > .icon {
 .general-settings h2 {
   flex-shrink: 0;
 }
+.general-settings .shortcut-settings { overflow:auto; gap:10px; }
+.shortcut-settings .setting-row { flex:1 0 auto; }
+.shortcut-settings .setting-row + .setting-row { padding-top:8px; }
+.shortcut-settings .chat-visibility-toggle { flex:none; white-space:nowrap; }
 .shortcut-recorder {
   display: flex;
   align-items: center;

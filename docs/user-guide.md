@@ -4,7 +4,7 @@
 
 Try the tools with generated chat first, then connect a real broadcast. The interface is Korean.
 
-[Audience window](#audience-window) · [Connections](#platform-connections) · [Chat history](#chat-history-and-date-selection) · [Tabs and windows](#tabs-and-window-layout)
+[Windows and chat](#windows-and-chat) · [Connections](#platform-connections) · [Chat history](#chat-history-and-date-selection) · [Tabs and windows](#tabs-and-window-layout)
 
 ## Try it offline
 
@@ -24,28 +24,19 @@ Generated events create highlights, raffle entrants and sample donations. A test
 
 </details>
 
-## Audience window
+## Windows and chat
 
-1. On a raffle, vote or roulette stage, press the monitor button in the top bar. To prepare before the show, choose **송출 창 → 대기 화면 열기**.
-2. In OBS, set Window Capture to **Streamer Assist · 송출** and choose **Window Match Priority → Window title must match**. When you close the audience window, [OBS keeps the source blank until a matching title returns](https://obsproject.com/kb/window-capture-sources). Opening the window does not start a stream.
-3. Open other tabs in the operator window as needed. The audience stays on your chosen round until you select another source or return to standby.
+Right-click **방송 타임라인** and choose **새 창에서 보기**. Keep a raffle, vote or wheel in the original window while you review the timeline in the new window. Right-click a tab and choose **탑바 숨김** to hide the top bar, or use `F11` for fullscreen.
 
-The public raffle roster shows the names and platforms of eligible entrants. Excluded entrants stay on the operator's list. Viewers see the draw and winner, voting instructions, public results or a roulette wheel. Profiles, records, chat reviews, the history dialog, AI analysis and settings remain in the operator window. Changes you apply to the live title, question or entry keyword also appear on the audience screen.
+Select the window you want to show in OBS and check the preview. Chat dialogs, winners and settings opened in the captured window are visible to viewers. **설정 → 일반 → 작업 창 캡처 제외** excludes all app windows, including detached ones, from supported Windows capture methods. Keep it off when showing the app on stream. Check broadcast audio separately.
 
-| Goal | Control |
+| Control | Effect |
 | --- | --- |
-| Keep the activity running in private | Press pause or `Ctrl+Shift+B`. In the audience window you can also use `Esc`. |
-| Take a break | Set 1–120 minutes in the output menu and press **시작**. The timer returns to standby. |
-| Hide viewer and winner chat and stop speech | Use `Ctrl+Shift+H`. Select **새 채팅부터 보기** with the eye button to resume with new messages. |
-| Toggle fullscreen | Press `F11` in the audience window. |
+| Eye button in a viewer or winner dialog | Hides chat and stops speech for that platform account across windows. Select it again to show new messages. |
+| `Ctrl+Shift+H` or **설정 → 일반 → 전체 채팅 가리기** | Hides all viewer and winner conversations and stops speech. A matching marker shortcut takes priority. |
+| **전체 채팅 재개** | Shows new messages while keeping individually hidden accounts hidden. |
 
-These shortcuts work while the app has focus. A matching marker shortcut takes priority. New rounds and roulette edits never go live automatically. Closing the audience window clears the selection and remembers only its size and position.
-
-**설정 → 송출 화면 → 작업 창 캡처 제외** is off by default. It excludes operator windows, including new detached ones, from supported Windows capture methods. A desktop capture may show whatever is behind them. Check external apps, system file pickers and audio separately. Your broadcast audio mix can include speech from the operator window. Chat hiding lasts for the current app session and leaves recording and tallies running.
-
-| Operator window | Audience window |
-| --- | --- |
-| ![Raffle with the output menu open](assets/screenshots/output-operator.png) | ![Entry instructions and roster on stream](assets/screenshots/output-raffle.png) |
+These choices last until you quit the app. Chat archives, raffle entries and vote totals stay intact.
 
 ### Low-memory mode
 
@@ -331,7 +322,7 @@ Closing a viewer chat opened from the raffle roster restores keyboard focus to t
 
 ## Number votes
 
-Select **처음부터 결과 가리기** when preparing a number or donation vote to hide totals and ranks from the first vote. When the on-air tally is final, press **여기서만 보기** to preview the result in the operator tab. Switching tabs clears the preview. Press **송출에 공개** to share the results. Hiding them again also returns a wheel derived from them to standby.
+Select **처음부터 결과 가리기** when preparing a number or donation vote to hide totals and ranks from the first vote. **결과 보기** shows results in all windows displaying that vote. Select **결과 가리기** to hide them again.
 
 **지난 결과 → 여기서만 보기** previews results inside the history dialog. Closing the dialog or switching rounds clears this preview.
 

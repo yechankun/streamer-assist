@@ -21,7 +21,6 @@ if (!app.commandLine.hasSwitch("js-flags")) {
   app.commandLine.appendSwitch("js-flags", "--optimize-for-size");
 }
 const { WorkspaceWindows } = require("./workspace-windows.cjs");
-const { OutputWindow } = require("./output-window.cjs");
 const { setWindowExclusion, changeWorkspaceExclusion, incompleteExclusion } = require("./workspace-capture.cjs");
 const { WorkspaceLayout } = require('./workspace-layout.cjs');
 const { purgeYoutubeLibrary } = require('./roulette-library.cjs');
@@ -90,14 +89,11 @@ app.on("browser-window-created", (_event, win) => {
   win.webContents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown" || !input.control || !input.shift || input.alt || input.meta ||
         !preferences || preferences.capturing) return;
-    const hideChat = input.code === "KeyH";
-    if (!hideChat && (input.code !== "KeyB" || !output?.win)) return;
-    if (preferences.value.shortcut === (hideChat ? "CommandOrControl+Shift+H" : "CommandOrControl+Shift+B")) return;
-    if (win !== output?.win && !workspace?.all().includes(win)) return;
+    if (input.code !== "KeyH" || preferences.value.shortcut === "CommandOrControl+Shift+H" ||
+        !workspace?.all().includes(win)) return;
     event.preventDefault();
     if (input.isAutoRepeat) return;
-    if (hideChat) setChatVisibility(true);
-    else output.standby();
+    setChatVisibility(true);
   });
   win.on("show", () => {
     if (preferences?.value.excludeWorkspaceCapture && workspace?.all().includes(win) && !win.isContentProtected()) {
@@ -111,7 +107,6 @@ app.on("browser-window-created", (_event, win) => {
 });
 let window,
   workspace,
-  output,
   tray,
   engine,
   platforms,
@@ -358,18 +353,8 @@ else {
     });
     markerShortcuts.attach?.(window);
     Menu.setApplicationMenu(null);
-    output = new OutputWindow({
-      BrowserWindow, icon: appIcon, dev,
-      read: () => ({ engine, workspace, connections: platforms.status, demo: !!demoTimer,
-        preferences: preferences.value, now: performance.now() }),
-      workArea: () => screen.getDisplayMatching(window.getBounds()).workArea,
-      displays: () => screen.getAllDisplays(),
-      changed: () => { if (!quitting) publisher.request(true); },
-      failed: message => { setNotice(message); publisher.request(true); },
-    });
     workspace = new WorkspaceWindows({
       main: window, BrowserWindow, screen, icon: appIcon, dev,
-      onWorkspaceChange: () => output.workspaceChanged(),
       onPrepare: win => {
         if (!preferences.value.excludeWorkspaceCapture) return;
         try { setWindowExclusion(win, true); }
@@ -525,11 +510,15 @@ function currentLivePlatforms() {
 }
 function broadcast(force = false, target) {
   activity?.refresh();
-  output?.refresh(force);
   publisher.request(force, target);
 }
+function winnerChatKey() {
+  const draw = engine.audience.raffle?.latestDraw;
+  if (!draw || draw.id !== engine.audience.winnerChat?.drawId) return;
+  return participantKey(engine.identitySalt, draw.winner.platform, draw.winner.userId);
+}
 function workspaceAudience(snapshot) {
-  const view = chatVisibility.audience(snapshot);
+  const view = chatVisibility.audience(snapshot, winnerChatKey());
   if (!view.raffle) return view;
   // The roster already pages through raffle-participants. Even when another
   // tab is active, a state broadcast used to include 100 recent names and IDs.
@@ -543,7 +532,6 @@ function createSnapshot() {
       ...snapshot,
       audience: workspaceAudience(snapshot.audience),
       roundClocks:engine.roundClocks.packet(engine.clockTools()),
-      output: output?.status(),
       appInfo: {
         version: require("../package.json").version,
         distribution: dev
@@ -1277,25 +1265,10 @@ ipcMain.handle("assist:window", (event, action) => {
   }
   return { maximized: !target.isDestroyed() && target.isMaximized(), fullscreen: !target.isDestroyed() && target.isFullScreen() };
 });
-ipcMain.on("output:ready", event => output?.connected(event));
-ipcMain.handle("output:names", (event, sequence, offset) => output?.names(event, sequence, offset) ?? []);
-function controlOutput(input) {
-  if (quitting) throw Error("앱을 종료하고 있습니다.");
-  switch (input?.action) {
-    case "show": return output.select(input);
-    case "focus": return output.focus();
-    case "close": return output.close();
-    case "exclude":
-      try { changeWorkspaceExclusion(workspace.all(), preferences, input.enabled); }
-      finally { publisher.request(true); }
-      return;
-    default: throw Error("송출 창 명령을 확인하세요.");
-  }
-}
 ipcMain.handle("assist:workspace", async (event, action, payload) => {
   const target = workspace?.owner(event);
   if (!target) throw new Error("허용되지 않은 요청");
-  try { return { ok: true, data: action === "output" ? controlOutput(payload) : await workspace.handle(target, action, payload) }; }
+  try { return { ok: true, data: await workspace.handle(target, action, payload) }; }
   catch (error) { if(action==='draft')target.webContents.send('assist:workspace-error',error.message);return { ok: false, error: error.message }; }
 });
 let lastSpokenWinnerDraw;
@@ -1314,23 +1287,32 @@ function openingReadState(id, get, set) {
     },
   };
 }
-function chatSpeechContext(owner) {
-  if (chatVisibility.hidden) return null;
+function currentConversation(owner) {
   const caller = workspace?.all().find(win => win.id === owner.windowId);
   if (!caller) return null;
   const viewer = engine.viewerChats.snapshot(caller.id), winner = engine.audience.winnerChat;
-  if (viewer && !viewer.loading && owner.channel === "viewer:" + viewer.id)
-    return { caller, chat: viewer, ...openingReadState(viewer.id, () => lastSpokenViewerRoom.get(caller), marker => lastSpokenViewerRoom.set(caller, marker)) };
+  if (viewer && owner.channel === "viewer:" + viewer.id)
+    return { caller, key: viewer.participant.key, chat: viewer };
+  if (viewer || !winner || owner.channel !== "winner:" + winner.drawId) return null;
   const layout = workspace.snapshot(caller);
-  if (!viewer && winner && !winner.loading && owner.channel === "winner:" + winner.drawId && layout.tabs?.find(tab => tab.id === layout.active)?.kind === "raffle")
-    return { caller, chat: winner, ...openingReadState(winner.drawId, () => lastSpokenWinnerDraw, marker => { lastSpokenWinnerDraw = marker; }) };
+  if (layout.tabs?.find(tab => tab.id === layout.active)?.kind === "raffle")
+    return { caller, key: winnerChatKey(), chat: winner };
   return null;
+}
+function chatSpeechContext(owner) {
+  const context = currentConversation(owner);
+  if (!context || context.chat.loading || chatVisibility.isHidden(context.key)) return null;
+  const { caller, chat } = context;
+  const opening = chat.drawId
+    ? openingReadState(chat.drawId, () => lastSpokenWinnerDraw, marker => { lastSpokenWinnerDraw = marker; })
+    : openingReadState(chat.id, () => lastSpokenViewerRoom.get(caller), marker => lastSpokenViewerRoom.set(caller, marker));
+  return { ...context, ...opening };
 }
 function readOpeningChat(owner) {
   const context = chatSpeechContext(owner);
   if (!context || !preferences.value.chatSpeechEnabled || !context.firstRead) return false;
   const onError = context.markRead();
-  if (chatVisibility.allows(context.chat.lastMessage)) speech.speak(owner, context.chat.lastMessage.text,{source:previewSource(context.chat.lastMessage),onError,token:context.chat.lastMessage.token});
+  if (chatVisibility.allows(context.chat.lastMessage, context.key)) speech.speak(owner, context.chat.lastMessage.text,{source:previewSource(context.chat.lastMessage),onError,token:context.chat.lastMessage.token});
   return true;
 }
 function setChatVisibility(hidden, revision, windowId) {
@@ -1342,6 +1324,21 @@ function setChatVisibility(hidden, revision, windowId) {
   else speechEnableWindowId = windowId;
   publisher.request(true);
 }
+function setPersonVisibility(owner, hidden, revision) {
+  // Resolve the account from the current dialog, never from a renderer-supplied
+  // name or user ID. Opening a different dialog invalidates the old request.
+  const key = currentConversation(owner)?.key;
+  chatVisibility.setPerson(key, hidden, revision);
+  if (hidden) {
+    const channels = new Set();
+    for (const room of engine.viewerChats.channels.values()) {
+      if (room.participant.key === key) channels.add("viewer:" + room.id);
+    }
+    if (winnerChatKey() === key) channels.add("winner:" + engine.audience.winnerChat.drawId);
+    speech.remove(current => channels.has(current.channel.replace(/:preview$/, "")));
+  } else speechEnableWindowId = owner.windowId;
+  publisher.request(true);
+}
 ipcMain.handle("assist:speech", async (event, action, payload = {}) => {
   const caller = workspace?.owner(event);
   if (!caller || typeof payload.channel !== "string" || !/^[\w:-]{1,120}$/.test(payload.channel)) return { ok: false, error: "허용되지 않은 음성 요청입니다." };
@@ -1349,7 +1346,8 @@ ipcMain.handle("assist:speech", async (event, action, payload = {}) => {
   const owner = { windowId: caller.id, channel: payload.channel, session: payload.session };
   try {
     if (action === "visibility") {
-      setChatVisibility(payload.hidden, payload.revision, caller.id);
+      if (owner.channel === "visibility") setChatVisibility(payload.hidden, payload.revision, caller.id);
+      else setPersonVisibility(owner, payload.hidden, payload.revision);
       return { ok: true };
     }
     if (chatVisibility.hidden && action === "start") return { ok: true, data: { active: false } };
@@ -1398,7 +1396,7 @@ ipcMain.handle("assist:speech", async (event, action, payload = {}) => {
       if(!context||!preferences.value.chatSpeechEnabled)return {ok:true,data:{accepted:false}};
       const message=[context.chat.lastMessage,...context.chat.messages].find(row=>row&&row.text===payload.text&&(!payload.token||row.token===payload.token));
       // A renderer may have queued this call before the deletion snapshot.
-      if(!chatVisibility.allows(message))return {ok:true,data:{accepted:true,skipped:true}};
+      if(!chatVisibility.allows(message,context.key))return {ok:true,data:{accepted:true,skipped:true}};
       return {ok:true,data:{accepted:speech.speak(owner,message.text,{source:previewSource(message),token:message.token})}};
     }
     if (action === "progress") return {ok:true,data:{accepted:speech.choice?.backend==="browser"&&speech.progress(owner,payload.id,payload)}};
@@ -1445,6 +1443,9 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
     if (!readOnly && !isAiAction && !["replay-start","replay-analyze"].includes(action) && action !== "shortcut-cancel") setNotice("");
     let data;
     switch (action) {
+      case "capture-exclusion-set":
+        changeWorkspaceExclusion(workspace.all(), preferences, payload.enabled);
+        break;
       case "viewer-chat-open": {
         const owner=engine,room=owner.openViewerChat(caller.id,payload);
         speech.stopWindow(caller.id);
@@ -1854,7 +1855,6 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       }
       case "poll-results-visibility":
         data=engine.setPollResultsHidden(payload);
-        output.workspaceChanged();
         break;
       case "poll-update": {
         if (pollBusy) throw Error("투표 요청을 처리 중입니다.");
@@ -2140,7 +2140,7 @@ app.on("before-quit", event => {
     const resumeConnections = monitor?.active || !!platforms?.config;
     const interruptedReplay = replay?.active;
     connectionRequest++;monitor?.stop();
-    activity?.close();publisher.close();output?.close();
+    activity?.close();publisher.close();
     quitDrain=(async()=>{
       clearTimeout(youtubeRemovalRetry);
       await youtubePolicyTask?.catch(() => {});

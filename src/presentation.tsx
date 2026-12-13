@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useRoundActivityClock, usePageActive } from "./activity";
 import { flushSync } from "react-dom";
 import { Icon } from "./icons";
 import { LiveStageTimer } from "./live-stage";
 import { PollResultsButton } from "./poll-results";
-import { useOutputRound } from "./output-target";
 import { VoteFill } from "./vote-fill";
 
 let screenTransition: ViewTransition | null = null;
@@ -116,15 +115,7 @@ export function PollPresentation({
   onRoulette: () => void;
   onVisibilityChange: () => void;
 }) {
-  const concealed = poll.resultsHidden === true;
-  const published = useOutputRound(poll.id);
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  // The local preview must never change shared visibility, permit a wheel
-  // import, or survive a change of tab, audience selection or round.
-  const canPreview = published && concealed && !poll.active && !nativePending && !!counts;
-  const preview = canPreview && previewId === poll.id;
-  useEffect(() => { if (!preview && previewId) setPreviewId(null); }, [preview, previewId]);
-  const hidden = concealed && !preview;
+  const hidden = poll.resultsHidden === true;
   const closing=poll.active&&poll.mode==='native'&&Number.isFinite(poll.closeRequestedAt);
   const now = useRoundActivityClock(poll.id,poll.active, poll.active&&!closing ? poll.endsAt ?? undefined : undefined);
   const total = counts?.reduce((sum, count) => sum + count, 0) ?? 0;
@@ -147,7 +138,7 @@ export function PollPresentation({
       <div className="broadcast-toolbar">
         <span className={poll.active && !entryNotice ? "stage-status live" : "stage-status"}>
           <i className="dot" />
-          {preview ? "이 창에서만 보는 중" : poll.active ? closing?'종료 요청 중':entryNotice || "투표 중" : nativePending || hidden ? "투표 종료" : poll.youtubeTallySource==='legacy-stored'?"저장된 결과":"최종 결과"}
+          {poll.active ? closing?'종료 요청 중':entryNotice || "투표 중" : nativePending || hidden ? "투표 종료" : poll.youtubeTallySource==='legacy-stored'?"저장된 결과":"최종 결과"}
         </span>
         <div className="stage-sources">
           {sources.map((source) => (
@@ -255,24 +246,17 @@ export function PollPresentation({
           >
             <Icon name="stop" size={18} /> 투표 종료
           </button>
-        ) : !concealed && !nativePending && counts && total === 0 ? (
+        ) : !hidden && !nativePending && counts && total === 0 ? (
           <button className="primary stage-primary" onClick={onNew}>새 투표</button>
         ) : (
           <>
-            {canPreview ? (
-              <button type="button" className="primary stage-primary poll-local-preview"
-                aria-pressed={preview} onClick={() => setPreviewId(preview ? null : poll.id)}>
-                <Icon name={preview ? "eyeOff" : "eye"} size={18} />{preview ? "다시 가리기" : "여기서만 보기"}
-              </button>
-            ) : (
-              <button
-                className="primary stage-primary"
-                disabled={concealed || !canRoulette || busy}
-                onClick={onRoulette}
-              >
-                <Icon name="roulette" size={18} /> 결과로 룰렛
-              </button>
-            )}
+            <button
+              className="primary stage-primary"
+              disabled={hidden || !canRoulette || busy}
+              onClick={onRoulette}
+            >
+              <Icon name="roulette" size={18} /> 결과로 룰렛
+            </button>
             <button className="secondary" onClick={onNew}>
               새 투표
             </button>
@@ -281,12 +265,12 @@ export function PollPresentation({
         </div>
         <button
           className="text-button hide-results"
-          aria-pressed={concealed}
+          aria-pressed={hidden}
           disabled={busy}
           onClick={onVisibilityChange}
         >
-          <Icon name={concealed ? published ? "broadcast" : "eye" : "eyeOff"} size={17} />
-          {concealed ? published ? "송출에 공개" : "결과 보기" : "결과 가리기"}
+          <Icon name={hidden ? "eye" : "eyeOff"} size={17} />
+          {hidden ? "결과 보기" : "결과 가리기"}
         </button>
       </div>
     </section>

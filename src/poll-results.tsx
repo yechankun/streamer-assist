@@ -61,7 +61,7 @@ function ResultDetail({ result, checkingFinal, onRefresh }: {
       {waiting && result.youtubeTallyUnavailable && <button type="button" className="text-button"
         disabled={checkingFinal} onClick={onRefresh}>다시 확인</button>}
       <button type="button" className="secondary poll-result-preview" aria-pressed={hidden}
-        title="송출과 저장된 결과에는 영향을 주지 않습니다."
+        title="이 창에서만 결과를 확인합니다. 저장된 결과는 유지됩니다."
         onClick={() => setHidden(value => !value)}>
         <Icon name={hidden ? "eye" : "eyeOff"} size={16} />{action}
       </button>

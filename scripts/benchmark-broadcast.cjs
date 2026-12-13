@@ -11,7 +11,7 @@ async function main() {
   const option = (name, fallback) => args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
   const name = option("--name", "current");
   if (!name || !/^[A-Za-z0-9-]+$/.test(name)) throw Error("Use letters, numbers and hyphens for the report name.");
-  if (!["index", "output"].every(page => fs.existsSync(path.join(root, "dist", page + ".html"))))
+  if (!fs.existsSync(path.join(root, "dist", "index.html")))
     throw Error("Build the app before running this benchmark.");
   const output = path.join(root, "release", "broadcast-performance-" + name + ".json");
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "streamer-broadcast-bench-"));

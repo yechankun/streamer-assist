@@ -1,5 +1,5 @@
 // Applies only to presentation and speech, never to the archive or raffle state.
-class ChatVisibility {
+class VisibilityGate {
   hidden = false;
   revision = 0;
   resumedAt = null;
@@ -19,22 +19,46 @@ class ChatVisibility {
     return !!row && !this.hidden && (this.resumedAt === null ||
       row.receivedAt > this.resumedAt && row.timestamp > this.resumedAt);
   }
+}
 
-  project(chat) {
-    if (!chat || !this.revision) return chat;
-    if (this.hidden) return { ...chat, lastMessage: null, messages: [], messageCount: 0 };
+// Only explicit eye actions allocate a gate. The same platform account uses
+// the same opaque key in the roster, the history viewer and a winning draw.
+class ChatVisibility extends VisibilityGate {
+  people = new Map();
+
+  setPerson(key, hidden, revision, now) {
+    if (!key || this.hidden) throw Error("채팅 표시 상태를 다시 확인하세요.");
+    const gate = this.people.get(key) ?? new VisibilityGate();
+    gate.set(hidden, revision, now);
+    this.people.set(key, gate);
+  }
+
+  isHidden(key) {
+    return this.hidden || this.people.get(key)?.hidden === true;
+  }
+
+  allows(row, key) {
+    return super.allows(row) && this.people.get(key)?.allows(row) !== false;
+  }
+
+  project(chat, key = chat?.participant?.key) {
+    const gate = this.people.get(key);
+    if (!chat || (!this.revision && !gate)) return chat;
+    const view = gate ? { ...chat, visibility: { hidden: gate.hidden, revision: gate.revision } } : chat;
+    if (this.hidden || gate?.hidden) return { ...view, lastMessage: null, messages: [], messageCount: 0 };
     // Keep the original positions so a filtered, late message cannot make
     // the reader send the previous visible utterance a second time.
     const offset = chat.messageCount - chat.messages.length;
     const messages = chat.messages.flatMap((row, index) =>
-      this.allows(row) ? [{ ...row, position: offset + index + 1 }] : []);
-    return { ...chat, lastMessage: this.allows(chat.lastMessage) ? chat.lastMessage : null, messages };
+      this.allows(row, key) ? [{ ...row, position: offset + index + 1 }] : []);
+    return { ...view, lastMessage: this.allows(chat.lastMessage, key) ? chat.lastMessage : null, messages };
   }
 
-  audience(snapshot) {
+  audience(snapshot, winnerKey) {
     const raffle = snapshot.raffle;
-    if (!raffle?.winnerChat || !this.revision) return snapshot;
-    return { ...snapshot, raffle: { ...raffle, winnerChat: this.project(raffle.winnerChat) } };
+    if (!raffle?.winnerChat) return snapshot;
+    const winnerChat = this.project(raffle.winnerChat, winnerKey);
+    return winnerChat === raffle.winnerChat ? snapshot : { ...snapshot, raffle: { ...raffle, winnerChat } };
   }
 }
 module.exports = { ChatVisibility };

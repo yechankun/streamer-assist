@@ -78,7 +78,7 @@ function homePage(english, publicUrl) {
       <p class="hero-description">${escape(description)}</p>
       <div class="actions"><a class="button primary" href="https://apps.microsoft.com/detail/9PKRWHZ2CWBG">${t("Microsoft Store에서 받기", "Get it from Microsoft Store")} <span aria-hidden="true">↗</span></a><a class="button secondary" href="https://github.com/yechankun/streamer-assist/releases/latest">${t("GitHub 릴리즈", "GitHub releases")} <span aria-hidden="true">↗</span></a></div>
       <p class="hero-note">${t("현재 앱 화면 언어는 한국어입니다. 설치 파일과 변경 내역은 릴리즈에서 확인하세요.", "The app interface is currently Korean. Find installers and version details in the releases.")}</p>
-      <figure class="app-preview"><div class="preview-label"><span class="status-dot"></span>${t("실시간 숫자 투표", "Live number vote")} <span>v${captureVersion}</span></div><img src="assets/screenshots/live-poll.png" width="1280" height="800" alt="${t("네 게임의 채팅 명령어와 총 800표의 실시간 득표 현황", "Four game choices with their chat commands and live counts from 800 votes")}" fetchpriority="high"><figcaption>${t("시청자는 각 게임 옆에 표시된 명령어로 투표합니다. 샘플 방송 화면입니다.", "Viewers vote with the command beside each game. Captured with sample broadcast data.")}</figcaption></figure>
+      <figure class="app-preview"><div class="preview-label"><span class="status-dot"></span>${t("실시간 숫자 투표", "Live number vote")} <span>${t("샘플 방송", "Sample stream")}</span></div><img src="assets/screenshots/live-poll.png" width="1280" height="800" alt="${t("네 게임의 채팅 명령어와 총 800표의 실시간 득표 현황", "Four game choices with their chat commands and live counts from 800 votes")}" fetchpriority="high"><figcaption>${t("시청자는 각 게임 옆에 표시된 명령어로 투표합니다. 샘플 방송 화면입니다.", "Viewers vote with the command beside each game. Captured with sample broadcast data.")}</figcaption></figure>
     </section>
     <section id="features" class="section" aria-labelledby="features-title"><div class="section-heading"><p class="eyebrow">${t("방송 전부터, 방송이 끝난 뒤까지", "Before, during and after the stream")}</p><h2 id="features-title">${t("필요한 도구를 한곳에.", "The tools you need, in one place.")}</h2></div><div class="feature-grid">${featureCards}</div>
       <div class="screen-pair">
@@ -86,14 +86,14 @@ function homePage(english, publicUrl) {
         <figure class="app-preview"><a href="assets/screenshots/ai-analysis.png"><img src="assets/screenshots/ai-analysis.png" width="1280" height="800" loading="lazy" alt="${t("분석 질문 옆에 저장된 시청자 반응 분석 결과가 열린 화면", "A question about viewer reactions alongside a saved analysis result")}"></a><figcaption>${t("AI 분석 결과", "Saved AI analysis")}</figcaption></figure>
       </div>
     </section>
-    <section id="output" class="section" aria-labelledby="output-title">
-      <div class="section-heading"><p class="eyebrow">${t("송출 창", "Audience window")}</p>
-        <h2 id="output-title">${t("설정을 여는 동안에도 시청자는 추첨을 봅니다", "Keep the raffle on screen while you adjust settings")}</h2>
-        <p>${t("상단 모니터 버튼을 누르고 OBS에서 ‘Streamer Assist · 송출’ 창을 캡처하세요. 쉬는 시간에는 타이머를 띄우고, 투표 결과는 확인한 뒤 공개할 수 있습니다.", "Press the monitor button and capture Streamer Assist · 송출 in OBS. Show a break timer or review poll results before revealing them.")}</p>
+    <section id="workspace" class="section" aria-labelledby="workspace-title">
+      <div class="section-heading"><p class="eyebrow">${t("창 분리", "Separate windows")}</p>
+        <h2 id="workspace-title">${t("한쪽에서는 추첨하고, 다른 쪽에서는 기록하세요", "Run a raffle and keep the timeline in reach")}</h2>
+        <p>${t("방송 타임라인 탭을 우클릭해 ‘새 창에서 보기’를 선택하세요. 추첨 화면을 그대로 두고 다른 창에서 마커를 남기거나 채팅을 찾을 수 있습니다.", "Right-click the timeline tab and choose ‘새 창에서 보기’. Add markers or find messages in the new window while the raffle stays open.")}</p>
       </div>
       <div class="screen-pair">
-        <figure class="app-preview"><a href="assets/screenshots/output-operator.png"><img src="assets/screenshots/output-operator.png" width="1280" height="800" loading="lazy" alt="${t("추첨 중 송출 메뉴가 열린 작업 창", "Raffle with the output menu open")}"></a><figcaption>${t("방송인의 작업 창", "Operator window")}</figcaption></figure>
-        <figure class="app-preview"><a href="assets/screenshots/output-raffle.png"><img src="assets/screenshots/output-raffle.png" width="1280" height="720" loading="lazy" alt="${t("참여 방법과 참여자 명단이 보이는 송출 창", "Entry instructions and participants on stream")}"></a><figcaption>${t("같은 순간 시청자가 보는 화면", "What viewers see at the same moment")}</figcaption></figure>
+        <figure class="app-preview"><a href="assets/screenshots/viewer-raffle.png"><img src="assets/screenshots/viewer-raffle.png" width="1280" height="800" loading="lazy" alt="${t("추첨 조건과 참여자 명단", "Raffle rules and participants")}"></a><figcaption>${t("시청자 추첨", "Viewer raffle")}</figcaption></figure>
+        <figure class="app-preview"><a href="assets/screenshots/timeline.png"><img src="assets/screenshots/timeline.png" width="1280" height="800" loading="lazy" alt="${t("방송 중 시청자 수와 마커", "Live viewer counts and markers")}"></a><figcaption>${t("방송 타임라인", "Broadcast timeline")}</figcaption></figure>
       </div>
     </section>
     <section id="winner-preview" class="section" aria-labelledby="winner-preview-title">
