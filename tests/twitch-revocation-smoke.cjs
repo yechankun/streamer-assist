@@ -30,7 +30,13 @@ app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load
   phase='confirmed authorization removal outside the socket validation timer';
   if(mode==='557-event'){sockets.at(-1).send(JSON.stringify(packet('revocation',{subscription:{type:'channel.chat.message',status:'authorization_revoked'}})));await waitFor(()=>!auth.vault.accounts.twitch,'actual EventSub revocation');}
   else{terminal=true;auth.twitchValidation=null;auth.profileImages.delete('twitch');await call('broadcast-profiles');assert.equal(auth.vault.accounts.twitch,undefined);}
-  await sleep(100);await monitor.updates;
+  if(mode==='557-only'){
+   // Revocation ends the recording outside monitor.updates, after the encrypted archive flush.
+   phase='sole Twitch recording archived after revocation';
+   await waitFor(()=>engine.current===null&&engine.sessions.some(session=>session.id===record),phase);
+  }else{
+   await sleep(100);await monitor.updates;
+  }
   if(mode==='542-api'){
    phase='remaining live CHZZK ends after Twitch grant removal';chzzkLive=false;await monitor.poll();await sleep(100);console.log('Revoked monitor target: '+JSON.stringify({channels:monitor.channels.map(row=>row.platform),twitchState:monitor.status.twitch?.live,recording:!!engine.current,pollActive:engine.poll.active,raffleActive:engine.audience.raffle.active,sameChzzk:platforms.chat===chat&&!chat.closed}));assert.equal(engine.current,null);assert.equal(engine.poll.active,false);assert.equal(engine.audience.raffle.active,false);assert.deepEqual(monitor.channels.map(row=>row.platform),['chzzk']);assert.equal(platforms.chat,chat);assert.equal(chat.closed,false);assert.equal((await history(record)).length,2);
   }else if(mode==='557-only'){
