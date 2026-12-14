@@ -11,8 +11,13 @@ app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load
   await js(()=>window.assist.workspace('open',{id:'timeline'}));await waitFor(()=>js(()=>!!document.querySelector('[aria-label="방송 기록 선택"]')),'timeline');await select(first.id);
   if(mode==='398'){
    phase='old title and markers with newer live chat';await call('start',{title:'현재 방송 B',offset:60});const live=engine.current;for(let i=0;i<3;i++)engine.ingest({platform:'chzzk',id:'current-'+i,userId:'viewer-'+i,name:'시청자 '+i,text:'현재 방송 채팅 '+i,timestamp:Date.now()},Date.now());await call('state');await select(first.id);
-   const archived=await js(()=>({title:document.querySelector('.session-top h2').textContent,recent:document.querySelector('.telemetry-markers .panel-heading .tag')?.textContent||null,marker:document.querySelector('.telemetry-marker strong').textContent}));console.log('Archived recording context: '+JSON.stringify(archived));assert.equal(archived.title,'종료 방송 A');assert.equal(archived.marker,'방송 A 인트로');assert.equal(archived.recent,null);
-   assert.equal((await call('timeline-history',{sessionId:first.id})).events.length,0);assert.equal((await call('timeline-history',{sessionId:live.id})).events.length,3);await select(live.id);assert.equal(await js(()=>document.querySelector('.telemetry-markers .panel-heading .tag').textContent),'3개 / 10초');
+   const readContext=()=>js(()=>{
+    const chat=[...document.querySelectorAll('.telemetry-stat-strip > div')].find(row=>row.querySelector('span')?.textContent==='채팅');
+    return {title:document.querySelector('.session-top h2')?.textContent,recent:chat?.querySelector('strong + span')?.textContent||null,marker:document.querySelector('.telemetry-marker strong')?.textContent};
+   });
+   const archived=await readContext();console.log('Archived recording context: '+JSON.stringify(archived));assert.equal(archived.title,'종료 방송 A');assert.equal(archived.marker,'방송 A 인트로');assert.equal(archived.recent,null);
+   assert.equal((await call('timeline-history',{sessionId:first.id})).events.length,0);assert.equal((await call('timeline-history',{sessionId:live.id})).events.length,3);await select(live.id);
+   await waitFor(async()=>{const ctx=await readContext();return ctx.title==='현재 방송 B' && ctx.recent==='최근 10초 3건';},'live recording title and recent chat count');
   }else{
    phase='blank strings in actual JSON and Markdown';let file;dialog.showSaveDialog=async(_,options)=>{file=path.join(profile,'blank.'+options.filters[0].extensions[0]);return{canceled:false,filePath:file};};
    await call('export',{sessionId:first.id,format:'json'});const json=JSON.parse(fs.readFileSync(file,'utf8'));await call('export',{sessionId:first.id});const markdown=fs.readFileSync(file,'utf8');console.log('Whitespace export labels: '+JSON.stringify({title:json.title,label:json.markers[0].label,visible:await js(()=>({title:document.querySelector('.session-top h2').textContent,label:document.querySelector('.telemetry-marker strong').textContent}))}));assert.equal(json.title,'새 방송');assert.equal(json.markers[0].label,'하이라이트');assert.match(markdown,/새 방송/);assert.match(markdown,/하이라이트/);

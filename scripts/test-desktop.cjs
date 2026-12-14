@@ -65,7 +65,7 @@ async function main() {
   const root = path.resolve(__dirname,".."), timings = [];
   // Parse test and backend modules in Node before Electron can show a native
   // startup-error dialog. This is fast and does not execute module code.
-  const syntaxFiles = [...selected.map(suite => path.join(root,"tests",suite+"-smoke.cjs")), path.join(root,"tests","hidden-runner.cjs"),
+  const syntaxFiles = [...selected.map(suite => path.join(root,"tests",suite+"-smoke.cjs")), path.join(root,"tests","desktop-runner.cjs"), path.join(root,"tests","hidden-runner.cjs"),
     ...fs.readdirSync(path.join(root,"electron")).filter(file => file.endsWith(".cjs")).map(file => path.join(root,"electron",file))];
   try {
     for (const file of syntaxFiles) new (require("node:vm").Script)(require("node:module").wrap(fs.readFileSync(file,"utf8")), { filename: file });
@@ -77,7 +77,8 @@ async function main() {
       if(['history-isolation','roulette-result','history-transfer'].includes(suite))stages.splice(0,stages.length,'0','1');
       for (const restart of stages) await new Promise((resolve,reject)=>{
         const smoke = path.join(root,"tests",suite+"-smoke.cjs");
-        const testArgs = args.includes("--hidden") ? [path.join(root,"tests","hidden-runner.cjs"),smoke,"--hidden"] : [smoke];
+        const testArgs = [path.join(root,"tests","desktop-runner.cjs"), smoke];
+        if (args.includes("--hidden")) testArgs.push("--hidden");
         if (args.includes("--low-memory")) testArgs.push("--low-memory");
         const child = spawn(process.execPath,[require.resolve("electron/cli.js"),...testArgs],{
           cwd: root, stdio: "inherit", windowsHide: true,

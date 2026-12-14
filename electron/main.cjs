@@ -14,9 +14,7 @@ const {
   powerMonitor,
   protocol,
 } = require("electron");
-protocol.registerSchemesAsPrivileged([{
-  scheme: "streamer-video", privileges: {standard:true, secure:true, stream:true, corsEnabled:true},
-}]);
+const videoScheme = require("./video-protocol.cjs");
 let videoProjects;
 // Prefer smaller heaps for short-lived chat and checkpoint objects. The
 // Electron main isolate already exists, while renderers start later. Keep
@@ -189,7 +187,7 @@ else {
     records = new RecordStore(app.getPath("userData"), safeStorage);
     const { VideoProjects } = require("./video-projects.cjs");
     videoProjects = new VideoProjects(app.getPath("userData"), safeStorage);
-    protocol.handle("streamer-video", request => videoProjects.stream(request));
+    protocol.handle(videoScheme, request => videoProjects.stream(request));
     stateFile = records.file;
     historyCleaner=new HistoryClear(app.getPath("userData"),safeStorage,records,{
       // Authentication work uses this folder too; it contains no analysis
