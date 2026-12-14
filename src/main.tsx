@@ -10,6 +10,7 @@ import "./privacy.css";
 import { InformationSettings } from "./privacy";
 import { ChatVisibilitySetting } from "./chat-visibility";
 import { ToolsHome, RafflePage, DonationPage } from "./audience";
+import { ConnectPlatformButton } from "./tool-setup";
 import type { AudienceState } from "./audience-types";
 import { PollPresentation, changeScreen } from "./presentation";
 import { RoulettePage, type RouletteImport, type RouletteImportOption } from "./roulette";
@@ -451,7 +452,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
     ? displayedTargets.map((platform) => platform === "demo" ? "테스트 채팅"
       : platform === "youtube" && displayedYoutubeMethod === "native" ? "YouTube 기본 투표"
       : platformLabel(platform)).join(" · ")
-    : !availablePlatforms.length ? "플랫폼 연결 필요"
+    : !availablePlatforms.length ? ""
     : !livePollPlatforms.length ? "방송 대기" : "플랫폼 선택 필요";
   const prefixValid = validVotePrefix(chatPrefix);
   const pollOptionTexts = options.map((option) => normalizeChoiceLabel(option.text));
@@ -459,17 +460,13 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
   const duplicatePollOptions = new Set(filledPollOptions).size !== filledPollOptions.length;
   const incompletePoll = !question.trim() || options.length < 2 || pollOptionTexts.some((text) => !validChoiceLabel(text));
   let pollStartHint = "";
-  let showPollConnectionButton = false;
+  const needsPollConnection = !poll?.active && !state.demo && !availablePlatforms.length;
   if (poll?.active) pollStartHint = "진행 중인 투표를 먼저 종료하세요.";
   else if (duplicatePollOptions) pollStartHint = "선택지 이름이 겹칩니다. 서로 다르게 입력하세요.";
   else if (!nativeOnly && !prefixValid) pollStartHint = "투표 설정에서 채팅 명령을 확인하세요.";
   else if (Number.isNaN(timerSeconds)) pollStartHint = "자동 종료 시간을 1초~24시간으로 설정하세요.";
-  else if (!state.demo && !availablePlatforms.length) {
-    pollStartHint = "투표에 사용할 플랫폼을 연결하세요.";
-    showPollConnectionButton = true;
-  }
-  else if (!state.demo && !livePollPlatforms.length) pollStartHint = "연결된 채널의 방송이 시작되면 투표할 수 있습니다.";
-  else if (!selectedPlatforms.length) pollStartHint = "참여할 플랫폼을 선택하세요.";
+  else if (!needsPollConnection && !state.demo && !livePollPlatforms.length) pollStartHint = "연결된 채널의 방송이 시작되면 투표할 수 있습니다.";
+  else if (!needsPollConnection && !selectedPlatforms.length) pollStartHint = "참여할 플랫폼을 선택하세요.";
   const pollStartNotice = incompletePoll || busy ? "" : pollStartHint;
   const pollTimerLabel = timerSeconds === null ? "타이머 꺼짐"
     : Number.isNaN(timerSeconds) ? "시간 확인 필요" : `자동 종료 ${tc(timerSeconds * 1000)}`;
@@ -540,46 +537,8 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
           }
         >
           {!broadcastView && ["timeline", "poll", "settings"].includes(tab) && (
-            <div className="page-heading">
-              <div>
-                <h1>
-                  {tab === "timeline"
-                    ? "방송 타임라인"
-                    : tab === "poll"
-                      ? "숫자 투표"
-                      : tab === "roulette"
-                        ? "룰렛"
-                        : "설정"}
-                </h1>
-              </div>
-              {tab === "timeline" && (state.current || state.sessions.length > 0) && (
-                <div className="export-actions">
-                  <button
-                    className="secondary"
-                    disabled={busy || !exportId}
-                    title={exportSession ? "제목·메모·채팅 예시 포함 (Markdown) · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
-                    onClick={() =>
-                      call("export", { sessionId: exportId })
-                    }
-                  >
-                    <Icon name="export" size={16} /> 기록 내보내기
-                  </button>
-                  <button
-                    className="secondary json-export"
-                    disabled={busy || !exportId}
-                    title={exportSession ? "연결 정보·메모·채팅 예시 포함 (JSON) · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
-                    aria-label="JSON으로 내보내기"
-                    onClick={() =>
-                      call("export", {
-                        sessionId: exportId,
-                        format: "json",
-                      })
-                    }
-                  >
-                    JSON
-                  </button>
-                </div>
-              )}
+            <div className="page-heading workspace-title">
+              <h1>{tab === "timeline" ? "방송 타임라인" : tab === "poll" ? "숫자 투표" : "설정"}</h1>
             </div>
           )}
           {(error || visibleNotice || !window.assist) && (
@@ -597,9 +556,38 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
             <Suspense fallback={<div className="empty-state" role="status">방송 기록 화면을 준비하고 있습니다.</div>}><TimelineWorkspace current={state.current} session={session} sessions={state.sessions}
               chatCount={state.chatCount} recentCount={state.recentCount} autoRecord={state.settings.autoRecord ?? true}
               monitoring={state.monitoring} recordStorage={state.recordStorage} replayState={state.replay} busy={busy} shortcut={state.shortcut}
+              exportControls={timelineView !== "video" && (state.current || state.sessions.length > 0) && (
+                <div className="export-actions">
+                  <button
+                    aria-label="기록 내보내기"
+                    className="secondary"
+                    disabled={busy || !exportId}
+                    title={exportSession ? "제목·메모·채팅 예시 포함 (Markdown) · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
+                    onClick={() =>
+                      call("export", { sessionId: exportId })
+                    }
+                  >
+                    <Icon name="export" size={16} /><span>기록 내보내기</span>
+                  </button>
+                  <button
+                    className="secondary json-export"
+                    disabled={busy || !exportId}
+                    title={exportSession ? "연결 정보·메모·채팅 예시 포함 (JSON) · "+sessionLabel(exportSession) : "내보낼 방송을 선택하세요"}
+                    aria-label="JSON으로 내보내기"
+                    onClick={() =>
+                      call("export", {
+                        sessionId: exportId,
+                        format: "json",
+                      })
+                    }
+                  >
+                    JSON
+                  </button>
+                </div>
+              )}
               selected={selected} onSelect={selectTimelineSession} onAction={call} demo={state.demo}
               view={timelineView} setView={setTimelineView} historyScope={historyScope} setHistoryScope={selectHistorySession}
-              onAiSettings={functionId => openTab("settings", { section: "ai", aiPage: "assignments", aiTarget: functionId })}/></Suspense>
+              onAiSettings={functionId => openTab("settings", { section: "ai", aiPage: functionId ? "assignments" : "connections", aiTarget: functionId })}/></Suspense>
           )}
           {broadcastView && poll && (
             <PollPresentation
@@ -709,18 +697,18 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 <details className="poll-help">
                   <summary>
                     <span>투표 설정</span>
-                    <span className="poll-settings-summary">{pollStartHidden && "결과 가림 · "}{pollParticipationLabel} · {pollTimerLabel}</span>
+                    <span className="poll-settings-summary">{pollStartHidden && "결과 가림 · "}{[pollParticipationLabel, pollTimerLabel].filter(Boolean).join(" · ")}</span>
                     <Icon name="arrow" size={14} />
                   </summary>
                   <div className="poll-settings-body">
-                    <div className="poll-platform-field" role="group" aria-label="투표 플랫폼">
+                    {!needsPollConnection && <div className="poll-platform-field" role="group" aria-label="투표 플랫폼">
                       <span>참여 플랫폼</span>
                       <div className="poll-platform-buttons">
                         {displayedTargets.includes("demo") ? (
                           <span className="test-poll-target">
                             <Icon name="activity" size={16} /> 테스트 채팅
                           </span>
-                        ) : availablePlatforms.length ? (
+                        ) : (
                           availablePlatforms.map((platform) => {
                             const live = state.livePlatforms?.[platform] === true;
                             const enabled = live && displayedTargets.includes(platform);
@@ -744,16 +732,9 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                               </button>
                             );
                           })
-                        ) : (
-                          <div className="poll-connect-guide">
-                            <span>연결된 플랫폼이 없습니다.</span>
-                            <button className="text-button" onClick={() => openSettings("platforms")}>
-                              플랫폼 연결 <Icon name="arrow" size={14} />
-                            </button>
-                          </div>
                         )}
                       </div>
-                    </div>
+                    </div>}
                     {!nativeOnly && <><h3>채팅 투표 입력</h3>
                     <div
                       className="vote-format-presets"
@@ -842,16 +823,15 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                 </details>
                 {pollStartNotice && <div className="poll-start-note">
                   <p id={pollStartStatusId} role="status">{pollStartNotice}</p>
-                  {showPollConnectionButton && <button className="text-button" onClick={() => openSettings("platforms")}>플랫폼 연결</button>}
                 </div>}
-                <button
+                {needsPollConnection ? <ConnectPlatformButton onClick={() => openSettings("platforms")} /> : <button
                   className="primary"
                   aria-describedby={pollStartNotice ? pollStartStatusId : undefined}
                   disabled={busy || incompletePoll || !selectedReady || !!pollStartHint}
                   onClick={() => void startPoll()}
                 >
                   <Icon name="play" size={16} /> 투표 시작
-                </button>
+                </button>}
                 <PollResultsButton kind="poll" />
               </section>
               {poll && <section className="panel poll-result">
@@ -993,8 +973,34 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                   <Icon name="info" size={16} /> 정보·데이터
                 </button>
               </div>
-              {settingsSection === "capture" && <section id="settings-capture" className="panel" style={{padding:20,overflow:"auto",minHeight:0}} role="tabpanel" aria-label="방송 기록 설정"><h2>방송 기록과 채팅 수집</h2>                      <div className="setting-row"><div><strong>채팅 수집 방식</strong><p>다음 방송부터 적용 · 투표·추첨·시청자 수는 유지합니다.</p></div><select aria-label="채팅 수집 방식" disabled={busy} value={state.settings.chatCaptureMode||"live"} onChange={e=>void call("capture-mode-set",{mode:e.target.value})}><option value="live">실시간 저장·분석</option><option value="deferred">실시간 원본 저장 · 종료 후 분석</option><option value="replay">실시간 기능만 · 종료 후 다시보기 수집</option></select></div>
-                      <div className="setting-row"><div><strong>종료 후 통계·하이라이트 자동 계산</strong><p>원본 또는 가져온 다시보기 채팅으로 계산합니다.</p></div><button className="switch" role="switch" aria-label="종료 후 자동 채팅 분석" aria-checked={state.settings.replayAutoAnalyze===true} disabled={busy} onClick={()=>void call("capture-mode-set",{autoAnalyze:!state.settings.replayAutoAnalyze})}><span/></button></div><p style={{fontSize:12,color:"var(--muted)",lineHeight:1.7}}>다시보기 수집은 Twitch·치지직을 지원하며 이 모드에서는 두 플랫폼의 실시간 원문을 저장하지 않습니다. YouTube는 종료 후 전체 채팅 조회 API가 없어 이 모드에서도 공식 API의 실시간 원본을 저장합니다. 투표·추첨·마커와 시청자 수 기록은 유지합니다.</p></section>}
+              {settingsSection === "capture" && (
+                <section id="settings-capture" className="panel capture-settings" role="tabpanel" aria-label="방송 기록 설정">
+                  <form onSubmit={event => event.preventDefault()}>
+                    <fieldset disabled={busy}>
+                      <legend>채팅 저장 방식</legend>
+                      <small>다음 방송부터 적용됩니다. 투표·추첨·마커와 시청자 수 기록은 그대로 유지됩니다.</small>
+                      {[
+                        ["live", "실시간 분석", "방송 중에 채팅을 저장하고 통계와 하이라이트를 계산합니다."],
+                        ["deferred", "원문만 저장", "채팅은 실시간으로 저장하고 분석은 방송이 끝난 뒤에 합니다."],
+                        ["replay", "다시보기에서 수집", "치지직·Twitch는 방송이 끝나면 다시보기에서 가져옵니다. YouTube 채팅은 실시간으로 저장합니다."],
+                      ].map(([mode, label, description]) => (
+                        <label key={mode}>
+                          <input type="radio" name="capture" value={mode}
+                            checked={(state.settings.chatCaptureMode || "live") === mode}
+                            onChange={() => void call("capture-mode-set", {mode})} />
+                          <span><strong>{label}</strong><small>{description}</small></span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  </form>
+                  <div className="setting-row">
+                    <div><strong>종료 후 통계·하이라이트 자동 계산</strong></div>
+                    <button className="switch" role="switch" aria-label="종료 후 자동 채팅 분석"
+                      aria-checked={state.settings.replayAutoAnalyze === true} disabled={busy}
+                      onClick={() => void call("capture-mode-set", { autoAnalyze: !state.settings.replayAutoAnalyze })}><span/></button>
+                  </div>
+                </section>
+              )}
               {settingsSection === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 설정을 준비하고 있습니다.</div>}><AiSettings initialPage={aiSettingsPage} initialFunctionId={aiSettingsTarget} /></Suspense>}
               {settingsSection === "info" && (
                 <InformationSettings
@@ -1245,6 +1251,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                   <div
                     className="settings-grid"
                     id="settings-platforms"
+                    data-unlinked={!availablePlatforms.length}
                     data-selected-account={platformDetails}
                     role="tabpanel"
                     aria-label="플랫폼 연결 설정"
@@ -1257,9 +1264,11 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                         return <button key={platform} type="button" aria-pressed={platformDetails === platform}
                           onClick={() => setPlatformDetails(platform)}>
                           <strong><PlatformIcon platform={platform} size={18}/>{platformLabel(platform)}</strong>
-                          <span>{account.connected ? account.name || "연결됨" : "미연결"}</span>
-                          <span>{live == null ? "방송 미확인" : live ? "방송 중" : "방송 대기"}</span>
-                          <span>채팅 · {state.connections[platform]}</span>
+                          {account.connected ? <>
+                            <span>{account.name || "연결됨"}</span>
+                            <span>{live == null ? "방송 미확인" : live ? "방송 중" : "방송 대기"}</span>
+                            <span>채팅 · {state.connections[platform]}</span>
+                          </> : availablePlatforms.length > 0 && <span>미연결</span>}
                         </button>;
                       })}
                     </div>
@@ -1278,7 +1287,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                             </span>
                           </div>
                         </div>
-                        <span className="tag auto">채널 주소로 연결</span>
+                        {state.auth.accounts.chzzk.connected && <span className="tag auto">채널 연결됨</span>}
                       </div>
                       <label>
                         치지직 채널 주소
@@ -1320,6 +1329,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                       <div className="account-footer">
                         <div
                           className="account-status"
+                          hidden={!state.auth.accounts.chzzk.connected && state.connections.chzzk === "미연결"}
                           title={state.connections.chzzk}
                         >
                           <i
@@ -1433,6 +1443,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                       <div className="account-footer">
                         <div
                           className="account-status"
+                          hidden={!state.auth.accounts.youtube.connected && youtubeStatus === "미연결"}
                           title={youtubeStatus}
                         >
                           <i
@@ -1469,14 +1480,11 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                       onCancel={() => void window.assist?.call("auth-cancel")}
                       onLogout={() => void call("auth-logout", { platform: "twitch" })}
                     />
-                    <div className="connection-actions">
+                    {availablePlatforms.length > 0 && <div className="connection-actions">
                       <div className="actions">
                         <button
                           className="secondary"
-                          disabled={
-                            busy ||
-                            !platforms.some((platform) => state.auth.accounts[platform].connected)
-                          }
+                          disabled={busy}
                           onClick={() => call("connect")}
                         >
                           <Icon name="refresh" size={16} /> 방송 채팅 다시 찾기
@@ -1489,7 +1497,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
                           채팅 수집 중지
                         </button>
                       </div>
-                    </div>
+                    </div>}
                   </div>
                 ))}
               <footer className="settings-credit">
@@ -1505,7 +1513,7 @@ function WorkspacePage({ state, tab, instanceId, active, theme, setTheme, openTa
               onSettings={() => openSettings("platforms")}
               onDemo={() => void call("demo", { enabled: !state.demo })}
               busy={busy}
-              connected={availablePlatforms.length > 0}
+              connectedPlatforms={availablePlatforms}
               recording={!!state.current}
               title={state.current?.title || ""}
               elapsed={elapsed}

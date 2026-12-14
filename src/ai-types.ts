@@ -21,6 +21,7 @@ export type AiComponent = {
 };
 export type AiProvider = {
   id: string; name: string; apiName?: string; cliNote?: string; custom?: boolean;
+  imageModes?: AiMode[];
   added: boolean; enabled: boolean; mode: AiMode; model: string; effort: string; hasKey: boolean; hasCliSession?: boolean;
   models: { id: string; name?: string; efforts?: string[] }[];
   cli?: { id?: string; status: string; version?: string; source?: string; progress?: number; bytes?: number; totalInstalledBytes?: number; error?: string; previousVersion?: string; latestVersion?: string; updateAvailable?: boolean; updateCheckStatus?: AiComponent["updateCheckStatus"]; updateCheckedAt?: number; updateCheckError?: string };
@@ -33,6 +34,7 @@ export type AiProvider = {
 export type AiScope = { sessionId?: string; sessionIds?: string[]; platform?: string; dateFrom?: string; dateTo?: string; from?: number; to?: number };
 export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarkers?: number; sampledMarkers?: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
 export type AiJob = {
+  videoId?: string;
   id: string; status: "preparing" | "running" | "completed" | "canceled" | "failed";
   providerId: string; providerName?: string; model: string; mode?: AiMode; effort?: string; text?: string; error?: string;
   preview?: AiPreview; createdAt?: number | string; prompt?: string; scope?: AiScope; usage?: AiUsage; cost?: AiCost | null;

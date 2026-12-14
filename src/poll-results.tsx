@@ -124,8 +124,8 @@ function PollResultsDialog({ kind, onClose }: { kind: "poll" | "donation"; onClo
     {error && <p className="poll-results-error" role="alert">{error}</p>}
     {loading && !page.items.length ? <p className="poll-results-empty" role="status">결과를 불러오는 중입니다.</p> : !page.items.length ?
       <p className="poll-results-empty">완료된 투표가 없습니다.</p> : <div className="poll-results-body">
-        <nav aria-label="완료된 투표 목록">{page.items.map(row => <button type="button" key={row.id} aria-pressed={row.id === selected}
-          onClick={() => setSelected(row.id)}><strong>{row.question}</strong><time>{time(row)}</time></button>)}</nav>
+        {page.total > 1 && <nav aria-label="완료된 투표 목록">{page.items.map(row => <button type="button" key={row.id} aria-pressed={row.id === selected}
+          onClick={() => setSelected(row.id)}><strong>{row.question}</strong><time>{time(row)}</time></button>)}</nav>}
         {result && <ResultDetail key={[kind, offset, result.id, result.resultsHidden === true].join(":")}
           result={result} checkingFinal={checkingFinal} onRefresh={() => void refreshFinal()} />}
       </div>}

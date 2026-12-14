@@ -1,5 +1,5 @@
 import { useTabState, TabDraftContext, rouletteStorageKey } from "./workspace-state";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "./icons";
 import { HelpTip } from "./help-tip";
@@ -62,6 +62,44 @@ function segments(items: WheelItem[]) {
 type WheelSegment = ReturnType<typeof segments>[number]&{retiring?:boolean};
 type PreviewArc = { key: number; degrees: number };
 const segmentKey = (item: WheelSegment) => item.id ?? item.index;
+const labelRadius = 120;
+const labelCharacters = new Intl.Segmenter("ko", { granularity: "grapheme" });
+// A horizontal label must fit between the two dividers and inside the rim,
+// including when the disc comes to rest at a different angle.
+function wheelLabel(item: WheelSegment, scale: number) {
+  const halfAngle = Math.min(180, item.end - item.start) * Math.PI / 360;
+  const room = Math.min(184 - labelRadius, labelRadius * Math.sin(halfAngle)) - 3;
+  const size = 13 * scale;
+  if (room <= size / 2) return;
+  const width = 2 * Math.sqrt(room ** 2 - (size / 2) ** 2);
+  const units = (text: string) => Array.from(text).reduce((n, c) => n + (c === " " ? 0.4 : 1), 0);
+  const length = units(item.name);
+  if (length * size <= width) return [item.name];
+
+  // A broad segment can hold two lines. Prefer a word break near the centre.
+  const lineWidth = Math.sqrt(Math.max(0, (room * 2 / size) ** 2 - 2.4 ** 2));
+  // Keep the existing text budget so dense choices still use their legend number.
+  if (lineWidth >= 4 && length <= Math.min(11 / scale, lineWidth * 2)) {
+    let best: string[] | undefined;
+    let score = Infinity;
+    let left = 0;
+    for (const { index, segment } of labelCharacters.segment(item.name)) {
+      const right = length - left;
+      if (left > lineWidth) break;
+      if (right <= lineWidth && segment !== " ") {
+        const cost = Math.abs(left - right) + (item.name[index - 1] === " " ? 0 : lineWidth);
+        if (cost < score) {
+          best = [item.name.slice(0, index), item.name.slice(index)];
+          score = cost;
+        }
+      }
+      left += units(segment);
+    }
+    if (best) return best;
+  }
+  const number = String(item.index + 1);
+  if (number.length * size * 0.7 <= width) return [number];
+}
 function point(angle: number, radius = 184) {
   const radians = ((angle - 90) * Math.PI) / 180;
   return [200 + radius * Math.cos(radians), 200 + radius * Math.sin(radians)];
@@ -141,16 +179,8 @@ export function Wheel({
         <circle cx="200" cy="200" r="184" className="wheel-empty" />
         {displayed.map((item) => {
             const color=item.retiring?'var(--surface-raised)':colors[rouletteColorSlot(item,item.index)];
-            const label = point(item.middle, 122);
-            const labelLimit = Math.max(
-              1,
-              Math.min(
-                Math.floor(11 / textScale),
-                Math.floor(
-                  ((((item.end - item.start) * Math.PI) / 180) * 122) / (13 * textScale),
-                ) - 1,
-              ),
-            );
+            const label = point(item.middle, labelRadius);
+            const caption = item.retiring ? undefined : wheelLabel(item, textScale);
             return (
               <g
                 key={segmentKey(item)}
@@ -170,20 +200,21 @@ export function Wheel({
                     fill={color}
                   />
                 )}
-                {!item.retiring && item.end - item.start > 7 && (
+                {caption && (
                   <text
                     x={label[0]}
                     y={label[1]}
                     textAnchor="middle"
                     dominantBaseline="middle"
-                    style={{ fill: wheelTextColor(color) }}
-                    transform={
-                      "rotate(" + item.middle + " " + label.join(" ") + ")"
-                    }
+                    style={{
+                      fill: wheelTextColor(color),
+                      transformOrigin: label[0] + "px " + label[1] + "px",
+                      transform: "rotate(" + (-rotation % 360) + "deg)",
+                    }}
                   >
-                    {Array.from(item.name).length > labelLimit
-                      ? String(item.index + 1)
-                      : item.name}
+                    {caption.map((line, index) => (
+                      <tspan key={index} x={label[0]} y={label[1] + (index - (caption.length - 1) / 2) * 16 * textScale}>{line}</tspan>
+                    ))}
                   </text>
                 )}
                 {!item.retiring&&<title>{item.name + " · 가중치 " + item.weight}</title>}
@@ -342,6 +373,7 @@ export function RoulettePage({
   const navigationFocus=useRef<{token:KeyboardFocusToken;view:'setup'|'stage'}|null>(null),importFocusSeen=useRef<string|null>(null);
   const returnFocus=useRef<{token:KeyboardFocusToken;requestId:string;done:boolean}|null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const titleId = useId();
   const [view, setView] = useTabState<"setup" | "stage">("roulette.view", run ? "stage" : "setup");
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null), pendingRequest = useRef<string | null>(null), mounted = useRef(true);
@@ -523,21 +555,20 @@ export function RoulettePage({
       {view === "setup" ? (
         <div className="roulette-setup tool-setup screen-enter">
           <section className="roulette-editor tool-composer">
+            <h1 className="tool-title workspace-title">룰렛</h1>
             <div className="tool-heading">
-              <h1>룰렛</h1>
+              <label htmlFor={titleId}>룰렛 제목</label>
               <PollImportPicker options={importOptions} disabled={!canImport||spinning} onImport={onImport}/>
             </div>
-            <label>
-              룰렛 제목
-              <input
-                ref={titleInput}
-                aria-label="룰렛 제목"
-                value={title}
-                placeholder="예: 다음 게임을 골라볼까요?"
-                maxLength={100}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </label>
+            <input
+              ref={titleInput}
+              id={titleId}
+              aria-label="룰렛 제목"
+              value={title}
+              placeholder="예: 다음 게임을 골라볼까요?"
+              maxLength={100}
+              onChange={(event) => setTitle(event.target.value)}
+            />
             <div className="roulette-list-heading">
               <span>항목</span>
               <span>가중치 <HelpTip label="룰렛 가중치 안내">가중치에 비례해 당첨 확률이 정해집니다. 가중치가 0인 항목은 추첨에서 제외됩니다.</HelpTip></span>

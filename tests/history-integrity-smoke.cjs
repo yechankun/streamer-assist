@@ -61,7 +61,7 @@ app.once('browser-window-created',(_,win)=>{
     await waitFor(async()=>(await texts()).includes('NEW ORIGINAL'),'all-recordings query after the selected archive was deleted');assert.equal(await js(()=>document.querySelector('[aria-label="채팅 기록 방송 범위"]').value),'');assert.equal(await js(()=>!!document.querySelector('.history-record-error')),false);
     console.log('PASS #76: deleting a selected archive resets both the shown broadcast scope and the actual query, so a newly recorded original appears without changing filters.');
    }else{
-    const session=await seed('Explicit export target');await open();await pane('타임라인');await field('방송 기록 선택','');
+    const session=await seed('Explicit export target');await open();await pane('개요');await field('방송 기록 선택','');
     const buttons=()=>js(()=>[...document.querySelectorAll('main:not([hidden]) .export-actions button')].map(e=>({text:e.textContent.trim(),disabled:e.disabled,title:e.title})));
     console.log('Preparation export controls: '+JSON.stringify(await buttons()));assert.equal((await buttons()).length,2);assert.ok((await buttons()).every(e=>e.disabled),'preparation has no implicit export target');
     await js(()=>document.querySelectorAll('main:not([hidden]) .export-actions button').forEach(e=>e.click()));await settleUI(win);assert.equal(saves.length,0);

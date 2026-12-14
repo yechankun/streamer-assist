@@ -218,7 +218,20 @@ class WorkspaceWindows {
     if (!drag.opacities.has(win)) { drag.opacities.set(win, win.getOpacity?.() ?? 1); win.setOpacity?.(.75); }
   }
   forgetStrip(id) { this.strips.delete(id); this.stripGeometry?.delete(id); this.headerHeights?.delete(id); this.topbarPeeks?.delete(id); }
-  destroy(id) { const win = this.windows.get(id); this.windows.delete(id); this.forgetStrip(id); if (win && !win.isDestroyed()) win.destroy(); }
+  // Electron can flush queued IPC during destroy(), after the tabs have moved.
+  // Remember the old sender only to reject those requests without touching the new owner.
+  closeDetached(win) {
+    if (!win || win.isDestroyed()) return;
+    if (win.webContents) (this.retiredSenders ||= new WeakSet()).add(win.webContents);
+    win.destroy();
+  }
+  isRetired(event) { return this.retiredSenders?.has(event.sender) === true; }
+  destroy(id) {
+    const win = this.windows.get(id);
+    this.windows.delete(id);
+    this.forgetStrip(id);
+    this.closeDetached(win);
+  }
   removeMergedSource(sourceId, destinationId, committed = false) {
     const source=this.windows.get(sourceId),destination=this.windows.get(destinationId);
     if(!source||!destination)return;
@@ -237,7 +250,7 @@ class WorkspaceWindows {
       this.zOrder=this.zOrder.map(id=>id===destinationId?"main":id);
       this.main=destination;this.onMainChanged?.(destination);
     }
-    if(!source.isDestroyed())source.destroy();
+    this.closeDetached(source);
   }
   target(p) {
     for (const id of [...this.zOrder].reverse()) {

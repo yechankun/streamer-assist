@@ -161,7 +161,7 @@ app.on("browser-window-created", (_event, window) => {
         await new Promise((r) => setTimeout(r, 100));
         await assertLayout(window, "chat analysis " + size.join("x"));
         await run(
-          "[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==='타임라인').click()",
+          "[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==='개요').click()",
         );
       }
       window.setSize(1240, 850);
@@ -180,11 +180,12 @@ app.on("browser-window-created", (_event, window) => {
         for (const size of [[900, 650], [1240, 850], [1600, 1000]]) {
           window.setSize(...size);
           await settleUI(window);
-          const labels = await run("[...document.querySelectorAll('.viewer-y-axis span, .viewer-x-axis span')].map(label => { const rect = label.getBoundingClientRect(); return { text: label.textContent, width: rect.width, height: rect.height }; })");
+          const labels = await run("[...document.querySelectorAll('.viewer-y-axis span, .viewer-x-axis span')].map(label => { const rect = label.getBoundingClientRect(); return { text: label.textContent, clock: document.querySelector('.telemetry-session .clock').textContent, width: rect.width, height: rect.height }; })");
           assert.equal(labels.length, 5, "viewer axes contain three values and two timestamps");
           originalLabels ??= labels;
           labels.forEach((label, index) => {
-            assert.equal(label.text, originalLabels[index].text);
+            // The right edge keeps advancing while the live recording runs.
+            assert.equal(label.text, index === 4 ? label.clock : originalLabels[index].text);
             assert.ok(Math.abs(label.width - originalLabels[index].width) <= 1 && Math.abs(label.height - originalLabels[index].height) <= 1, "axis labels retain their proportions when the chart is resized");
           });
           if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1") fs.writeFileSync(path.join(__dirname, "../release/timeline-chart-" + size.join("x") + "-" + scale + ".png"), (await window.webContents.capturePage()).toPNG());
@@ -341,7 +342,7 @@ app.on("browser-window-created", (_event, window) => {
       if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS !== "0") fs.writeFileSync(path.join(__dirname,"../release/history-calendar.png"),(await window.webContents.capturePage()).toPNG());
       await call("start", { title: "빈 타임라인 배치 확인", offset: 0 });
       await call("stop");
-      await script(() => [...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(button => button.textContent === "타임라인").click());
+      await script(() => [...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(button => button.textContent === "개요").click());
       await waitFor(() => script(() => !!document.querySelector(".timeline-preparation .recent-record")), "broadcast preparation with a saved recording");
       assert.equal(await script(() => !!document.querySelector(".telemetry-stat-strip, .viewer-panel, .marker-form, .telemetry-session .clock")), false);
       await script(() => document.querySelector(".recording-options summary").click());
@@ -360,6 +361,16 @@ app.on("browser-window-created", (_event, window) => {
       await waitFor(() => script(() => !!document.querySelector(".telemetry-live-row") && !!document.querySelector(".viewer-panel")), "manual recording opens live timeline");
       assert.equal(engine.current.title, "준비 화면에서 시작");
       assert.ok(Date.now() - engine.current.startedAt >= 60000);
+      for (const size of [[900,650],[1240,850]]) {
+        window.setSize(...size);
+        await settleUI(window);
+        const bounds = await script(()=>{
+          const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+          return {form:rect(".marker-form"), input:rect(".marker-form input"),button:rect(".marker-form button")};
+        });
+        assert.ok(bounds.button.left > bounds.input.right && Math.abs(bounds.button.right-bounds.form.right)<=1, "marker controls fill the live row");
+        assert.ok(Math.abs(bounds.input.height-bounds.button.height)<=1, "marker controls align vertically");
+      }
       await script(() => document.querySelector(".telemetry-live-row button").click());
       await waitFor(() => script(() => !!document.querySelector(".recent-record")), "stopping returns to preparation");
       await script(() => document.querySelector(".recent-record").click());
@@ -372,18 +383,18 @@ app.on("browser-window-created", (_event, window) => {
           const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
           return {
             icon: rect(".viewer-chart .telemetry-empty .icon"), heading: rect(".viewer-chart .telemetry-empty strong"),
-            description: rect(".viewer-chart .telemetry-empty span"), panel: rect(".viewer-panel"), caption: document.querySelector(".viewer-panel > small")?.getBoundingClientRect().toJSON(),
-            form: rect(".marker-form"), input: rect(".marker-form input"), button: rect(".marker-form button"),
+            showingStats: !!document.querySelector(".viewer-kpis"), panel: rect(".viewer-panel"), caption: document.querySelector(".viewer-panel > small")?.getBoundingClientRect().toJSON(),
+            canCreateMarker: !!document.querySelector(".marker-form"),
             unitInput: rect(".input-unit input"), unitLabel: rect(".input-unit > span"),
             encryptedLabel: document.querySelector(".record-save-state")?.textContent,
           };
         });
         assert.ok(bounds.icon.height <= 48, "placeholder icon stays compact instead of inheriting graph dimensions");
-        assert.ok(bounds.icon.bottom <= bounds.heading.top + 1 && bounds.heading.bottom <= bounds.description.top + 1, "empty-state content does not overlap");
+        assert.ok(bounds.icon.bottom <= bounds.heading.top + 1, "empty-state content does not overlap");
+        assert.equal(bounds.showingStats, false, "no placeholder statistics before the first valid sample");
         assert.equal(bounds.caption, undefined, "idle chart omits the repeated caption");
-        assert.ok(bounds.description.bottom < bounds.panel.bottom, "empty viewer explanation stays inside its panel");
-        assert.ok(bounds.button.left > bounds.input.right && Math.abs(bounds.button.right - bounds.form.right) <= 1, "marker field and button fill the row with a visible gap");
-        assert.ok(Math.abs(bounds.input.height - bounds.button.height) <= 1, "marker controls align vertically");
+        assert.ok(bounds.heading.bottom < bounds.panel.bottom, "empty viewer message stays inside its panel");
+        assert.equal(bounds.canCreateMarker, false, "archived broadcasts do not offer unusable live marker fields");
         assert.ok(bounds.unitInput.right <= bounds.unitLabel.left + 1, "elapsed input leaves room for its unit");
         assert.notEqual(bounds.encryptedLabel, "암호화 기록", "idle encryption label is omitted");
         if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1") fs.writeFileSync(path.join(__dirname, "../release/timeline-empty-" + size.join("x") + ".png"), (await window.webContents.capturePage()).toPNG());
@@ -394,7 +405,7 @@ app.on("browser-window-created", (_event, window) => {
         for (const scale of [1, 1.5]) {
           await script(scale => document.documentElement.style.setProperty("--text-scale", String(scale)), scale);
           let firstBounds;
-          for (const name of ["타임라인", "채팅·후원", "채팅 통계", "AI 분석", "다시보기 수집"]) {
+          for (const name of ["개요", "채팅·후원", "채팅 통계", "AI 분석", "다시보기 수집"]) {
             await script(name => [...document.querySelectorAll(".telemetry-tabs [role=tab]")].find(button => button.textContent === name).click(), name);
             // History now retains its calendar/record mode across subviews.
             // Select the record list explicitly for this list-layout check.
@@ -433,7 +444,7 @@ app.on("browser-window-created", (_event, window) => {
             if (bounds.sessionTop !== null) assert.ok(bounds.top + bounds.height <= bounds.sessionTop, "navigation precedes broadcast controls");
             assert.equal(bounds.focusOffset, "-2px", "tab focus stays within the button");
             assert.ok(bounds.filterOffsets.every(offset => offset === "-2px"), "filter focus stays within the control");
-            if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1") fs.writeFileSync(path.join(__dirname, "../release/timeline-tabs-" + size.join("x") + "-" + scale + "-" + ["타임라인", "채팅·후원", "채팅 통계", "AI 분석", "다시보기 수집"].indexOf(name) + ".png"), (await window.webContents.capturePage()).toPNG());
+            if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1") fs.writeFileSync(path.join(__dirname, "../release/timeline-tabs-" + size.join("x") + "-" + scale + "-" + ["개요", "채팅·후원", "채팅 통계", "AI 분석", "다시보기 수집"].indexOf(name) + ".png"), (await window.webContents.capturePage()).toPNG());
           }
         }
       }
@@ -459,7 +470,7 @@ app.on("browser-window-created", (_event, window) => {
       await call("auto-record-set", { enabled: false });
       await call("start", { title: "현재 기록 보호" });
       const liveId = engine.current.id;
-      await script(() => [...document.querySelectorAll('.telemetry-tabs [role="tab"]')].find(button => button.textContent === "타임라인").click());
+      await script(() => [...document.querySelectorAll('.telemetry-tabs [role="tab"]')].find(button => button.textContent === "개요").click());
       await selectBroadcast("방송 기록 선택", liveId);
       await waitFor(() => script(() => document.querySelector('.telemetry-session h2')?.textContent === "현재 기록 보호"), "current recording selected");
       const editMarker = value => script(value => {
@@ -483,7 +494,7 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(engine.current.markers.length, beforeMark + 1, "holding Enter cannot create default markers");
       await editMarker("이전 방송의 미저장 메모");
       await selectBroadcast("방송 기록 선택", archivedId);
-      await waitFor(() => script(() => document.querySelector('[aria-label="마커 메모"]')?.value === ""), "draft cleared when the broadcast changes");
+      await waitFor(() => script(() => !!document.querySelector(".telemetry-session .text-button") && !document.querySelector('[aria-label="마커 메모"]')), "archived broadcast has no live marker editor");
       assert.equal(await script(() => !!document.querySelector('.telemetry-session .telemetry-live-row')), false);
       const staleStop = await script(id => window.assist.call("stop", { sessionId: id }), archivedId);
       const staleMark = await script(id => window.assist.call("mark", { sessionId: id, label: "wrong session" }), archivedId);
@@ -493,6 +504,7 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(engine.current.markers.length, beforeMark + 1);
       await script(() => [...document.querySelectorAll('.telemetry-session button')].find(button => button.textContent === "현재 기록으로 이동").click());
       await waitFor(() => script(() => document.querySelector('.telemetry-session h2')?.textContent === "현재 기록 보호"), "return to current recording");
+      assert.equal(await script(() => document.querySelector('[aria-label="마커 메모"]')?.value), "", "leaving the live broadcast clears its unsaved marker draft");
       await call("stop", { sessionId: liveId });
       clearTimeout(timeout);
       console.log(

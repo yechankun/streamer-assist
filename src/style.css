@@ -1167,23 +1167,6 @@ details[open] > summary > .icon {
 .poll-platform-toggle[aria-pressed="false"] .platform-icon {
   color: var(--subtle);
 }
-.poll-connect-guide {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-height: 35px;
-  font-size: calc(11px * var(--text-scale));
-}
-.poll-connect-guide .text-button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  padding: 4px;
-  font-size: calc(11px * var(--text-scale));
-  white-space: nowrap;
-}
 .test-poll-target {
   display: flex;
   align-items: center;
@@ -1206,6 +1189,8 @@ details[open] > summary > .icon {
   margin-left: auto;
   text-align: right;
 }
+.poll-help[open] .poll-settings-summary { display:none; }
+.poll-help[open] > summary > span:first-child { margin-right:auto; }
 .poll-settings-body {
   padding: 4px 0 14px;
 }
@@ -1299,9 +1284,6 @@ details[open] > summary > .icon {
 }
 .poll-start-note + .primary {
   margin-top: 10px;
-}
-.poll-start-note .text-button {
-  font-size: inherit;
 }
 .poll-result > h3 {
   margin: 16px 0 8px;
@@ -1493,6 +1475,35 @@ details[open] > summary > .icon {
   flex-shrink: 0;
 }
 .general-settings .shortcut-settings { overflow:auto; gap:10px; }
+.capture-settings {
+  width: min(100%, 820px);
+  padding: clamp(16px, 2vw, 26px);
+  min-height: 0;
+  overflow: auto;
+}
+.capture-settings fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+.capture-settings legend { font-weight: 650; font-size: calc(16px * var(--text-scale)); }
+.capture-settings label {
+  display: flex;
+  cursor: pointer;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 10px;
+  border-radius: 8px;
+}
+.capture-settings label:hover { background: var(--field); }
+.capture-settings input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.capture-settings strong { font-size: calc(13px * var(--text-scale)); font-weight: 600; }
+.capture-settings input:checked + span strong { color: var(--accent-ink); }
+.capture-settings small { display:block; margin-top:4px; font-size:calc(12px * var(--text-scale)); line-height:1.55; color:var(--muted); }
+.capture-settings fieldset > small { margin: 6px 0 14px; }
+.capture-settings .setting-row { padding:18px 0 0; margin-top:12px; border-top:1px solid var(--border); }
 .shortcut-settings .setting-row { flex:1 0 auto; }
 .shortcut-settings .setting-row + .setting-row { padding-top:8px; }
 .shortcut-settings .chat-visibility-toggle { flex:none; white-space:nowrap; }
@@ -1834,6 +1845,7 @@ footer .version {
   margin-left: 3px;
 }
 .demo-status { justify-content: flex-end; }
+.workspace-layout[data-topbar-hidden="false"] .demo-status { display: none; }
 @media (max-width: 1150px) {
   .app-header {
     gap: 16px;
@@ -2036,11 +2048,21 @@ footer .version {
 .notice.notice-status { background:var(--surface);color:var(--muted);border-color:var(--border); }
 
 .platform-overview { display:none; }
+#settings-platforms[data-unlinked="true"] {
+  grid-template-rows: minmax(0, max-content);
+  align-content: start;
+}
+#settings-platforms[data-unlinked="true"] .account-footer { padding-top: 14px; }
+#settings-platforms[data-unlinked="true"] .account-help { margin-top: 0; }
+#settings-platforms[data-unlinked="true"] .account-card { gap: 10px; }
 @media (max-width:1050px) {
   #settings-platforms { display:flex;flex-direction:column;overflow-y:auto;scrollbar-gutter:stable;padding:2px; }
   .platform-overview { display:grid;gap:4px;flex:none; }
   .platform-overview button { display:grid;grid-template-columns:1fr 1.2fr 1fr 1.25fr;align-items:center;gap:8px;text-align:left;background:var(--surface);color:var(--muted);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:calc(12px * var(--text-scale)); }
   .platform-overview button[aria-pressed="true"] { color:var(--text);border-color:var(--accent-border);background:var(--accent-soft); }
+  #settings-platforms[data-unlinked="true"] .platform-overview { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #settings-platforms[data-unlinked="true"] .platform-overview button { display:flex;justify-content:center; }
+  #settings-platforms[data-unlinked="true"] .platform-heading :is(.platform-avatar,h2) { display:none; }
   .platform-overview strong { display:flex;align-items:center;gap:7px; }
   .platform-overview span { min-width:0;overflow-wrap:anywhere; }
   #settings-platforms .account-card { flex:none;overflow:visible; }

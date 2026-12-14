@@ -105,7 +105,9 @@ New participation targets show connected platforms, and only confirmed live broa
 
 Use **기억할 순간 → 시간표만 저장** to send an editor just the marker times, suggested clip starts up to 15 seconds earlier and reaction counts. The Markdown table omits titles, notes, chat and account IDs.
 
-Use the **타임라인 · 채팅·후원 · 채팅 통계 · AI 분석 · 다시보기 수집** tabs at the top of the workspace. Navigation sits above the broadcast controls and stays in the same position when switching views. Scroll the tab bar horizontally in a narrow window. Select a broadcast on the right; **채팅·후원** has its own broadcast/date selector inside the archive panel.
+In **방송 타임라인**, choose **개요 · 채팅·후원 · 채팅 통계 · AI 분석 · 영상 편집 · 다시보기 수집**. Start recording in **개요** and add notes under **기억할 순간** while recording. When viewing a past broadcast, choose **현재 기록으로 이동** to return to the live recording.
+
+Select a broadcast on the right. In **채팅·후원**, use the broadcast and date selectors in the archive panel. In a narrow window the tabs scroll horizontally and the **기록 내보내기** button shows an arrow icon.
 
 Viewer-axis values and timestamps retain their proportions when the window grows and follow the text-size setting. Keyboard focus appears inside tab buttons and filters. See the [timeline screen](assets/screenshots/timeline.png).
 
@@ -113,7 +115,7 @@ Viewer-axis values and timestamps retain their proportions when the window grows
 2. Press **마커** or the global shortcut at a moment to revisit. Installed builds default to `Ctrl+Shift+F8`.
 3. Press **방송 기록 종료** to save. Chat, viewer samples and marked moments remain available.
 
-Polls and raffles are available as soon as live chat connects. To use only the audience tools, turn off **설정 → 일반 → 자동 방송 감지** (Settings → General → Automatic broadcast detection). Votes and entries continue when you start or stop timeline recording. A number poll started during a recording saves its result to that recording.
+If no account is linked, choose **플랫폼 연결** on the raffle or poll setup screen. Your draft stays in the tab while you visit connection settings. Once live chat connects, polls and raffles work even before you start recording. To use only the audience tools, turn off **설정 → 일반 → 자동 방송 감지** (Settings → General → Automatic broadcast detection). Votes and entries continue when you start or stop timeline recording. A number poll started during a recording saves its result to that recording.
 
 Every window shares the same recording. Closing a timeline tab preserves collection; stopping recording affects all windows. Automatic highlights are editing candidates found from chat reactions.
 
@@ -450,6 +452,15 @@ Removing YouTube data or applying its retention cutoff also removes roulettes im
 Older lists without source metadata appear under **목록 확인** during cleanup. Choose **보존 · YouTube 없음** to preserve a list without YouTube data, or **삭제 · YouTube 포함** to remove one containing it. Cleanup retries after the choices are saved. It is not reported complete while source review or browser storage deletion remains unfinished, and can resume after restarting the app.
 
 </details>
+
+## Video editing ideas
+
+1. Open **방송 타임라인 → 영상 편집**, choose a broadcast or **방송 기록 없이 열기** for a standalone project, and select a local file. A ▶ marks broadcasts with saved projects. MP4, MOV, WebM and MKV playback depends on codec support.
+2. The broadcast bar shows the recording's position. Check the start estimated from the filename or file timestamps, especially after copying or editing a video. Use the pencil to enter an offset or match the current frame to a marker or broadcast start.
+3. Drag the range handles, set the in and out points, or use **±15초** around the playhead. Focus the video to use Space for playback, the left and right arrows to seek a second, and I and O to set the range. Add timed notes in **메모**.
+4. Choose highlights, shorts, thumbnails or captions, or type a question. Click thumbnails to exclude them. **장면 저장** saves selected stills and a prompt to a new folder for use with an external chat app.
+5. To analyze in the app, assign an image-capable model using a 0.2.0 or newer connector with a supported API or the OpenAI Codex CLI. Refresh model discovery after updating. Confirm to send up to 16 selected stills, timestamps, your prompt and any chosen previous answer excerpt. Visible personal information stays in the images. The app keeps the original video and audio local.
+6. Click answer timestamps to seek, choose **이어 묻기** for a follow-up or **새 아이디어** for a fresh request. **편집안 복사** copies notes and ideas in time order. Each project stores its position, range, notes and answers encrypted on this PC. Use **다시 연결** to locate a moved original. **작업 삭제** preserves the original.
 
 ## AI connections and function analysis
 

@@ -69,7 +69,7 @@ References: [Device Code flow](https://dev.twitch.tv/docs/authentication/getting
 | `npm run build` | Reuse verified output or run incremental type checking and Vite in parallel. |
 | `node scripts/build.cjs --force` | Force a new renderer bundle. |
 | `npm test` | All core logic and build-cache safety tests. |
-| `npm run test:desktop` | Checked build and all sixteen isolated Electron suites, including workspace restart, shared collection and real tray shortcuts. |
+| `npm run test:desktop` | Checked build and all isolated Electron suites, including workspace restart, shared collection and real tray shortcuts. |
 | `node scripts/test-desktop.cjs --build --suite timeline` | Build and check only the timeline feature. |
 | `node scripts/test-desktop.cjs --build --suite workspace` | Pointer dragging, detach/dock/reorder, unload/reload, renderer teardown and a second real app launch with the saved layout. |
 | `node scripts/test-desktop.cjs --build --suite collection` | Multiple real timeline tabs/windows sharing one recording, chat/viewer/marker history and one collector per platform; no view-triggered connection setup and concurrent start/stop guards. |
@@ -160,7 +160,7 @@ See [measured performance](performance.md), including limits on synthetic encryp
 | `electron/broadcast-monitor.cjs` | Any-live start, confirmed-all-offline stop and viewer samples. |
 | `electron/timeline-store.cjs` / `electron/timeline-history.cjs` | Encrypted archives, indexes, bounded queries and resumable deletion. |
 | `electron/chat-analysis.cjs` / `electron/timeline-export.cjs` | Local statistics, participant keys and pseudonymous JSONL. |
-| `electron/ai-service.cjs` / `electron/ai-assignments.cjs` / `electron/ai-functions.json` | AI jobs, connection settings, encrypted keys/results and assignments for three groups and six functions. |
+| `electron/ai-service.cjs` / `electron/ai-assignments.cjs` / `electron/ai-functions.json` | AI jobs, connection settings, encrypted keys/results and assignments for three groups and seven functions. |
 | `electron/ai-profile.cjs` / `electron/ai-login.cjs` | CLI authentication profiles, login/logout and completion verification. |
 | `electron/platforms.cjs` / `electron/chzzk.cjs` / `electron/twitch.cjs` | Provider transports and native YouTube polls. |
 | `electron/platform-worker.cjs` | Shared per-platform chat connections, broadcast reads and concurrent request reuse. |

@@ -740,7 +740,7 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(await script(() => !document.querySelector('.ai-function-row[data-function-id="chat.custom"] [aria-label="기능 AI 연결"]') && !!document.querySelector('.ai-function-row[data-function-id="chat.custom"] .ai-inherited-binding')), true, "restoring group following collapses individual selectors");
       await checkSettingsLayouts("inline group and feature dropdowns", "ai-assignments");
       await checkSettingsLayouts("inline group model controls", "ai-assignment-editor");
-      for (const [name, ids] of [["방송 정리", ["broadcast.summary", "broadcast.highlights"]], ["후원 분석", ["support.summary"]], ["채팅 분석", ["chat.custom", "chat.questions", "chat.reactions"]]]) {
+      for (const [name, ids] of [["방송 정리", ["broadcast.summary", "broadcast.video", "broadcast.highlights"]], ["후원 분석", ["support.summary"]], ["채팅 분석", ["chat.custom", "chat.questions", "chat.reactions"]]]) {
         await script(groupName => [...document.querySelectorAll(".ai-function-groups > button")].find(button => button.textContent.includes(groupName)).click(), name);
         await waitFor(() => script(expected => JSON.stringify([...document.querySelectorAll(".ai-function-row")].map(row => row.dataset.functionId)) === JSON.stringify(expected), ids), name + " feature group shown");
         await assertLayout(window, name + " inline assignment group");

@@ -9,6 +9,30 @@ function fixture(t) {
   return { file, layout: new WorkspaceLayout(file) };
 }
 
+test("late IPC from a closing window cannot update a moved tab", () => {
+  const { WorkspaceWindows } = require("../electron/workspace-windows.cjs");
+  const manager = Object.create(WorkspaceWindows.prototype);
+  const sender = { mainFrame: {} }, request = { sender, senderFrame: sender.mainFrame };
+  const win = {
+    webContents: sender, isDestroyed: () => false,
+    destroy() {
+      assert.equal(manager.owner(request), undefined);
+      assert.equal(manager.isRetired(request), true);
+    },
+  };
+  manager.windows = new Map([["child",win]]);
+  manager.strips = new Map();
+  assert.equal(manager.owner(request),win);
+  assert.equal(manager.owner({sender, senderFrame:{}}),undefined);
+  assert.equal(manager.isRetired(request),false);
+  manager.destroy("child");
+  const other = { mainFrame: {} };
+  manager.windows.set("child",{webContents:other,isDestroyed:()=>false});
+  assert.equal(manager.owner(request),undefined);
+  assert.equal(manager.isRetired({sender:other}),false);
+  assert.equal(manager.isRetired({sender:{}}),false);
+});
+
 test("legacy capture geometry is ignored without losing the workspace", t => {
   const { layout, file } = fixture(t);
   const box = { x: -820, y: 20, width: 700, height: 430 };

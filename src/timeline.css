@@ -72,13 +72,13 @@
 .telemetry-session .input-unit > span {
   flex: none;
 }
-.telemetry-live-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.telemetry-session .session-top:last-child { margin-bottom: 0; }
+.telemetry-session-actions { flex-shrink: 0; }
+.marker-shortcut {
+  font: inherit;
   font-size: calc(11px * var(--text-scale));
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .telemetry-live-row button {
   padding: 7px 11px;
@@ -116,21 +116,24 @@
   color: var(--warning-ink);
 }
 .telemetry-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   flex: none;
 }
-.telemetry-toolbar select {
-  min-width: 0;
+.telemetry-toolbar > select {
+  flex: 0 1 220px;
+  min-width: 136px;
   width: 220px;
   max-width: 220px;
   padding: 7px 9px;
 }
+.telemetry-toolbar .export-actions { gap: 5px; }
+.telemetry-toolbar .export-actions button { min-height: 34px; padding-block: 6px; }
+.telemetry-toolbar .export-actions .json-export { font-size: .9rem; }
 .telemetry-tabs {
   display: flex;
+  flex: 1 1 auto;
   gap: 4px;
   min-width: 0;
   overflow-x: auto;
@@ -149,6 +152,15 @@
 .telemetry-tabs button[aria-selected="true"] {
   color: var(--accent-ink);
   background: var(--accent-soft);
+}
+@media (max-width: 1100px) {
+  .telemetry-toolbar > select { flex-basis: 180px; }
+  .telemetry-toolbar .export-actions button:first-child span { display: none; }
+  .telemetry-toolbar .export-actions button { padding-inline: 8px; }
+}
+@media (max-width: 1000px) {
+  .telemetry-tabs button { padding-inline: 6px; }
+  .telemetry-toolbar:has(.export-actions) > select { flex-basis: 158px; }
 }
 .telemetry-overview {
   display: grid;
@@ -277,6 +289,12 @@
   text-align: center;
   padding: 10px;
   color: var(--muted);
+}
+.recording-empty {
+  gap: 16px;
+}
+.recording-empty > strong {
+  color: var(--text);
 }
 .telemetry-empty > strong {
   flex: none;
@@ -735,7 +753,7 @@
     font-size: calc(19px * var(--text-scale));
   }
   .telemetry-tabs button {
-    padding: 6px 9px;
+    padding: 6px;
   }
   .chat-insights {
     padding: 10px;
@@ -870,6 +888,8 @@
 .recording-options { border-top: 1px solid var(--border); padding-top: 14px; }
 .recording-options summary { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; cursor: pointer; color: var(--muted); font-size: calc(12px * var(--text-scale)); }
 .recording-options summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recording-options[open] summary > span { display:none; }
+.recording-options[open] summary::before { content:attr(aria-label); }
 .recording-options summary:hover { color: var(--text); }
 .recording-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(75px,22%); gap: 10px; margin-top: 12px; }
 .recent-record { display: flex; width: 100%; align-items: center; gap: 10px; margin-top: 16px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--muted); font-size: calc(12px * var(--text-scale)); }

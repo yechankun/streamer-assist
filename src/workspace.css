@@ -1,5 +1,16 @@
 [hidden] { display: none !important; }
 .workspace-layout .app-header { gap: 16px; }
+/* Keep the semantic heading. A temporary peek at the auto-hidden bar must not move the content. */
+.workspace-layout[data-topbar-hidden="false"] .workspace-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .roulette-legacy-review { flex-shrink:0; margin:12px 20px 0; padding:12px 16px; border:1px solid var(--border); border-radius:12px; background:var(--surface); max-height:42vh; overflow:auto; }
 .roulette-review-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; font-weight:600; }
 .roulette-legacy-review p { color:var(--muted); font-size:13px; margin:12px 0; }
@@ -55,6 +66,6 @@
   .workspace-tabstrip .nav { padding-inline:8px; }
 }
 @container toolstrip (width < 23em) {
-  .workspace-tabstrip .nav .tab-caption { display:none; }
+  .workspace-tabstrip .nav.active .tab-caption { font-size: .92em; }
   .workspace-tabstrip .nav { padding-inline:6px; }
 }

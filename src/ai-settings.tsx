@@ -12,12 +12,33 @@ import { AiAssignmentsSettings } from "./ai-assignments";
 export function AiSettings({ initialPage = "connections", initialFunctionId }: { initialPage?: "connections" | "assignments"; initialFunctionId?: string } = {}) {
   const [page, setPage] = useState(initialPage);
   const [targetFunction, setTargetFunction] = useState(initialFunctionId);
-  useEffect(() => { setPage(initialPage); setTargetFunction(initialFunctionId); }, [initialPage, initialFunctionId]);
-  return <div className="ai-settings-workspace" id="settings-ai" role="tabpanel" aria-label="AI 설정"><nav className="ai-settings-navigation" aria-label="AI 설정 보기"><button aria-pressed={page === "connections"} onClick={() => { setPage("connections"); setTargetFunction(undefined); }}><Icon name="link" size={14} /> AI 연결</button><button aria-pressed={page === "assignments"} onClick={() => { setPage("assignments"); setTargetFunction(undefined); }}><Icon name="settings" size={14} /> 기능별 AI</button></nav>{page === "connections" ? <AiConnections /> : <AiAssignmentsSettings initialFunctionId={targetFunction} onConnections={() => { setPage("connections"); setTargetFunction(undefined); }} />}</div>;
+  const [addService, setAddService] = useState(false);
+  useEffect(() => {
+    setPage(initialPage);
+    setTargetFunction(initialFunctionId);
+    setAddService(false);
+  }, [initialPage, initialFunctionId]);
+  const openConnections = (add = false) => {
+    setAddService(add);
+    setPage("connections");
+    setTargetFunction(undefined);
+  };
+  return <div className="ai-settings-workspace" id="settings-ai" role="tabpanel" aria-label="AI 설정">
+    <nav className="ai-settings-navigation" aria-label="AI 설정 보기">
+      <button aria-pressed={page === "connections"} onClick={() => openConnections()}>
+        <Icon name="link" size={14} /> 서비스
+      </button>
+      <button aria-pressed={page === "assignments"} onClick={() => { setPage("assignments"); setTargetFunction(undefined); }}>
+        <Icon name="settings" size={14} /> 기능별 AI
+      </button>
+    </nav>
+    {page === "connections" ? <AiConnections initialPickerOpen={addService} />
+      : <AiAssignmentsSettings initialFunctionId={targetFunction} onAdd={() => openConnections(true)} />}
+  </div>;
 }
-function AiConnections() {
+function AiConnections({ initialPickerOpen }: { initialPickerOpen: boolean }) {
   const { state, error, refresh } = useAiState();
-  const [selected, setSelected] = useState(""), [providerPage, setProviderPage] = useState(0), [manageComponents, setManageComponents] = useState(false), [pickerOpen, setPickerOpen] = useState(false);
+  const [selected, setSelected] = useState(""), [providerPage, setProviderPage] = useState(0), [manageComponents, setManageComponents] = useState(false), [pickerOpen, setPickerOpen] = useState(initialPickerOpen);
   const [mode, setMode] = useState<AiMode>("cli"), [model, setModel] = useState(""), [effort, setEffort] = useState("default");
   const [key, setKey] = useState(""), [pending, setPending] = useState(false), [message, setMessage] = useState(""), [modelRevision, setModelRevision] = useState(0);
   const [loginTarget, setLoginTarget] = useState<{ id: string; mode: AiMode; operation?: "login" | "logout" } | null>(null);
@@ -106,15 +127,17 @@ function AiConnections() {
     finally { setPending(false); }
   };
   return <div className="ai-settings" aria-label="AI 연결 설정">
-    <aside className="ai-provider-rail">
-      <div className="ai-rail-heading"><span>AI 연결</span><button className="text-button" disabled={pending} aria-label="AI 연결 추가" aria-haspopup="dialog" title="AI 선택해서 추가" onClick={() => { setMessage(""); setPickerOpen(true); }}>+</button></div>
+    {provider && <aside className="ai-provider-rail">
+      <button className="secondary ai-service-add" disabled={pending} aria-label="AI 연결 추가" aria-haspopup="dialog" onClick={() => { setMessage(""); setPickerOpen(true); }}>
+        <Icon name="plus" size={14} /> AI 추가
+      </button>
       {addedProviders.slice(providerPage * 6, providerPage * 6 + 6).map(row => <div key={row.id} className="ai-provider-row"><button className={provider?.id === row.id ? "ai-provider selected" : "ai-provider"} disabled={pending} onClick={() => setSelected(row.id)}>
         <AiProviderIcon providerId={row.id} /><span><strong>{row.name}</strong><small>{providerStatus(row)}</small></span><i className={row.hasKey || row.hasCliSession ? "dot green" : "dot"} />
       </button><button className="text-button ai-provider-remove" aria-label={row.name + " 제거"} title="목록에서 제거" disabled={pending} onClick={() => void removeProvider(row)}><Icon name="close" size={13} /></button></div>)}
       {addedProviders.length > 6 && <div className="ai-page-controls"><button aria-label="이전 AI 연결 페이지" disabled={providerPage === 0} onClick={() => setProviderPage(providerPage - 1)}>‹</button><span>{providerPage + 1} / {Math.ceil(addedProviders.length / 6)}</span><button aria-label="다음 AI 연결 페이지" disabled={(providerPage + 1) * 6 >= addedProviders.length} onClick={() => setProviderPage(providerPage + 1)}>›</button></div>}
-    </aside>
-    {!provider ? <div className="ai-empty-settings"><span className="ai-empty-symbol"><Icon name="link" size={29} /></span><strong>연결된 AI가 없습니다</strong><button className="primary" disabled={pending} onClick={() => { setMessage(""); setPickerOpen(true); }}><Icon name="plus" size={15} /> AI 추가</button>{(message || error) && <small role="status">{message || error}</small>}</div> : <section className="panel ai-connection-panel">
-      <div className="ai-connection-heading"><div><span className="eyebrow">AI 연결</span><h2 title={provider?.name}>{provider?.name || "연결 불러오는 중"}</h2></div><div className="ai-heading-actions"><span className={"ai-account-status" + (accountReady ? " connected" : "")}>{accountReady ? <Icon name="check" size={13} /> : <Icon name="info" size={13} />}{accountReady ? mode === "cli" && provider.id !== "deepseek" ? "로그인 완료" : "API 키 저장됨" : componentReady ? "연결 필요" : "준비 필요"}</span>{!provider?.custom && <button className="text-button" aria-label="AI 연결 모듈 관리" title="연결 모듈과 버전 관리" disabled={pending} onClick={() => setManageComponents(!manageComponents)}><Icon name="settings" size={15} /> 고급 관리</button>}</div></div>
+    </aside>}
+    {!provider ? <div className="ai-empty-settings"><span className="ai-empty-symbol"><Icon name="link" size={29} /></span><strong>연결된 AI가 없습니다</strong><button className="primary" disabled={pending} aria-label="AI 연결 추가" aria-haspopup="dialog" onClick={() => { setMessage(""); setPickerOpen(true); }}><Icon name="plus" size={15} /> AI 추가</button>{(message || error) && <small role="status">{message || error}</small>}</div> : <section className="panel ai-connection-panel">
+      <div className="ai-connection-heading"><div><h2 title={provider?.name}>{provider?.name || "연결 불러오는 중"}</h2></div><div className="ai-heading-actions"><span className={"ai-account-status" + (accountReady ? " connected" : "")}>{accountReady ? <Icon name="check" size={13} /> : <Icon name="info" size={13} />}{accountReady ? mode === "cli" && provider.id !== "deepseek" ? "로그인 완료" : "API 키 저장됨" : componentReady ? "연결 필요" : "준비 필요"}</span>{!provider?.custom && <button className="text-button" aria-label="AI 연결 모듈 관리" title="연결 모듈과 버전 관리" disabled={pending} onClick={() => setManageComponents(!manageComponents)}><Icon name="settings" size={15} /> 고급 관리</button>}</div></div>
       {showComponents ? <AiComponentPanel name={provider?.name || "AI"} component={component} pending={pending} message={message || error} onAction={(action, success) => void act(action, {}, success)} onConfigure={() => setManageComponents(false)} /> : <>
       <div className="ai-mode-switch" role="group" aria-label="AI 연결 방식">
         <button aria-pressed={mode === "cli"} disabled={!cli || pending} onClick={() => { if (mode !== "cli") setModel(""); setMode("cli"); setEffort("default"); }}><span>CLI</span><small>{provider?.id === "deepseek" ? "API 키로 실행" : "로그인·계정 플랜"}</small></button>

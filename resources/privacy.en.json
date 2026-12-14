@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-29",
+  "version": "2026-12-14",
   "title": "Streamer Assist Privacy Policy",
   "operator": "yechankun · Streamer Assist developer",
   "url": "https://streamer-assist.foreground.day/privacy.en.html",
@@ -56,6 +56,8 @@
         "Settings → AI connections supports Codex/OpenAI, Claude, Grok, Antigravity/Gemini, DeepSeek, Kimi, and user-added compatible APIs. CLI components download from official distribution sources into this PC’s app profile only when the user chooses installation. They are excluded from the app installer. Existing installed CLIs can also be used.",
         "API keys are encrypted using the Windows security store and saved keys are never returned to the renderer. Each CLI manages its own credentials. Before AI analysis, the app shows the provider, model, broadcast/date/platform/time scope and inclusion of public identity fields and requests consent. Selected records and your request are then sent to that service. Google account tokens and AI API keys are not included in the analysis material. Requests do not pass through a developer server; a user-added localhost API receives them on this PC.",
         "Before sending, the app shows included record counts, size, an approximate token estimate, and whether sampling is required. By default, public account identifiers are removed and nicknames are replaced with pseudonyms; stable analytical speaker keys, timestamps, and original chat/donation text remain. Personal information written into message text is not automatically removed. Users may opt to include public identities.",
+        "Video editing stores the selected file path, file metadata, broadcast alignment, selection, playhead, notes, questions and answers in encrypted projects on this PC. The original recording stays in place. Removing a project or clearing all broadcast history deletes the corresponding project data and keeps the original.",
+        "Video analysis sends up to 16 selected still images, timestamps, the request and any excerpt of a previous answer selected for a follow-up to the chosen AI only after confirmation. Chat and personal information visible in the images are included. The app does not send the source video, audio, file path or separate chat history. Temporary stills for CLI processing are removed after the job exits. Images and prompts you export are unencrypted files under your control.",
         "AI results are encrypted locally and can be deleted from the result view. Provider processing, retention, and charges follow the selected service’s policies. A CLI may maintain its own logs or sessions. Deleting app results does not remove copies retained by a provider or CLI.",
         "Per-provider components downloaded from GitHub are stored in the app profile separately from API keys, broadcast archives, and analysis results. Version checks and downloads access the configured public GitHub repository without sending AI API keys or chat content."
       ]

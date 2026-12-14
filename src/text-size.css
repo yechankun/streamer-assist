@@ -40,7 +40,6 @@
 :root[data-text-enlarged="true"] .workspace-clock { container-type:inline-size; gap:6px; }
 :root[data-text-enlarged="true"] .workspace-clock time { font-size:min(calc(62px * var(--text-scale)),20cqw); }
 :root[data-text-enlarged="true"] .workspace-clock time { margin:0; line-height:1.05; }
-:root[data-text-enlarged="true"] .workspace-session-heading h2 { margin-top:4px; }
 :root[data-text-enlarged="true"] .workspace-metrics strong { margin-top:3px; font-size:calc(24px * var(--text-scale)); line-height:1.15; }
 :root[data-text-enlarged="true"] .workspace-moments { flex:1; min-height:48px; overflow:auto; }
 :root[data-text-enlarged="true"] .workspace-timeline { flex:none; min-height:var(--control-height); }
@@ -56,7 +55,7 @@
 :root[data-text-enlarged="true"] .telemetry-session .start-form > button { height:var(--control-height); }
 :root[data-text-enlarged="true"] .telemetry-session .input-unit input { min-height:0; }
 :root[data-text-enlarged="true"] .telemetry-stat-strip { flex-wrap:wrap; gap:6px 14px; padding-block:6px; }
-:root[data-text-enlarged="true"] .telemetry-toolbar { flex-wrap:wrap; gap:6px; }
+:root[data-text-enlarged="true"] .telemetry-toolbar { gap:6px; }
 :root[data-text-enlarged="true"] .telemetry-filters { flex-wrap:wrap; }
 :root[data-text-enlarged="true"] .time-range input { width:calc(60px * var(--text-scale)); }
 :root[data-text-enlarged="true"] .timer-seconds input { width:calc(90px * var(--text-scale)); }

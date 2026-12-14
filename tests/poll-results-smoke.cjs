@@ -90,6 +90,8 @@ app.on('browser-window-created',(_,win)=>{
       assert.deepEqual(restored.listPollResults({id:native.id}).items[0].youtubeCounts,[3,1]);
       assert.equal(restored.listPollResults({id:native.id}).items[0].resultsHidden,true);
       await assertLayout(win,'poll result archive');
+      assert.equal(await js(()=>document.querySelectorAll('.poll-results-body nav').length),0,'a single completed poll needs no list');
+      assert.equal(await js(()=>document.querySelectorAll('.poll-results-body time').length),1,'show the date once');
       if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==='1')fs.writeFileSync(path.join(__dirname,'../release/poll-results-preview.png'),(await web.capturePage()).toPNG());
       win.setContentSize(900,650);await call('text-scale-set',{scale:150});await settleUI(win);await assertLayout(win,'poll result archive 900px/150%');
       phase='local mask on a public row, private preview of the current donation round and selection reset';

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Platform } from "./platforms";
 
 const paths = {
+  copy: <><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1"/></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
   activity: <path d="M3 12h4l3-8 4 16 3-8h4" />,
   info: (

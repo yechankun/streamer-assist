@@ -51,7 +51,7 @@ app.once('browser-window-created',(_,win)=>{win.setOpacity(0);win.webContents.se
     assert.equal(await js(other,()=>document.querySelectorAll('.history-chat-row').length),0);
     assert.equal(emptyLabel,'0개 날짜 선택');
     console.log('PASS: a date range containing no originals stays empty instead of widening to all dates.');
-    phase='graph deletion';await click(win,'.telemetry-tabs [role=tab]','타임라인');await select(win,'방송 기록 선택',second.id);
+    phase='graph deletion';await click(win,'.telemetry-tabs [role=tab]','개요');await select(win,'방송 기록 선택',second.id);
     await waitFor(()=>js(win,()=>document.querySelectorAll('.viewer-kpis strong')[2]?.textContent==='99명'),'original peak');await remove(other,second,[dates[0]]);
     await waitFor(()=>js(win,()=>document.querySelectorAll('.viewer-kpis strong')[2]?.textContent==='7명'),'deleted peak removed');
     assert.equal(await js(win,()=>document.querySelector('.viewer-line')?.getAttribute('d').match(/M/g)?.length),1);

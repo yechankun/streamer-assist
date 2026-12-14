@@ -264,24 +264,26 @@ function checkedModels(value) {
 }
 
 function buildApiRequest(options) {
-  const { provider, adapter, key, model, effort = "default", prompt, maxOutputTokens } = options || {};
+  const { provider, adapter, key, model, effort = "default", prompt, images, maxOutputTokens } = options || {};
   const descriptor = adapterDescriptor(adapter, provider);
   if (typeof descriptor.api.buildRequest !== "function") throw new ApiError("Provider adapter has no API request builder.");
   if (typeof key !== "string" || !key.trim() || key.length > 8192 || /[\r\n\0]/.test(key)) throw new ApiError("An API key is required.");
   if (typeof model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/.test(model)) throw new ApiError("Select a model from the verified model list.");
   if (!Number.isSafeInteger(maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) || (maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) < 1 || (maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) > MAX_OUTPUT_TOKENS) throw new ApiError("The output token limit is invalid.");
   let raw;
-  try { raw = descriptor.api.buildRequest({ provider: provider.custom === true ? provider : descriptor.provider, key, model, effort, prompt, maxOutputTokens: maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS }); }
+  try { raw = descriptor.api.buildRequest({ provider: provider.custom === true ? provider : descriptor.provider, key, model, effort, prompt, ...(images ? { images } : {}), maxOutputTokens: maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS }); }
   catch (error) {
     if (error?.code === "prompt_too_large") throw new ApiError("AI request prompt is too large.");
     throw new ApiError("Provider adapter could not build the API request.");
   }
-  return validateAdapterRequest(raw, provider.custom === true ? provider : descriptor.provider, key, "POST");
+  const request = validateAdapterRequest(raw, provider.custom === true ? provider : descriptor.provider, key, "POST");
+  if (images && (!images.length || images.some(data => !request.body.includes(data)))) throw new ApiError("AI 연결 모듈이 이미지 첨부를 지원하지 않습니다.");
+  return request;
 }
 
-async function runApi({ provider, adapter, key, model, effort = "default", prompt, signal, onText, maxOutputTokens, fetchImpl, pricing } = {}) {
+async function runApi({ provider, adapter, key, model, effort = "default", prompt, images, signal, onText, maxOutputTokens, fetchImpl, pricing } = {}) {
   const descriptor = adapterDescriptor(adapter, provider);
-  const request = buildApiRequest({ provider, adapter: descriptor, key, model, effort, prompt, maxOutputTokens });
+  const request = buildApiRequest({ provider, adapter: descriptor, key, model, effort, prompt, images, maxOutputTokens });
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== "function") throw new ApiError("This runtime does not provide HTTP fetch support.");
   const scope = createAbortScope(signal);

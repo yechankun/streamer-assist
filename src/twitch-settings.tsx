@@ -39,7 +39,7 @@ export function TwitchSettings({ account, status, pending, device, busy, onLogin
       </div>
       {!account.configured && <p className="config-hint">앱의 트위치 연결 설정이 준비 중입니다.</p>}
       <div className="account-footer">
-        <div className="account-status" title={status}><i className={status === "연결됨" ? "dot purple" : "dot"} />채팅 · {status}</div>
+        <div className="account-status" hidden={!account.connected && status === "미연결"} title={status}><i className={status === "연결됨" ? "dot purple" : "dot"} />채팅 · {status}</div>
         <details className="account-help">
           <summary>연결 안내 <Icon name="arrow" size={12} /></summary>
           <div className="info-popover"><p>본인 채널의 채팅을 수신합니다. 구독자 전용 추첨과 숫자 투표를 사용할 수 있으며, 도네 투표는 아직 지원하지 않습니다.</p></div>

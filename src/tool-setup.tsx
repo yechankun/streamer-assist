@@ -2,6 +2,12 @@ import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import "./tool-setup.css";
 
+export function ConnectPlatformButton({ onClick, label = "플랫폼 연결" }: {onClick: () => void; label?: string}) {
+  return <button type="button" className="primary setup-connect" onClick={onClick}>
+    <Icon name="link" size={17}/>{label}
+  </button>;
+}
+
 export function ToolSettings({ label, summary, children, className = "" }: {
   label: string; summary: string; children: ReactNode; className?: string;
 }) {

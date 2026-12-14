@@ -35,6 +35,8 @@ export function HistoryWorkspace({ sessions, current, scope, setScope, target, o
   const [emptyDates,setEmptyDates]=useTabState("history.emptyDates", false);
   const [calendar,setCalendar]=useState(empty);
   const [calendarIdentity,setCalendarIdentity]=useState({scope:"",key:""});
+  // Keep the date list when only its selection changes, never across broadcasts.
+  const calendarScopeReady=!!calendarIdentity.key && calendarIdentity.scope===scope;
   const [calendarPage,setCalendarPage]=useTabState("history.calendarPage", 0);
   const [from,setFrom]=useTabState("history.from", ""),[to,setTo]=useTabState("history.to", "");
   const [elapsedFrom,setElapsedFrom]=useTabState("history.elapsedFrom", ""),[elapsedTo,setElapsedTo]=useTabState("history.elapsedTo", "");
@@ -59,7 +61,7 @@ export function HistoryWorkspace({ sessions, current, scope, setScope, target, o
     const measure=()=>{const grid=node.querySelector(".history-grid");if(grid)setColumns(getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length);};
     measure();const observer=new ResizeObserver(measure);observer.observe(node);window.addEventListener(textScaleEvent,measure);
     return()=>{observer.disconnect();window.removeEventListener(textScaleEvent,measure);};
-  },[mode,zoom]);
+  },[mode,zoom,calendarScopeReady]);
   const groups=useMemo(()=>groupDays(calendar.days,zoom),[calendar.days,zoom]);
   const perPage=rows*columns, pages=Math.max(1,Math.ceil(groups.length/perPage)), visiblePage=Math.min(calendarPage,pages-1);
   useEffect(()=>{
@@ -99,7 +101,6 @@ export function HistoryWorkspace({ sessions, current, scope, setScope, target, o
     return()=>{disposed=true;clearTimeout(debounce);clearInterval(timer);};
   },[pageActive,scope,dates,mode,refresh,current?.id,sessions.length,deleting,contentRevision]);
   const allDates=calendar.days.map(d=>d.date);
-  const calendarScopeReady=calendarIdentity.scope===scope;
   const calendarCurrent=calendarIdentity.key===calendarKey;
   const selectedDays=calendar.days.filter(d=>selected.has(d.date));
   const protectedSelection=selectedDays.some(d=>d.protected);
@@ -168,12 +169,12 @@ export function HistoryWorkspace({ sessions, current, scope, setScope, target, o
       <small>Shift 범위 선택</small>
     </div>}
     {error && <div role="alert" className="telemetry-error" title={error}>{error}</div>}
-    {mode==='calendar'&&<HistoryPartialNotice sessions={calendar.unavailableSessions||[]} disabled={loading||deleting} onRetry={()=>setRefresh(n=>n+1)}/>}
+    {mode==='calendar'&&calendarScopeReady&&<HistoryPartialNotice sessions={calendar.unavailableSessions||[]} disabled={loading||deleting} onRetry={()=>setRefresh(n=>n+1)}/>}
     <div ref={area} className="history-area" aria-busy={!calendarCurrent||loading||deleting}>
       <div className="history-records-view" hidden={mode!=="records"}>
         <HistoryRecords filters={recordFilters} refresh={refresh+contentRevision} live={scopeLive&&!emptyDates} liveSessionId={scopeLive?current?.id:undefined} disabled={deleting} visible={mode==="records"} onParticipant={(key,name)=>{setParticipant(key);setParticipantName(name);}} onParticipantName={setParticipantName}/>
       </div>
-      {mode==="calendar"&&<>
+      {mode==="calendar"&&calendarScopeReady&&<>
         <div className={"history-grid "+zoom}>
           {groups.slice(visiblePage*perPage,(visiblePage+1)*perPage).map((group,i)=>{
             const available=group.dates, count=available.filter(d=>selected.has(d.date)).length;
@@ -187,14 +188,14 @@ export function HistoryWorkspace({ sessions, current, scope, setScope, target, o
           })}
         </div>
         {!groups.length && <div className="telemetry-empty"><Icon name="message" size={24}/><strong>{calendar.unavailableSessions?.length?'날짜 기록을 불러오지 못했습니다':'저장된 날짜 기록이 없습니다'}</strong>{!calendar.unavailableSessions?.length&&<span>방송 중 채팅을 수집하면 날짜별로 표시됩니다.</span>}</div>}
-        <div className="telemetry-pagination">
+        <div className="telemetry-pagination" hidden={pages <= 1}>
           <button disabled={visiblePage===0} onClick={()=>setCalendarPage(visiblePage-1)}>이전</button><span>{visiblePage+1} / {pages}</span><button disabled={visiblePage+1>=pages} onClick={()=>setCalendarPage(visiblePage+1)}>다음</button>
         </div>
       </>}
     </div>
     {mode === "calendar" && <div className="history-selection">
       <div><strong>{dates.length?dates.length+"개 날짜 선택":emptyDates?"0개 날짜 선택":"전체 날짜"}</strong><span>{calendarCurrent?(calendar.unavailableSessions?.length?'확인된 용량 ':'')+(dates.length||emptyDates?bytesLabel(calendar.selectedBytes):bytesLabel(calendar.totalBytes)):"용량 확인 중"} · 암호화 원본 파일</span>
-        <small>{calendarCurrent&&calendar.sharedBytes?"공유 파일 "+bytesLabel(calendar.sharedBytes)+" · 실제 확보량은 다를 수 있습니다.":"색인 제외 · "+(calendar.timeZone||"로컬 시각")}</small>
+        <small>{calendarCurrent&&calendar.sharedBytes?"공유 파일 "+bytesLabel(calendar.sharedBytes)+" · 실제 확보량은 다를 수 있습니다.":"색인 제외 · "+((calendarScopeReady&&calendar.timeZone)||"로컬 시각")}</small>
       </div>
       {(!!dates.length||emptyDates)&&<button className="secondary" disabled={deleting} onClick={()=>selectDates([])}>선택 해제</button>}
       <button className="secondary history-delete" disabled={!dates.length||!previewReady||loading||deleting||protectedSelection} onClick={()=>void deleteSelected()}>{deleting?"정리 중…":"선택 날짜 삭제"}</button>

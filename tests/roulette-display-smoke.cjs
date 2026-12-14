@@ -19,6 +19,13 @@ app.once('browser-window-created',(_event,win)=>win.webContents.once('did-finish
     await waitFor(()=>js(()=>document.querySelector('.roulette-setup-preview .wheel-frame')?.dataset.morphing==='false'),'settled preview');
   };
   const start=()=>click('.roulette-form-bottom .primary');
+  const checkCaptions=async()=>{
+    const labels=await js(()=>[...document.querySelectorAll('.roulette-stage [data-segment] text')].map(e=>{
+      const {a,b}=e.getScreenCTM();
+      return [e.textContent,Math.atan2(b,a)*180/Math.PI];
+    }));
+    assert.ok(labels.length>0 && labels.every(([,degrees])=>Math.abs(degrees)<0.01),'stationary labels read left to right '+JSON.stringify(labels));
+  };
   const shot=async name=>{if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS!=='1')return;const directory=path.join(__dirname,'../release/bug-fix-roulette-display');fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,name+'.png'),(await win.webContents.capturePage()).toPNG());};
   const hit=()=>js(()=>{
     const group=document.querySelector('.roulette-stage [data-segment="0"]'),svg=group.ownerSVGElement,middle=Number(group.dataset.middleAngle),p=new DOMPoint(200+170*Math.cos((middle-90)*Math.PI/180),200+170*Math.sin((middle-90)*Math.PI/180)).matrixTransform(svg.getScreenCTM());
@@ -53,9 +60,11 @@ app.once('browser-window-created',(_event,win)=>win.webContents.once('did-finish
     if(!selected||selected==='568'){
       phase='names differing by interior spaces remain visually distinct';await setup([{name:'노란  우산',weight:1},{name:'노란 우산',weight:1}]);await start();const names=await js(()=>[...document.querySelectorAll('.roulette-legend li > span')].map(e=>e.innerText));console.log('Displayed distinct names: '+JSON.stringify(names));assert.deepEqual(names,['노란  우산','노란 우산']);
       const labels=await js(()=>[...document.querySelectorAll('.roulette-stage [data-segment] text')].map(e=>({characters:e.getNumberOfChars(),width:e.getComputedTextLength()})));assert.deepEqual(labels.map(e=>e.characters),[6,5]);assert.ok(labels[0].width>labels[1].width,'the wheel visibly renders the additional space too');
-      await click('.roulette-spin');await waitFor(()=>js(()=>document.querySelector('.roulette-outcome')?.dataset.winnerIndex==='0'),'spaced winner',8500);const name=await js(()=>document.querySelector('.roulette-outcome strong').innerText);assert.equal(name,'노란  우산');await shot('spaced-winner');console.log('PASS #568: legend and winning name preserve meaningful consecutive spaces.');
+      await click('.roulette-spin');await waitFor(()=>js(()=>document.querySelector('.roulette-outcome')?.dataset.winnerIndex==='0'),'spaced winner',8500);const name=await js(()=>document.querySelector('.roulette-outcome strong').innerText);assert.equal(name,'노란  우산');await checkCaptions();await shot('spaced-winner');console.log('PASS #568: legend and winning name preserve meaningful consecutive spaces.');
     }
-    const scale=await js(()=>window.assist.call('text-scale-set',{scale:150}));assert.ok(scale.ok,scale.error);win.setContentSize(900,650);await setup([{name:'가느다란 칸',weight:1},{name:'넓은 칸',weight:1000000000}]);await assertLayout(win,'roulette editor at 900px and 150 percent');await start();await assertLayout(win,'roulette display at 900px and 150 percent');await shot('minimum-150');clearTimeout(timeout);console.log('PASS: roulette probability, slice visibility, contrast and exact displayed names.');app.quit();
+    const scale=await js(()=>window.assist.call('text-scale-set',{scale:150}));assert.ok(scale.ok,scale.error);win.setContentSize(900,650);await setup([{name:'가느다란 칸',weight:1},{name:'넓은 칸',weight:1000000000}]);await assertLayout(win,'roulette editor at 900px and 150 percent');await start();await assertLayout(win,'roulette display at 900px and 150 percent');await checkCaptions();
+    assert.equal(await js(()=>[...document.querySelectorAll('.roulette-legend li > span')].every(e=>e.clientHeight>=e.scrollHeight-1&&e.clientWidth>=e.scrollWidth-1)),true,"short names fit next to odds at 150%");
+    await shot('minimum-150');clearTimeout(timeout);console.log('PASS: roulette probability, slice visibility, contrast and exact displayed names.');app.quit();
   }catch(error){clearTimeout(timeout);console.error('FAIL '+phase+': '+error.stack);app.exit(1);}
 }));
 require('../electron/main.cjs');

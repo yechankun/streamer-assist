@@ -9,7 +9,7 @@ const RECEIPT=new RegExp('^\\d{16}-'+UUID+'\\.enc(?:\\.tmp)?$','i');
 class HistoryClear {
   constructor(root,storage,records,{preserveJobIds=()=>[]}={}){this.root=path.resolve(root);this.storage=storage;this.records=records;this.preserveJobIds=preserveJobIds;this.file=path.join(this.root,'history-clear.enc');this.queue=Promise.resolve();this.pendingCleanup=false;this.blocked=false;}
   exclusive(operation){const task=this.queue.then(operation,operation);this.queue=task.catch(()=>{});return task;}
-  allowed(relative){return typeof relative==='string'&&relative!=='records.enc'&&(ROOT_FILE.test(relative)||CLEAR_TEMP.test(relative)||RECOVERY_TEMP.test(relative)||relative==='replay-work'||/^ai\/results\.enc(?:\.tmp(?:-[a-f0-9-]+)?)?$/i.test(relative)||new RegExp('^ai/jobs/'+UUID+'$','i').test(relative)||new RegExp('^timeline-data/(?:'+UUID+'|date-deletion\\.enc(?:\\.tmp)?)$','i').test(relative)||/^timeline-data\/receipts\/(?:(?:unmatched|corrupt|corrupt-unmatched)\/)?[^/]+$/.test(relative)&&RECEIPT.test(relative.split('/').at(-1)));}
+  allowed(relative){return typeof relative==='string'&&relative!=='records.enc'&&(ROOT_FILE.test(relative)||CLEAR_TEMP.test(relative)||RECOVERY_TEMP.test(relative)||relative==='replay-work'||relative==='video-projects'||/^ai\/results\.enc(?:\.tmp(?:-[a-f0-9-]+)?)?$/i.test(relative)||new RegExp('^ai/jobs/'+UUID+'$','i').test(relative)||new RegExp('^timeline-data/(?:'+UUID+'|date-deletion\\.enc(?:\\.tmp)?)$','i').test(relative)||/^timeline-data\/receipts\/(?:(?:unmatched|corrupt|corrupt-unmatched)\/)?[^/]+$/.test(relative)&&RECEIPT.test(relative.split('/').at(-1)));}
   target(relative){
     if(!this.allowed(relative))throw Error('허용되지 않은 기록 정리 경로입니다.');
     const target=path.resolve(this.root,...relative.split('/'));if(!target.startsWith(this.root+path.sep))throw Error('허용되지 않은 기록 정리 경로입니다.');
@@ -21,14 +21,14 @@ class HistoryClear {
   regular(file,directory=false){const stat=fs.lstatSync(file);if(stat.isSymbolicLink()||!(directory?stat.isDirectory():stat.isFile()))throw Error('허용되지 않은 기록 정리 파일입니다.');}
   collect(){
     const names=[];
-    for(const name of fs.readdirSync(this.root))if(ROOT_FILE.test(name)||CLEAR_TEMP.test(name)||RECOVERY_TEMP.test(name)||name==='replay-work')names.push(name);
+    for(const name of fs.readdirSync(this.root))if(ROOT_FILE.test(name)||CLEAR_TEMP.test(name)||RECOVERY_TEMP.test(name)||name==='replay-work'||name==='video-projects')names.push(name);
     const preserved=new Set(this.preserveJobIds());
     for(const [parent,accept]of [['timeline-data',name=>ID.test(name)||/^date-deletion\.enc(?:\.tmp)?$/.test(name)],['timeline-data/receipts',name=>RECEIPT.test(name)],['timeline-data/receipts/unmatched',name=>RECEIPT.test(name)],['timeline-data/receipts/corrupt',name=>RECEIPT.test(name)],['timeline-data/receipts/corrupt-unmatched',name=>RECEIPT.test(name)],['ai',name=>/^results\.enc(?:\.tmp(?:-[a-f0-9-]+)?)?$/i.test(name)],['ai/jobs',name=>ID.test(name)&&!preserved.has(name)]]){
       const folder=path.join(this.root,parent);if(!fs.existsSync(folder))continue;this.regular(folder,true);
       for(const name of fs.readdirSync(folder))if(accept(name))names.push(parent+'/'+name);
     }
     return names.filter(name=>name!=='records.enc').map(relative=>{
-      const file=this.target(relative),directory=relative==='replay-work'||relative.startsWith('ai/jobs/')||relative.startsWith('timeline-data/')&&ID.test(relative.slice(14));
+      const file=this.target(relative),directory=relative==='replay-work'||relative==='video-projects'||relative.startsWith('ai/jobs/')||relative.startsWith('timeline-data/')&&ID.test(relative.slice(14));
       this.regular(file,directory);return relative;
     });
   }

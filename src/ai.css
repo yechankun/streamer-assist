@@ -1,7 +1,6 @@
 .ai-settings { display: grid; grid-template-columns: 215px minmax(0,1fr); gap: 18px; flex: 1; min-height: 0; overflow: hidden; }
 .ai-provider-rail { display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 0; }
-.ai-rail-heading { display: flex; align-items: center; justify-content: space-between; color: var(--muted); padding: 0 6px 6px; }
-.ai-rail-heading button { font-size: calc(21px * var(--text-scale)); padding: 0 8px; }
+.ai-service-add { display:flex; justify-content:center; align-items:center; gap:6px; font-size:calc(12px * var(--text-scale)); }
 .ai-provider { display: flex; align-items: center; gap: 10px; padding: 13px 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--text); text-align: left; min-width: 0; }
 .ai-provider:hover { background: var(--surface); }
 .ai-provider.selected { background: var(--accent-soft); border-color: var(--accent-border); }
@@ -17,7 +16,7 @@
 .ai-provider-row > .ai-provider { flex: 1; padding-right: 34px; }
 .ai-provider-remove { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding: 5px; display: grid; place-items: center; color: var(--muted); opacity: .65; }
 .ai-provider-remove:hover,.ai-provider-remove:focus-visible { opacity: 1; color: var(--text); }
-.ai-empty-settings { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-width: 0; min-height: 0; color: var(--muted); }
+.ai-empty-settings { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-width: 0; min-height: 0; color: var(--muted); }
 .ai-empty-symbol { width: 62px; height: 62px; display: grid; place-items: center; border-radius: 18px; color: var(--accent-ink); background: var(--accent-soft); border: 1px solid var(--accent-border); }
 .ai-empty-settings > strong { font-size: calc(18px * var(--text-scale)); color: var(--text); font-weight: 600; margin-top: 5px; }
 .ai-empty-settings > p { font-size: calc(12px * var(--text-scale)); }

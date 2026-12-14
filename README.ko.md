@@ -13,7 +13,7 @@
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/live-poll-light.png">
     <img src="docs/assets/screenshots/live-poll.png" width="1080" alt="네 게임의 참여 명령어와 실시간 득표 현황이 표시된 숫자 투표">
   </picture>
-  <p><sub>v0.4.11에서 샘플 데이터로 촬영한 화면입니다.</sub></p>
+  <p><sub>v0.4.17에서 샘플 데이터로 촬영한 화면입니다.</sub></p>
 </div>
 
 ## 주요 기능
@@ -22,10 +22,11 @@
 - **시청자 참여** — 시청자를 추첨하고 숫자 투표·지원 후원 투표·가중치 룰렛을 진행합니다.
 - **[창 분리](docs/user-guide.ko.md#방송-화면과-채팅)** — 추첨을 진행하면서 다른 창에서 방송 타임라인을 확인합니다.
 - **방송 돌아보기** — 채팅을 검색하고 반응 통계를 확인합니다. 원하면 연결한 AI로 선택한 기록을 분석합니다.
+- **[영상 편집](docs/user-guide.ko.md#방송-영상으로-편집-아이디어-얻기)** — 녹화본을 방송 시각에 맞추고 구간별 메모와 AI 편집 제안을 회차별로 다시 엽니다.
 
 도구를 여러 탭·창에 나눠 놓고 글자 크기를 조절할 수 있습니다.
 
-F11이나 버튼으로 전체화면을 사용할 수 있습니다. 추첨 명단은 플랫폼 아이콘과 함께 이름 길이에 따라 이어지고 −/+로 크기를 조절합니다. 이름을 눌러 해당 시청자의 공개 채팅을 모아 봅니다. 명단 위 스피커로 시청자·당첨자 채팅 자동 읽기를 켜고 끄며, 채팅창의 스피커도 같은 설정을 저장합니다. 얼굴 아이콘으로 의상·색상을 조합한 픽셀 캐릭터와 말풍선 표시를 켤 수 있으며 선택은 저장됩니다. 캐릭터는 작게 숨쉬는 대기 모션을 표시합니다. 슬롯머신·룰렛·당첨 축하 연출은 **설정 → 일반 → 추첨·룰렛 연출**에서 별도로 켜고 끕니다. 채팅 읽기를 켜면 시청자·당첨자 창이 열린 뒤 약 0.8초 후에 직전 채팅을 한 번 읽고 새 채팅을 이어서 읽습니다. 모집 종료 후 명단을 유지하려면 ‘모집 재개’, 비우려면 ‘추첨 초기화’를 누르세요. [v0.4.16 변경 내용](docs/releases/v0.4.16.md)
+F11이나 버튼으로 전체화면을 사용할 수 있습니다. 추첨 명단은 플랫폼 아이콘과 함께 이름 길이에 따라 이어지고 −/+로 크기를 조절합니다. 이름을 눌러 해당 시청자의 공개 채팅을 모아 봅니다. 명단 위 스피커로 시청자·당첨자 채팅 자동 읽기를 켜고 끄며, 채팅창의 스피커도 같은 설정을 저장합니다. 얼굴 아이콘으로 의상·색상을 조합한 픽셀 캐릭터와 말풍선 표시를 켤 수 있으며 선택은 저장됩니다. 캐릭터는 작게 숨쉬는 대기 모션을 표시합니다. 슬롯머신·룰렛·당첨 축하 연출은 **설정 → 일반 → 추첨·룰렛 연출**에서 별도로 켜고 끕니다. 채팅 읽기를 켜면 시청자·당첨자 창이 열린 뒤 약 0.8초 후에 직전 채팅을 한 번 읽고 새 채팅을 이어서 읽습니다. 모집 종료 후 명단을 유지하려면 ‘모집 재개’, 비우려면 ‘추첨 초기화’를 누르세요. [v0.4.17 변경 내용](docs/releases/v0.4.17.md)
 
 
 **설정 → 방송 기록**에서 실시간 저장·종료 후 분석·다시보기 수집을 선택할 수 있습니다. 제공되는 Twitch·치지직 VOD 채팅을 영상별로 합칩니다. YouTube는 모든 방식에서 공식 API로 수신한 실시간 원본을 저장하며 종료 후 전체 채팅 수집은 지원하지 않습니다. 실시간 시청자 수·참여 기능은 유지합니다. [수집 방식·공식 사후 조회 범위](docs/timeline-data.ko.md)를 확인하세요.
@@ -78,7 +79,7 @@ npm run dev
   <img src="docs/assets/demos/winner-celebration.gif" width="960" height="600" alt="폭죽·색종이와 당첨자의 채팅이 표시되는 시청자 추첨 결과">
 </picture>
 
-*v0.4.11에서 테스트 채팅으로 촬영했습니다.*
+*v0.4.17에서 테스트 채팅으로 촬영했습니다.*
 
 <table>
   <tr>
@@ -93,6 +94,10 @@ npm run dev
     <td width="50%"><a href="docs/assets/screenshots/donation-vote.png"><img src="docs/assets/screenshots/donation-vote.png" alt="후원 명령어와 각 선택지의 득표수"></a><br><strong>후원 투표</strong><br>시청자는 선택지 옆 명령어를 후원 메시지에 입력합니다.</td>
     <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="질문 옆에 열린 시청자 반응 분석 결과"></a><br><strong>AI 분석</strong><br>방송에 대해 질문하고 저장한 결과를 다시 읽습니다.</td>
   </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/screenshots/video-workspace.png"><img src="docs/assets/screenshots/video-workspace.png" alt="영상 편집 구간 선택"></a><br><strong>영상 편집 구간 선택</strong><br>예시 녹화본에서 방송 시각과 분석할 장면을 확인합니다.</td>
+    <td width="50%"><a href="docs/assets/screenshots/video-ideas.png"><img src="docs/assets/screenshots/video-ideas.png" alt="시각별 편집 아이디어"></a><br><strong>시각별 편집 아이디어</strong><br>예시 답변의 시각을 누르면 해당 장면으로 이동합니다.</td>
+  </tr>
 </table>
 
 [채팅·AI·탭 배치·설정 화면도 보기](docs/assets/screenshots/README.md)
@@ -101,7 +106,7 @@ npm run dev
 
 ## 알아두기
 
-- 영상·음성은 녹화하지 않습니다. 하이라이트는 채팅 반응으로 찾는 편집 후보입니다.
+- 영상·음성을 직접 녹화하지 않습니다. 영상 분석에 동의하면 선택한 장면 최대 16장, 시각, 요청문과 선택한 이전 답변 일부만 전송합니다. 원본 영상과 오디오는 PC에 남습니다.
 - 후원 투표는 지원되는 치지직·YouTube 메시지를 집계합니다. Twitch 기본 투표와 Bits 후원 투표는 지원하지 않습니다.
 - 기록은 PC에 암호화해 보관합니다. 내보낸 파일은 일반 파일이며, AI 분석은 사용자가 실행할 때 선택한 기록을 외부 CLI/API에 전달합니다.
 

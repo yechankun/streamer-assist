@@ -122,7 +122,7 @@ app.on("browser-window-created", (_event, window) => {
         main.setSize(...dimensions); await waitFor(() => js(main, d => innerWidth === d[0] && innerHeight === d[1], dimensions), "font test viewport");
         const suffix = dimensions.join("x");
         await js(main, () => document.querySelector(".brand").click()); await check("home-150-" + suffix);
-        await tab("방송 타임라인"); await click(".telemetry-tabs button","타임라인");await check("timeline-150-" + suffix);
+        await tab("방송 타임라인"); await click(".telemetry-tabs button","개요");await check("timeline-150-" + suffix);
         await click(".telemetry-tabs button", "채팅·후원");await click(".history-modes button","채팅 기록");await check("history-150-" + suffix);
         await click(".history-modes button", "날짜·용량 관리"); await check("calendar-150-" + suffix);
         await click(".telemetry-tabs button", "채팅 통계"); await check("analysis-150-" + suffix);
@@ -140,7 +140,7 @@ app.on("browser-window-created", (_event, window) => {
           await check(name + "-setup-150-" + suffix);
         }
         await tab("설정");
-        for (const section of ["일반", "플랫폼 연결", "AI 연결", "정보·데이터"]) { await click(".settings-tabs button", section); await check(section + "-150-" + suffix); if(section==="AI 연결") { await waitFor(() => js(main, () => !!document.querySelector(".ai-key-card")), "fixture AI settings"); await click(".ai-settings-navigation button", "기능별 AI"); await check("ai-functions-150-" + suffix); await click(".ai-settings-navigation button", "AI 연결"); } }
+        for (const section of ["일반", "플랫폼 연결", "AI 연결", "정보·데이터"]) { await click(".settings-tabs button", section); await check(section + "-150-" + suffix); if(section==="AI 연결") { await waitFor(() => js(main, () => !!document.querySelector(".ai-key-card")), "fixture AI settings"); await click(".ai-settings-navigation button", "기능별 AI"); await check("ai-functions-150-" + suffix); await click(".ai-settings-navigation button", "서비스"); } }
         await call(main,"poll-start",{question:"다음 콘텐츠를 골라주세요",options:["첫 번째 선택", "두 번째 선택", "세 번째 선택", "네 번째 선택"],platforms:["demo"],chatPrefix:"!투표",youtubeMethod:"chat"}); await tab("숫자 투표"); await check("poll-live-150-"+suffix);
         engine.ingest({platform:"demo",id:"font-vote-"+suffix,userId:"font-voter",name:"투표 시청자",text:"!투표1",timestamp:Date.now()});await call(main,"state");await call(main,"poll-stop");
         await click('[data-workspace-page]:not([hidden]) .broadcast-controls button',"결과로 룰렛");await waitFor(()=>js(main,()=>!!document.querySelector('.roulette-stage')),"weighted roulette stage");await check("roulette-live-150-"+suffix);

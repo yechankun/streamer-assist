@@ -8,7 +8,6 @@ import "./ai-assignments.css";
 
 type Target = { scope: "default" | "group" | "function"; id?: string };
 type Connection = { provider: AiProvider; mode: AiMode; key: string };
-const sources = { function: "개별 설정", group: "그룹 설정", default: "전체 기본값", none: "미지정" };
 const owns = (values: object | undefined, id: string) => Object.hasOwn(values || {}, id);
 function connections(providers: AiProvider[]): Connection[] {
   return providers.filter(p => p.added).flatMap(provider => ([provider.mode, provider.mode === "cli" ? "api" : "cli"] as AiMode[])
@@ -16,7 +15,7 @@ function connections(providers: AiProvider[]): Connection[] {
     .map(mode => ({ provider, mode, key: provider.id + "|" + mode })));
 }
 
-export function AiAssignmentsSettings({ initialFunctionId, onConnections }: { initialFunctionId?: string; onConnections: () => void }) {
+export function AiAssignmentsSettings({ initialFunctionId, onAdd }: { initialFunctionId?: string; onAdd: () => void }) {
   const { state, error, refresh } = useAiState();
   const [groupId, setGroupId] = useState(catalog.groups[0].id);
   const [overall, setOverall] = useState(false);
@@ -62,32 +61,45 @@ export function AiAssignmentsSettings({ initialFunctionId, onConnections }: { in
       setRevision(v => v + 1);
     },"모델 목록을 갱신했습니다.")}
   />;
+  const configured = state.providers.some(provider => provider.added)
+    || assignments?.default || assignments?.defaultDisabled
+    || Object.keys(assignments?.groups || {}).length || Object.keys(assignments?.functions || {}).length;
+  if (!configured) return <div className="ai-assignments-settings" aria-label="기능별 AI 설정">
+    <div className="ai-empty-settings">
+      <span className="ai-empty-symbol"><Icon name="link" size={29} /></span>
+      <strong>먼저 사용할 AI를 연결하세요</strong>
+      <button className="primary" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size={15} /> AI 추가</button>
+      {error && <small role="status">{error}</small>}
+    </div>
+  </div>;
   return <div className="ai-assignments-settings" aria-label="기능별 AI 설정" aria-busy={pending}>
     <aside className="ai-function-groups" aria-label="AI 기능 그룹">
-      <span className="eyebrow">기능 그룹</span>
       {catalog.groups.map(item => <button key={item.id} aria-pressed={!overall && group.id === item.id} onClick={() => { setGroupId(item.id); setOverall(false); setMessage(""); }}><span>{item.name}</span><small>{catalog.functions.filter(f => f.groupId === item.id).length}개 기능</small></button>)}
-      <div className="ai-assignment-default"><small>전체 기본값</small><strong>{assignments?.default ? state.providers.find(p => p.id === assignments.default?.providerId)?.name || assignments.default.providerId : assignments?.defaultDisabled ? "AI 사용 안 함" : "미지정"}</strong><button className="secondary" aria-label="전체 AI 기본값 설정" aria-pressed={overall} onClick={() => { setOverall(!overall); setMessage(""); }}>전체 기본값 설정</button></div>
-      <button className="text-button" onClick={onConnections}><Icon name="link" size={14} /> AI 연결 관리</button>
+      <div className="ai-assignment-default"><small>전체 기본값</small><strong>{assignments?.default ? state.providers.find(p => p.id === assignments.default?.providerId)?.name || assignments.default.providerId : assignments?.defaultDisabled ? "AI 사용 안 함" : "미지정"}</strong><button className="secondary" aria-label="전체 AI 기본값 설정" aria-pressed={overall} onClick={() => { setOverall(!overall); setMessage(""); }}>{overall ? "돌아가기" : "변경"}</button></div>
     </aside>
     <section className="panel ai-function-panel">
-      <div className="ai-function-heading"><h2>{overall ? "전체 기본값" : group.name}</h2><HelpTip label="AI 설정 적용 범위">{overall ? "그룹을 따로 지정하지 않은 기능에 적용합니다. 그룹·개별 설정은 유지됩니다." : group.description + " 그룹 설정을 따르는 기능에 적용하며, 개별 설정은 그룹을 변경해도 유지됩니다."} 설정은 선택하면 자동으로 저장됩니다.</HelpTip></div>
-      <div className="ai-group-binding" data-assignment-scope={overall ? "default" : "group"} data-assignment-id={overall ? "default" : group.id}>
-        <div className="ai-group-binding-heading"><strong>{overall ? "모든 그룹의 기본 AI" : "그룹 AI 설정"}</strong>{!overall && <button className="text-button" aria-label="전체 기본값으로 복원" disabled={pending || !groupOwn} onClick={() => void perform(() => aiCall("ai-assignment-clear", { scope: "group", id: group.id }))}>전체 기본값 사용</button>}</div>
-        {fields(overall ? { scope: "default" } : { scope: "group", id: group.id }, overall ? assignments?.default : groupBinding, false, overall ? assignments?.defaultDisabled === true : groupBinding === null && (groupOwn || assignments?.defaultDisabled === true))}
-        <small>{overall ? "그룹·개별 설정 유지" : "그룹을 따르는 기능에 적용"}</small>
+      <div className="ai-function-heading">
+        <h2>{overall ? "기본으로 사용할 AI" : "그룹 기본값"}
+          <HelpTip label="AI 설정 적용 범위">{overall ? "그룹이나 기능을 따로 지정한 경우 해당 설정을 유지합니다." : group.description + " 그룹을 따르는 기능에만 적용합니다."} 변경 내용은 자동으로 저장됩니다.</HelpTip>
+        </h2>
+        {!overall && groupOwn && <button className="text-button" aria-label="전체 기본값으로 복원" disabled={pending}
+          onClick={() => void perform(() => aiCall("ai-assignment-clear", { scope: "group", id: group.id }))}>전체 기본값 사용</button>}
       </div>
-      {overall ? <div className="ai-default-help"><button className="secondary" onClick={() => setOverall(false)}>그룹 설정으로 돌아가기</button></div> : <div className="ai-function-table"><div className="ai-function-columns" aria-hidden="true" hidden={!functions.some(item => owns(assignments?.functions, item.id))}><span>기능</span><div className="ai-binding-columns"><span>AI 연결</span><span>모델</span><span>추론 수준</span></div></div><div className="ai-function-list" aria-label={group.name + " 기능 목록"}>
+      <div className="ai-group-binding" data-assignment-scope={overall ? "default" : "group"} data-assignment-id={overall ? "default" : group.id}>
+        {fields(overall ? { scope: "default" } : { scope: "group", id: group.id }, overall ? assignments?.default : groupBinding, false, overall ? assignments?.defaultDisabled === true : groupBinding === null && (groupOwn || assignments?.defaultDisabled === true))}
+      </div>
+      {!overall && <div className="ai-function-table"><div className="ai-function-columns" aria-hidden="true" hidden={!functions.some(item => owns(assignments?.functions, item.id))}><span>기능</span><div className="ai-binding-columns"><span>AI 연결</span><span>모델</span><span>추론 수준</span></div></div><div className="ai-function-list" aria-label={group.name + " 기능 목록"}>
         {functions.map(item => {
           const resolved = state.resolvedFunctions?.[item.id];
           const individual = owns(assignments?.functions, item.id);
           return <div className={"ai-function-row" + (individual ? " individual" : "") + (initialFunctionId === item.id ? " targeted" : "")} key={item.id} data-function-id={item.id} role="group" aria-label={item.name + " AI 설정"} title={resolved?.reason || item.description}>
-            <div className="ai-function-row-heading"><div className="ai-function-info"><strong title={item.description}>{item.name}</strong><span className={"ai-assignment-source " + (resolved?.available ? "available" : "")}>{sources[resolved?.source || "none"]}{resolved?.binding === null && resolved.source !== "none" ? " · AI 사용 안 함" : resolved?.binding && !resolved.available ? " · 연결 확인" : ""}</span></div><button className="ai-group-follow" type="button" aria-label={item.name + " 그룹 설정 따르기"} aria-pressed={!individual} disabled={pending} onClick={() => void perform(() => aiCall("ai-assignment-inherit", { functionId: item.id, followGroup: individual }))}><Icon name={individual ? "link" : "check"} size={12} /> 그룹 따르기</button></div>
+            <div className="ai-function-row-heading"><div className="ai-function-info"><strong title={item.description}>{item.name}</strong>{resolved?.binding && !resolved.available && <span className="ai-assignment-source">연결 확인</span>}</div><button className="ai-group-follow" type="button" aria-label={item.name + " 그룹 설정 따르기"} aria-pressed={!individual} disabled={pending} onClick={() => void perform(() => aiCall("ai-assignment-inherit", { functionId: item.id, followGroup: individual }))}><Icon name={individual ? "link" : "check"} size={12} /> 그룹 따르기</button></div>
             {individual ? fields({ scope: "function", id: item.id }, resolved?.binding, false, resolved?.binding === null && resolved.source !== "none")
-              : <span className="ai-inherited-binding">{resolved?.binding?.model || (resolved?.binding === null && resolved.source !== "none" ? "AI 사용 안 함" : "연결 미지정")}</span>}
+              : <span className="ai-inherited-binding">{resolved?.binding?.model || (resolved?.binding === null && resolved.source !== "none" ? "AI 사용 안 함" : <span aria-label="연결 미지정">—</span>)}</span>}
           </div>;
         })}
       </div></div>}
-      <div className="ai-function-footer"><small role="status">{message || error || "자동 저장"}</small>{!choices.length && <button className="primary" onClick={onConnections}>AI 연결 추가</button>}</div>
+      <div className="ai-function-footer"><small role="status">{message || error || "자동 저장"}</small></div>
     </section>
   </div>;
 }

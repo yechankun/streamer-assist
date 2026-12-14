@@ -20,7 +20,7 @@ app.once('browser-window-created',(_,win)=>win.webContents.once('did-finish-load
   if(mode==='301'){
    phase='record selector labels';await tab('채팅 통계');
    const labels=await js(ids=>ids.map(id=>[...document.querySelector('[aria-label="방송 기록 선택"]').options].find(o=>o.value===id).textContent),[morning.id,evening.id,tomorrow.id]);console.log('Same-title broadcast labels: '+JSON.stringify(labels));assert.equal(new Set(labels).size,3);
-   await tab('타임라인');await select('방송 기록 선택',morning.id);const first=await js(()=>document.querySelector('.session-top').textContent);await select('방송 기록 선택',tomorrow.id);const next=await js(()=>document.querySelector('.session-top').textContent);assert.notEqual(first,next);assert.match(first,/2026.*11.*20/);assert.match(next,/2026.*11.*21/);
+   await tab('개요');await select('방송 기록 선택',morning.id);const first=await js(()=>document.querySelector('.session-top').textContent);await select('방송 기록 선택',tomorrow.id);const next=await js(()=>document.querySelector('.session-top').textContent);assert.notEqual(first,next);assert.match(first,/2026.*11.*20/);assert.match(next,/2026.*11.*21/);
   }else if(mode==='347'){
    phase='same-day deletion targets';await tab('채팅·후원');const confirmations=[];dialog.showMessageBox=async(_,options)=>{confirmations.push(options);return{response:0};};
    const day=engine.journal.dayOf({timestamp:morning.startedAt});

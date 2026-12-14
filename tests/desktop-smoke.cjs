@@ -430,17 +430,10 @@ app.on("browser-window-created", (_event, window) => {
         await new Promise((resolve) => setTimeout(resolve, 100));
         assert.deepEqual(await toggleStates(), []);
         await assertLayout(window, "poll with no linked platforms");
-        assert.match(await js(() => document.querySelector('.poll-settings-summary').textContent), /플랫폼 연결 필요/);
-        await js(() => { document.querySelector('.poll-help').open = true; });
-        assert.ok(
-          await window.webContents.executeJavaScript(
-            "!!document.querySelector('.poll-connect-guide')",
-          ),
-        );
-        await window.webContents.executeJavaScript(
-          "document.querySelector('.poll-connect-guide button').click()",
-        );
-        await new Promise((resolve) => setTimeout(resolve, 80));
+        assert.equal(await js(() => document.querySelector('.poll-help').open),false);
+        assert.equal(await js(() => document.querySelector('.poll-editor > .setup-connect')?.innerText.trim()),'플랫폼 연결');
+        await js(() => document.querySelector('.poll-editor > .setup-connect').click());
+        await waitFor(() => js(() => !!document.querySelector('#settings-platforms')), "open platform settings from the empty poll");
         assert.ok(
           await window.webContents.executeJavaScript(
             "!!document.querySelector('#settings-platforms')",

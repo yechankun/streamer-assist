@@ -20,9 +20,14 @@ function scopeLabel(scope: AiScope | undefined, sessions: TimelineSession[]) {
   if (!scope) return "범위 정보 없음";
   const ids = scope.sessionId ? [scope.sessionId] : scope.sessionIds || [];
   const names = ids.map(id => sessions.find(row => row.id === id)?.title || "삭제된 방송");
-  return [names.length ? names.join(", ") : "전체 방송", platformNames[scope.platform || ""] || "전체 플랫폼",
-    scope.dateFrom || scope.dateTo ? `${scope.dateFrom || "처음"} ~ ${scope.dateTo || "최근"}` : "전체 날짜",
-    scope.from != null || scope.to != null ? `${elapsed(scope.from ?? 0)} ~ ${scope.to == null ? "끝" : elapsed(scope.to)}` : "전체 시간"].join(" · ");
+  return [names.length ? names.join(", ") : "전체 방송", ...scopeFilters(scope)].join(" · ");
+}
+function scopeFilters(scope: AiScope) {
+  return [
+    scope.platform && (platformNames[scope.platform] || scope.platform),
+    (scope.dateFrom || scope.dateTo) && (scope.dateFrom || "처음") + " ~ " + (scope.dateTo || "최근"),
+    (scope.from != null || scope.to != null) && elapsed(scope.from ?? 0) + " ~ " + (scope.to == null ? "끝" : elapsed(scope.to)),
+  ].filter(Boolean);
 }
 export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, onSettings, chosenId, onChosenIdChange:setChosenId, resultAnchor, onResultAnchorChange:setResultAnchor }: {
   session?: TimelineSession; sessions: TimelineSession[]; recordsRevision?: number; onSettings?: (functionId?: string) => void;
@@ -46,7 +51,7 @@ export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, on
   const composingPrompt=useRef(false);
   const [preview, setPreview] = useState<AiPreview | null>(null), [pending, setPending] = useState(false), [message, setMessage] = useState("");
   const [detail, setDetail] = useState<AiJob | null>(null);
-  const latest = state.job && (!state.job.mode || ["api", "cli"].includes(state.job.mode)) ? state.job : null;
+  const latest = state.job && !state.job.videoId && (!state.job.mode || ["api", "cli"].includes(state.job.mode)) ? state.job : null;
   const running = activeJob(state.job?.status);
   const activeAnalysis = latest && activeJob(latest.status) ? latest : null;
   const saved = state.results.find(row => row.id === chosenId);
@@ -149,14 +154,14 @@ export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, on
   const resultLabels = state.results.map(row => `${new Date(row.createdAt || 0).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })} · ${functionCatalog.functions.find(item => item.id === row.functionId)?.name || "분석"} · ${row.providerName || row.providerId}`);
   return <div className="ai-analysis-workspace">
     <section className="panel ai-request-panel">
-      <div className="panel-heading"><h2><Icon name="activity" size={17} /> 분석 요청</h2>{onSettings && available && <button className="text-button" onClick={openSettings}>기능별 AI 설정</button>}</div>
-        <div className="ai-analysis-source compact"><label>분석 기능<select aria-label="AI 분석 기능" value={functionId} disabled={running} onChange={e => { const selected = functionCatalog.functions.find(row => row.id === e.target.value); if (selected) { setFunctionId(selected.id); setPrompt(selected.prompt); } }}>{functionCatalog.groups.map(group => <optgroup key={group.id} label={group.name}>{functionCatalog.functions.filter(row => row.groupId === group.id).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</optgroup>)}</select></label>{binding && <span className="ai-config-summary" title={`${binding.model} · ${effortLabels[binding.effort] || binding.effort} · ${sourceLabel}`}><strong className="ai-function-binding" data-function-id={functionId} data-provider-id={binding.providerId} data-mode={binding.mode} data-model={binding.model} data-effort={binding.effort}>{`${provider?.name || binding.providerId} · ${binding.mode.toUpperCase()}`}</strong><span>{binding.model}</span></span>}</div>
+      <div className="panel-heading"><h2>분석할 내용</h2>{onSettings && available && <button className="text-button" onClick={openSettings}>기능별 AI 설정</button>}</div>
+        <div className="ai-analysis-source compact"><label><select aria-label="AI 분석 기능" value={functionId} disabled={running} onChange={e => { const selected = functionCatalog.functions.find(row => row.id === e.target.value); if (selected) { setFunctionId(selected.id); setPrompt(selected.prompt); } }}>{functionCatalog.groups.map(group => <optgroup key={group.id} label={group.name}>{functionCatalog.functions.filter(row => row.groupId === group.id && row.id !== "broadcast.video").map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</optgroup>)}</select></label>{binding && <span className="ai-config-summary" title={`${binding.model} · ${effortLabels[binding.effort] || binding.effort} · ${sourceLabel}`}><strong className="ai-function-binding" data-function-id={functionId} data-provider-id={binding.providerId} data-mode={binding.mode} data-model={binding.model} data-effort={binding.effort}>{`${provider?.name || binding.providerId} · ${binding.mode.toUpperCase()}`}</strong><span>{binding.model}</span></span>}</div>
         {!available && <div className="ai-route-unavailable" role="status"><Icon name="link" size={16} /><span>{resolved?.reason || "설정에서 이 기능에 사용할 AI와 모델을 지정하세요."}</span>{onSettings && <button className="secondary" onClick={openSettings}>AI 지정하기</button>}</div>}
-        <label className="ai-question">분석 질문
-          <textarea aria-label="AI 분석 요청" aria-describedby={showPromptLimit?promptLimitId:undefined} className="ai-prompt" placeholder="궁금한 내용을 입력하세요. 예: 30분 이후 시청자가 가장 많이 질문한 주제와 시점을 정리해줘." value={prompt} maxLength={AI_REQUEST_UNITS} disabled={running} onCompositionStart={()=>{composingPrompt.current=true;setComposing(true);}} onCompositionEnd={e=>{composingPrompt.current=false;setComposing(false);changePrompt(e.currentTarget.value);}} onChange={e => composingPrompt.current?setPrompt(e.target.value):changePrompt(e.target.value)} />
+        <label className="ai-question">질문
+          <textarea aria-label="AI 분석 요청" aria-describedby={showPromptLimit?promptLimitId:undefined} className="ai-prompt" placeholder="30분 이후 시청자들이 가장 많이 물어본 건 뭐야?" value={prompt} maxLength={AI_REQUEST_UNITS} disabled={running} onCompositionStart={()=>{composingPrompt.current=true;setComposing(true);}} onCompositionEnd={e=>{composingPrompt.current=false;setComposing(false);changePrompt(e.currentTarget.value);}} onChange={e => composingPrompt.current?setPrompt(e.target.value):changePrompt(e.target.value)} />
           {showPromptLimit&&<small id={promptLimitId} className="ai-prompt-limit" role={promptClipped||!promptAllowed?'status':undefined}>{!promptAllowed?'입력 한도 초과 · ':promptClipped?'입력 한도 · ':''}{promptBytes.toLocaleString()} / {promptLimit.toLocaleString()}B · {prompt.length.toLocaleString()} / {AI_REQUEST_UNITS.toLocaleString()}자</small>}
         </label>
-        <button className="ai-scope-summary" aria-label="AI 분석 범위 변경" disabled={running} onClick={editScope}><Icon name="timeline" size={14} /><span>{scopeMode === "session" ? "선택한 방송" : "전체 방송"} · {platform ? ({ chzzk: "치지직", youtube: "YouTube", twitch: "Twitch", demo: "테스트" }[platform]) : "전체 플랫폼"} · {dateFrom || dateTo ? (dateFrom || "처음") + " ~ " + (dateTo || "최근") : "전체 날짜"}{from || to ? " · 시간 지정" : ""}</span><strong>범위 선택</strong></button>
+        <button className="ai-scope-summary" aria-label="AI 분석 범위 변경" disabled={running} onClick={editScope}><Icon name="timeline" size={14} /><span>{[scopeMode === "session" ? session ? "선택한 방송" : "선택한 방송 없음" : "전체 방송", ...scopeFilters(scope)].join(" · ")}</span><strong>범위 선택</strong></button>
         {scopeOpen && <dialog ref={scopeDialog} className="panel ai-scope-dialog" aria-label="AI 분석 범위 설정" onCancel={() => setScopeOpen(false)}><div className="panel-heading"><h2>분석할 기록 범위</h2><button className="text-button" aria-label="AI 분석 범위 닫기" onClick={() => setScopeOpen(false)}>닫기</button></div>
         <div className="ai-scope-grid"><label>기록 범위<select aria-label="AI 분석 기록 범위" value={scopeDraft.mode} onChange={e => setScopeDraft({ ...scopeDraft, mode: e.target.value })} disabled={running}><option value="session">선택한 방송</option><option value="all">전체 방송</option></select></label><label>플랫폼<select aria-label="AI 분석 플랫폼" value={scopeDraft.platform} onChange={e => setScopeDraft({ ...scopeDraft, platform: e.target.value })} disabled={running}><option value="">전체 플랫폼</option><option value="chzzk">치지직</option><option value="youtube">YouTube</option><option value="twitch">Twitch</option><option value="demo">테스트</option></select></label><label>시작 일자<input aria-label="AI 분석 시작 일자" type="date" value={scopeDraft.dateFrom} onChange={e => setScopeDraft({ ...scopeDraft, dateFrom: e.target.value })} disabled={running} /></label><label>종료 일자<input aria-label="AI 분석 종료 일자" type="date" value={scopeDraft.dateTo} onChange={e => setScopeDraft({ ...scopeDraft, dateTo: e.target.value })} disabled={running} /></label><label>시작 시점 · 분<input aria-label="AI 분석 시작 시점" type="number" min="0" step="any" max="10080" value={scopeDraft.from} placeholder="제한 없음" disabled={running} onChange={e => setScopeDraft({ ...scopeDraft, from: e.target.value })} /></label><label>종료 시점 · 분<input aria-label="AI 분석 종료 시점" type="number" min="0" step="any" max="10080" value={scopeDraft.to} placeholder="제한 없음" disabled={running} onChange={e => setScopeDraft({ ...scopeDraft, to: e.target.value })} /></label></div>
           <p>날짜: PC 시간대 · 시점: 방송 시작 후 경과 분</p><button className="primary" onClick={applyScope}>범위 적용</button></dialog>}
@@ -167,18 +172,18 @@ export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, on
           setPending(true);
           try { await aiCall("ai-cancel", { id: activeAnalysis.id }); await refresh(); }
           catch (e) { setMessage((e as Error).message); } finally { setPending(false); }
-        }}><Icon name="stop" size={14} /> 분석 중지</button> : <button className="primary" disabled={pending || running || !available || !promptAllowed || composing || !prompt.trim() || !preview || (preview.totalEvents === 0 && !preview.totalMarkers)} onClick={() => void run()}><Icon name="play" size={14} /> {running ? "AI 연결 작업 중" : "분석 실행"}</button>}</div>
+        }}><Icon name="stop" size={14} /> 분석 중지</button> : <button className="primary" disabled={pending || running || !available || !promptAllowed || composing || !prompt.trim() || !preview || (preview.totalEvents === 0 && !preview.totalMarkers)} onClick={() => void run()}><Icon name="play" size={14} /> {running ? state.job?.videoId ? "영상 분석 중" : "AI 연결 작업 중" : "분석 실행"}</button>}</div>
       {(message || error) && <div className="ai-inline-message" role="status" title={message || error}>{message || error}</div>}
     </section>
     <section className="panel ai-result-panel">
-      <div className="panel-heading"><h2>분석 결과 <HelpTip label="AI 분석 결과 안내">AI의 해석이므로 원문·시점을 함께 확인하세요. 결과는 이 PC에 암호화해 보관하며, 요청 없이 기록을 자동 전송하지 않습니다.</HelpTip></h2><span className={readingActive ? "ai-job-status running" : "ai-job-status"}>{job ? jobLabel[job.status] : "요청 대기"}</span></div>
+      <div className="panel-heading"><h2>결과 <HelpTip label="AI 분석 결과 안내">AI의 해석이므로 원문·시점을 함께 확인하세요. 결과는 이 PC에 암호화해 보관하며, 요청 없이 기록을 자동 전송하지 않습니다.</HelpTip></h2>{job && <span className={readingActive ? "ai-job-status running" : "ai-job-status"}>{jobLabel[job.status]}</span>}</div>
       {!!state.results.length && <div className="ai-result-picker"><select aria-label="저장된 AI 분석" value={selectedId ?? ""} onChange={e => setChosenId(e.target.value)}>{latest && !state.results.some(row => row.id === latest.id) && <option value={latest.id}>{jobLabel[latest.status]}</option>}{state.results.map((row, index) => <option key={row.id} value={row.id}>{resultLabels[index]}{resultLabels.filter(label => label === resultLabels[index]).length > 1 ? ` · 결과 ${index + 1}` : ""}</option>)}</select><button className="text-button" disabled={!job || readingActive || pending || !state.results.some(row => row.id === selectedId)} onClick={() => { if (!job) return; const id = job.id; void aiCall("ai-result-delete", { id }).then(() => { if (selectedRef.current === id) { setChosenId(""); setDetail(null); } void refresh(); }).catch(e => setMessage((e as Error).message)); }}>삭제</button></div>}
       <div ref={reader} className="ai-result-reader" tabIndex={0} onCopy={event => {
         const selection = window.getSelection(); if (!selection || selection.rangeCount !== 1) return;
         const range = selection.getRangeAt(0);
         if (!event.currentTarget.contains(range.startContainer) || !event.currentTarget.contains(range.endContainer)) return;
         event.clipboardData.setData("text/plain", range.toString()); event.preventDefault();
-      }} aria-label="AI 분석 결과 본문" aria-live="off">{resultText ? <pre>{resultText}</pre> : <div className="ai-result-empty"><Icon name={readingActive ? "activity" : "message"} size={32} /><strong>{readingActive ? "분석 중" : job ? jobLabel[job.status] : "분석 결과 없음"}</strong>{job?.error && <p role="alert">{job.error}</p>}{readingActive && <span className="ai-working"><i /><i /><i /></span>}</div>}</div>
+      }} aria-label="AI 분석 결과 본문" aria-live="off">{resultText ? <pre>{resultText}</pre> : <div className="ai-result-empty"><Icon name={readingActive ? "activity" : "message"} size={32} />{!job && <strong>아직 분석한 기록이 없습니다</strong>}{job?.error && <p role="alert">{job.error}</p>}{readingActive && <span className="ai-working"><i /><i /><i /></span>}</div>}</div>
       {job && <details className="ai-result-details" key={job.id}>
         <summary>{job.model || "CLI 기본 모델"} · {job.cost?.estimated ? "추정 비용 " : ""}{jobCostLabel(job)}</summary>
         <div className="ai-result-meta">

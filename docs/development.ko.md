@@ -163,7 +163,7 @@ NSIS·MakeAppx는 준비·서명한 페이로드를 함께 압축하고 도우�
 | `electron/broadcast-monitor.cjs` | 하나라도 방송이면 시작·모두 종료면 종료·동접 샘플. |
 | `electron/timeline-store.cjs` / `electron/timeline-history.cjs` | 암호화 기록·색인·페이지 조회·중단 복구 삭제. |
 | `electron/chat-analysis.cjs` / `electron/timeline-export.cjs` | 로컬 통계·화자 키·가명 JSONL. |
-| `electron/ai-service.cjs` / `electron/ai-assignments.cjs` / `electron/ai-functions.json` | AI 작업·연결 설정·암호화 키/결과·3개 그룹과 6개 기능의 설정 적용. |
+| `electron/ai-service.cjs` / `electron/ai-assignments.cjs` / `electron/ai-functions.json` | AI 작업·연결 설정·암호화 키/결과·3개 그룹과 7개 기능의 설정 적용. |
 | `electron/ai-profile.cjs` / `electron/ai-login.cjs` | CLI 인증 프로필·로그인/로그아웃·완료 확인. |
 | `electron/platforms.cjs` / `electron/chzzk.cjs` / `electron/twitch.cjs` | 플랫폼 수신과 YouTube 기본 투표. |
 | `electron/platform-worker.cjs` | 플랫폼별 공용 채팅 연결·방송 조회·동시 요청 병합. |

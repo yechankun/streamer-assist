@@ -2,12 +2,12 @@ import { useTabState } from "./workspace-state";
 import {normalizeChoiceLabel,validChoiceLabel} from '../electron/choice-label.mjs';
 import {donationCurrencies,donationAmountStep,validDonationAmount,defaultDonationPrice} from '../electron/donation-amount.mjs';
 import { PollTimerInput, pollTimerSeconds } from "./poll-timer";
-import { ToolSettings } from "./tool-setup";
+import { ConnectPlatformButton, ToolSettings } from "./tool-setup";
 import { LiveOptionsDialog } from "./live-options";
 import { PollResultsButton, PollVisibilityOption } from "./poll-results";
 import { RaffleTitle, RaffleRuleToggles, RafflePlatformToggles, RaffleTimerControl, type RaffleChanges, type RaffleTimerExpectation } from "./raffle-live-controls";
 import { ChatSpeechToggle } from "./chat-speech-preference";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {keyboardFocusToken,canRestoreKeyboardFocus,type KeyboardFocusToken} from './keyboard-focus';
 import { platformLabel, supportsDonation, type Platform } from "./platforms";
 import { Icon, PlatformIcon } from "./icons";
@@ -57,7 +57,7 @@ type HomeProps = {
   onOpen: (id: string) => void;
   onSettings: () => void;
   recording: boolean;
-  connected: boolean;
+  connectedPlatforms: Platform[];
   title: string;
   elapsed: string;
   markers: { label: string; timecode: string; kind: string }[];
@@ -69,7 +69,7 @@ export function ToolsHome({
   busy,
   onOpen,
   onSettings,
-  connected,
+  connectedPlatforms,
   recording,
   title,
   elapsed,
@@ -77,7 +77,7 @@ export function ToolsHome({
   activities,
   demo,
 }: HomeProps) {
-  const needsConnection = !recording && !connected && !demo;
+  const needsConnection = !recording && !connectedPlatforms.length && !demo;
   const highlights = markers.filter((marker) => marker.kind === "auto").length;
   return (
     <section
@@ -86,7 +86,7 @@ export function ToolsHome({
     >
       <header className="workspace-heading">
         <div>
-          <h1>{recording ? "내 방송" : "방송 준비"}</h1>
+          <h1 title={recording ? title : undefined}>{recording ? title || "내 방송" : "방송 준비"}</h1>
         </div>
         {needsConnection && <button className="secondary home-demo-start" disabled={busy || !window.assist} onClick={onDemo}>
           <Icon name="play" size={15}/> 연결 없이 체험하기
@@ -94,28 +94,15 @@ export function ToolsHome({
         {demo && <button className="secondary home-demo-stop" disabled={busy} onClick={onDemo}>
           <Icon name="stop" size={15}/> 테스트 채팅 끄기
         </button>}
-        {recording && <span className={"workspace-status" + (recording ? " recording" : "")}>
-          <i className={recording ? "dot green" : "dot"} />
+        {recording && <span className="workspace-status recording">
+          <i className="dot green" />
           {demo ? "테스트 모드" : "기록 중"}
         </span>}
       </header>
       <div className="workspace-grid">
         {recording ? <article className="workspace-session">
-          <div className="workspace-session-heading">
-            <span className="workspace-symbol">
-              <Icon name="activity" size={22} />
-            </span>
-            <div>
-              <span className="field-caption">내 방송 타임라인</span>
-              <h2 title={title}>
-                {title}
-              </h2>
-            </div>
-          </div>
           <div className="workspace-clock">
-            <span className="field-caption">
-              기록 경과 시간
-            </span>
+            <h2><Icon name="timeline" size={17} /> 기록 시간</h2>
             <time>{elapsed}</time>
           </div>
           <div className="workspace-metrics">
@@ -147,7 +134,7 @@ export function ToolsHome({
                   </div>
                 ))
             ) : (
-              <p>기록을 시작하면 남긴 순간이 이곳에 쌓여요.</p>
+              <p>아직 저장한 마커가 없습니다.</p>
             )}
           </div>
           <button
@@ -168,12 +155,11 @@ export function ToolsHome({
           </div>
           <button className="workspace-timeline" onClick={() => onOpen("timeline")}><Icon name="timeline" size={17}/>방송 타임라인<Icon name="arrow" size={17}/></button>
         </article> : <article className="workspace-session workspace-start">
-          <span className="workspace-symbol"><Icon name="viewers" size={24}/></span>
           <h2>{demo ? "테스트 채널" : "연결된 방송"}</h2>
-          <div className="workspace-start-actions">
-            <button className="primary" onClick={() => onOpen("raffle")}>시청자 추첨 시작</button>
-            <button className="secondary" onClick={() => onOpen("timeline")}>방송 타임라인</button>
-          </div>
+          {!demo && <ul className="home-platforms" aria-label="연결된 플랫폼">
+            {connectedPlatforms.map(platform => <li key={platform}><PlatformIcon platform={platform} size={17}/>{platformLabel(platform)}</li>)}
+          </ul>}
+          <button className="primary" onClick={() => onOpen("timeline")}><Icon name="timeline" size={16}/> 방송 기록 준비</button>
         </article>}
         <section className="workspace-tools" aria-label="시청자 참여 도구">
           <div className="workspace-tools-heading">
@@ -234,7 +220,6 @@ function PlatformPicker({
   connections,
   livePlatforms,
   demo,
-  onSettings,
   value,
   onChange,
   disabled = false,
@@ -243,6 +228,7 @@ function PlatformPicker({
   onChange: (value: AudiencePlatform[]) => void;
   disabled?: boolean;
 }) {
+  if (!demo && !available.length) return null;
   return (
     <div className="audience-platforms">
       <span className="field-caption">참여 플랫폼</span>
@@ -279,11 +265,6 @@ function PlatformPicker({
             </button>
           ))
         )}
-        {!demo && !available.length && (
-          <button type="button" className="secondary" onClick={onSettings}>
-            <Icon name="link" size={15} /> 플랫폼 연결
-          </button>
-        )}
       </div>
     </div>
   );
@@ -292,8 +273,13 @@ function useTargets(props: ConnectionProps, value: AudiencePlatform[]) {
   const selected: AudiencePlatform[] = props.demo
     ? ["demo"]
     : value.filter((p) => p !== "demo" && props.available.includes(p) && props.livePlatforms[p] === true);
+  const needsConnection = !props.demo && !props.available.length;
+  const live = props.available.some(p => props.livePlatforms[p] === true);
+  const summary = selected.length
+    ? selected.map(p => p === "demo" ? "테스트 채팅" : platformLabel(p)).join(" · ")
+    : needsConnection ? "" : live ? "플랫폼 선택 필요" : "방송 대기";
   return {
-    selected,
+    selected, needsConnection, summary,
     ready:
       selected.length > 0 &&
       (props.demo ||
@@ -301,11 +287,6 @@ function useTargets(props: ConnectionProps, value: AudiencePlatform[]) {
           (p) => p !== "demo" && props.connections[p] === "연결됨",
         )),
   };
-}
-function targetSummary(selected: AudiencePlatform[], demo: boolean) {
-  if (demo) return "테스트 채팅";
-  if (!selected.length) return "플랫폼 선택 필요";
-  return selected.map(p => p === "demo" ? "테스트 채팅" : platformLabel(p)).join(" · ");
 }
 async function invoke(action: string, payload: unknown = {}) {
   const reply = await window.assist?.call(action, payload);
@@ -425,6 +406,7 @@ export function RafflePage({
   ...connection
 }: ConnectionProps & { active: boolean; raffle: RaffleState | null; fullscreen?: boolean; nameSize?: number; characterEnabled?: boolean; viewerChatOpen?: boolean }) {
   const drawAnimations = useDrawAnimations();
+  const titleId = useId();
   const [view, setView] = useTabState<"setup" | "stage">("raffle.view", "setup");
   const [shownRound, setShownRound] = useTabState("raffle.roundSource", "");
   const [next, setNext] = useTabState<NextRaffle | null>("raffle.next", null);
@@ -436,7 +418,7 @@ export function RafflePage({
   const [platforms, setPlatforms] = useRaffleField("platforms", defaultRafflePlatforms, next, setNext);
   const [timerEnabled, setTimerEnabled] = useRaffleField("timerEnabled", false, next, setNext),
     [seconds, setSeconds] = useRaffleField("seconds", "60", next, setNext);
-  const { selected, ready } = useTargets(connection, platforms);
+  const { selected, ready, needsConnection, summary: platformSummary } = useTargets(connection, platforms);
   const { busy, error, setError, run } = useActions();
   const drawButton=useRef<HTMLButtonElement>(null),winnerCloseFocus=useRef<{token:KeyboardFocusToken;raffleId:string;drawId:string}|null>(null);
   const [rosterReady,setRosterReady]=useState<{id:string;revision:number}|null>(null);
@@ -499,11 +481,11 @@ export function RafflePage({
     enabled:field==='platforms'?!raffle?.config.platforms.includes(platform!):!raffle?.config[field],
     ...(field==='platforms'?{visiblePlatforms:connection.demo?['demo']:connection.available}:{}) });
   const settingsSummary = [
-    targetSummary(selected, connection.demo),
+    platformSummary,
     subscribersOnly ? "구독자·멤버십" : "전체 시청자",
     excludeWinners ? "당첨자 제외" : "중복 당첨 허용",
     timerEnabled ? (timerValid(true, seconds) ? `${seconds}초 후 종료` : "타이머 확인 필요") : "타이머 꺼짐",
-  ].join(" · ");
+  ].filter(Boolean).join(" · ");
   function prepareNext(round: RaffleState) {
     const { timerSeconds, ...conditions } = round.config;
     changeScreen(() => {
@@ -542,22 +524,21 @@ export function RafflePage({
       {view === "setup" || !raffle ? (
         <div className="audience-setup tool-setup screen-enter">
           <section className="audience-editor tool-composer">
+            <h1 className={next ? "tool-title" : "tool-title workspace-title"}>{next ? "다음 모집 준비" : "시청자 추첨"}</h1>
             <div className="tool-heading">
-              <h1>{next ? "다음 모집 준비" : "시청자 추첨"}</h1>
+              <label htmlFor={titleId}>추첨 제목</label>
               <HelpTip label="시청자 추첨 안내">같은 플랫폼 계정은 한 번만 참여합니다. 모집 중에도 추첨할 수 있고, 모집 종료 후에도 다시 뽑을 수 있습니다.</HelpTip>
               <CharacterToggle enabled={characterEnabled} disabled={busy} onChange={enabled => void run("raffle-character-set", { enabled })} />
             </div>
-            <label>
-              추첨 제목
-              <input
-                aria-label="추첨 제목"
-                placeholder="예: 오늘 함께할 시청자를 뽑아요"
-                maxLength={100}
-                value={title}
-                disabled={frozen}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
+            <input
+              id={titleId}
+              aria-label="추첨 제목"
+              placeholder="예: 오늘 함께할 시청자를 뽑아요"
+              maxLength={100}
+              value={title}
+              disabled={frozen}
+              onChange={(e) => setTitle(e.target.value)}
+            />
             <div className="entry-method">
               <span className="field-caption">참여 방식</span>
               <div className="segmented-buttons">
@@ -626,10 +607,10 @@ export function RafflePage({
             </ToolSettings>
             <div className="audience-form-bottom">
               {next && <p className="audience-form-error">새 모집을 시작하면 이전 명단과 당첨 기록이 지워집니다.</p>}
-              {(error || !ready || !timerValid(timerEnabled, seconds)) && <p role="status" className="audience-form-error">
-                {error || (!ready ? "연결된 방송 채팅을 선택하세요." : "자동 종료 시간을 1초~24시간으로 설정하세요.")}
+              {(error || !timerValid(timerEnabled, seconds)) && <p role="status" className="audience-form-error">
+                {error || "자동 종료 시간을 1초~24시간으로 설정하세요."}
               </p>}
-              <button
+              {!frozen && needsConnection ? <ConnectPlatformButton onClick={connection.onSettings} /> : <button
                 className="primary"
                 disabled={frozen ? busy : !canStart}
                 onClick={() =>
@@ -638,7 +619,7 @@ export function RafflePage({
               >
                 <Icon name="play" size={17} />{" "}
                 {frozen ? "모집 현황 보기" : next ? "새 모집 시작" : "참여자 모집 시작"}
-              </button>
+              </button>}
               {raffle && !frozen && (
                 <button
                   className="secondary"
@@ -799,7 +780,7 @@ export function DonationPage({
       (p) => supportsDonation(p) && (p !== "chzzk" || currency === "KRW"),
     ),
   };
-  const { selected, ready } = useTargets(applicable, platforms);
+  const { selected, ready, needsConnection, summary: platformSummary } = useTargets(applicable, platforms);
   const frozen = !!poll?.active;
   useEffect(() => {
     if (!poll) return;
@@ -820,15 +801,14 @@ export function DonationPage({
   const duplicate = new Set(options.map(o => normalizeChoiceLabel(o.text))).size !== options.length;
   const priceValid = validDonationAmount(currency,minimumMicros);
   const valid = ready && complete && options.length <= 4 && !duplicate && prefixValid && priceValid && !Number.isNaN(timerSeconds);
-  const startNotice = error || (complete && !frozen ? !ready ? "연결된 방송 채팅을 선택하세요."
-    : duplicate ? "서로 다른 선택지를 입력하세요."
+  const startNotice = error || (complete && !frozen ? duplicate ? "서로 다른 선택지를 입력하세요."
     : !priceValid ? "유효한 후원 금액을 입력하세요."
     : !prefixValid ? "참여 명령 접두어를 확인하세요."
     : Number.isNaN(timerSeconds) ? "자동 종료 시간을 확인하세요." : "" : "");
-  const settingsSummary = [...(startHidden ? ["결과 가림"] : []), targetSummary(selected, connection.demo),
+  const settingsSummary = [...(startHidden ? ["결과 가림"] : []), platformSummary,
     priceValid ? `${Number(price).toLocaleString("ko-KR", { maximumFractionDigits: 6 })} ${currency}${plural ? "당 1표" : " 이상 · 1인 1표"}` : "금액 확인 필요",
     timerEnabled ? Number.isNaN(timerSeconds) ? "타이머 확인 필요" : `${timerSeconds}초 후 종료` : "타이머 꺼짐",
-  ].join(" · ");
+  ].filter(Boolean).join(" · ");
   function add() {
     if (options.length >= 4 || frozen) return;
     setOptions([...options, { id: nextId.current++, text: "" }]);
@@ -861,9 +841,7 @@ export function DonationPage({
       {view === "setup" || !poll ? (
         <div className="donation-setup tool-setup page-body screen-enter">
           <section className="audience-editor donation-editor tool-composer">
-            <div className="tool-heading">
-              <h1>도네 투표</h1>
-            </div>
+            <h1 className="tool-title workspace-title">도네 투표</h1>
             <label>
               투표 질문
               <input
@@ -885,7 +863,7 @@ export function DonationPage({
                       <input
                         ref={element => { optionInputs.current[index] = element; }}
                         aria-label={"도네 선택지 " + (index + 1)}
-                        placeholder={"선택지 " + (index + 1)}
+                        placeholder="선택지 입력"
                         value={option.text}
                         maxLength={50}
                         disabled={frozen}
@@ -1020,10 +998,11 @@ export function DonationPage({
             </ToolSettings>
             <div className="audience-form-bottom">
               {startNotice && <p className="audience-form-error" role="status">{startNotice}</p>}
+              {!frozen && needsConnection ? <ConnectPlatformButton onClick={connection.onSettings} label={currency === "KRW" ? "플랫폼 연결" : "YouTube 연결"} /> :
               <button className="primary" disabled={frozen ? busy : !valid || busy}
                 onClick={() => frozen ? changeScreen(() => setView("stage")) : void start()}>
                 <Icon name="play" size={17} />{frozen ? "투표 현황 보기" : "도네 투표 시작"}
-              </button>
+              </button>}
               {poll && !frozen && <button className="secondary" onClick={() => changeScreen(() => setView("stage"))}>이전 투표 현황</button>}
               <PollResultsButton kind="donation" />
             </div>

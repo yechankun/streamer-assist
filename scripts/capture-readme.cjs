@@ -111,6 +111,9 @@ app.on("browser-window-created", (_event, window) =>
     };
     const capture = async (name) => {
       await settleUI(window);
+      await delay(380);
+      window.webContents.invalidate();
+      await settleUI(window);
       await assertLayout(window, name);
       fs.writeFileSync(
         path.join(output, name + ".png"),
@@ -119,6 +122,8 @@ app.on("browser-window-created", (_event, window) =>
       console.log("Captured " + name);
     };
     try {
+      window.setOpacity(0);
+      window.showInactive();
       window.webContents.setBackgroundThrottling(false);
       window.setSize(storeCapture ? 1600 : 1280, storeCapture ? 900 : 800);
       window.webContents.debugger.attach("1.3");
@@ -178,7 +183,7 @@ app.on("browser-window-created", (_event, window) =>
       await waitFor(()=>js(()=>document.querySelector(".history-selection strong").textContent==="3개 날짜 선택"),"selected dates");
       await waitFor(()=>js(()=>!document.querySelector(".history-delete").disabled),"selected disk size ready");
       await capture("chat-storage");
-      await js(()=>[...document.querySelectorAll('[role="tab"]')].find(button=>button.textContent==="타임라인").click());
+      await js(()=>[...document.querySelectorAll('[role="tab"]')].find(button=>button.textContent==="개요").click());
 
       await js(() => document.querySelector(".brand").click());
       await capture("home-recording");
@@ -226,7 +231,7 @@ app.on("browser-window-created", (_event, window) =>
       await capture("winner-character");
       await js(() => document.querySelector(".raffle-winner-close").click());
       await call("raffle-stop");
-      if (storeCapture) {
+      {
         await waitFor(() => js(() => !!document.querySelector(".raffle-reset") && !document.querySelector(".raffle-winner-dialog[open]")), "finished raffle actions visible");
         await capture("raffle-closed");
       }

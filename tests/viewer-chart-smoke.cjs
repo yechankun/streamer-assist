@@ -47,7 +47,7 @@ app.on('browser-window-created', (_event, window) => {
       phase = 'hidden chat filters cannot narrow the overview';
       await tab('채팅 통계');
       await js(() => { const input = document.querySelector('[aria-label="분석 종료 분"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '0'); input.dispatchEvent(new Event('input', { bubbles: true })); });
-      await tab('타임라인');
+      await tab('개요');
       await waitFor(async () => (await kpis())[0] === '33명', 'unfiltered overview');
       assert.deepEqual(await kpis(), ['33명', '22명', '33명']);
       phase = 'long graph retains its actual peak and unavailable interval';

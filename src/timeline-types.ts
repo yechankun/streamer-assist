@@ -1,5 +1,5 @@
 import type { ParticipationPlatform } from "./platforms";
-export type TimelineView = "overview" | "records" | "analysis" | "ai" | "replay";
+export type TimelineView = "overview" | "records" | "analysis" | "ai" | "replay" | "video";
 export type TimelineMarker = {
   id: string;
   at: number;

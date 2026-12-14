@@ -41,10 +41,15 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 28px;
+  margin-bottom: 8px;
 }
-.tool-heading h1 {
+.tool-heading label {
   margin: 0 auto 0 0;
+  font-size: calc(14px * var(--text-scale));
+  color: var(--muted);
+}
+.tool-title {
+  margin: 0 0 22px;
   font-size: calc(28px * var(--text-scale));
   font-weight: 650;
   letter-spacing: -0.7px;
@@ -108,7 +113,8 @@
   line-height: 1.6;
 }
 .tool-settings-arrow { display: flex; flex-shrink: 0; transform: rotate(90deg); color: var(--muted); }
-.tool-settings[open] .tool-settings-arrow { transform: rotate(-90deg); }
+.tool-settings[open] .tool-settings-summary { display:none; }
+.tool-settings[open] .tool-settings-arrow { margin-left:auto;transform:rotate(-90deg); }
 .tool-settings-body {
   display: flex;
   flex-direction: column;
@@ -260,5 +266,5 @@
 
 @media (max-height: 760px) {
   .content:has(.tool-setup) { padding-top: 14px; }
-  .tool-heading { margin-bottom: 14px; }
+  .tool-title { margin-bottom: 14px; }
 }

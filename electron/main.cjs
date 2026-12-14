@@ -12,7 +12,12 @@ const {
   clipboard,
   screen,
   powerMonitor,
+  protocol,
 } = require("electron");
+protocol.registerSchemesAsPrivileged([{
+  scheme: "streamer-video", privileges: {standard:true, secure:true, stream:true, corsEnabled:true},
+}]);
+let videoProjects;
 // Prefer smaller heaps for short-lived chat and checkpoint objects. The
 // Electron main isolate already exists, while renderers start later. Keep
 // custom renderer flags intact and never impose a fixed heap limit.
@@ -182,6 +187,9 @@ else {
   });
   app.whenReady().then(async () => {
     records = new RecordStore(app.getPath("userData"), safeStorage);
+    const { VideoProjects } = require("./video-projects.cjs");
+    videoProjects = new VideoProjects(app.getPath("userData"), safeStorage);
+    protocol.handle("streamer-video", request => videoProjects.stream(request));
     stateFile = records.file;
     historyCleaner=new HistoryClear(app.getPath("userData"),safeStorage,records,{
       // Authentication work uses this folder too; it contains no analysis
@@ -748,6 +756,7 @@ async function clearHistory(){
         // now be removed; new captures/results always use canonical paths.
         engine=cleared;platforms.engine=cleared;
         if(replay){replay.engine=cleared;replay.jobs.clear();replay.unreadable=false;replay.loadError='';replay.scheduleError='';}
+        videoProjects.streams.clear();
         ai.clearResults({removeFile:false});speech.close();
         savedRevision=cleared.revision;savedAt=Date.now();persistenceRetryAt=0;recordStoreReady=true;
         setNotice(result.pending?'기록 삭제는 완료했으며 이전 파일 정리를 다시 시도합니다.':'방송·참여·투표 기록을 삭제했습니다.',result.pending?'warning':'status');
@@ -1267,6 +1276,7 @@ ipcMain.handle("assist:window", (event, action) => {
 });
 ipcMain.handle("assist:workspace", async (event, action, payload) => {
   const target = workspace?.owner(event);
+  if (!target && workspace?.isRetired(event)) return {ok:false, error:"창이 이미 닫혔습니다."};
   if (!target) throw new Error("허용되지 않은 요청");
   try { return { ok: true, data: await workspace.handle(target, action, payload) }; }
   catch (error) { if(action==='draft')target.webContents.send('assist:workspace-error',error.message);return { ok: false, error: error.message }; }
@@ -1412,6 +1422,7 @@ ipcMain.on("assist:ai-subscription", (event, observed) => {
 const historyRequests=new (require('./history-requests.cjs').HistoryRequests)();
 ipcMain.handle("assist:call", async (event, action, payload = {}) => {
   const caller = workspace?.owner(event);
+  if (!caller && workspace?.isRetired(event)) return {ok:false, error:"창이 이미 닫혔습니다."};
   if (!caller) throw new Error("허용되지 않은 요청");
   if(action==='timeline-history-cancel'){historyRequests.cancel(caller,payload.readerId);return{ok:true};}
   const isAiAction = action.startsWith("ai-");
@@ -1435,6 +1446,41 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       throw new Error("YouTube 보관 정책 적용 중입니다. 플랫폼 연결에서 정리를 재시도할 수 있습니다.");
     if (readOnly && !["state", "broadcast-profiles", "raffle-reel", "raffle-participants", "ai-state", "ai-model-options", "ai-results-get", "ai-job-status"].includes(action) && historyBusy) throw new Error("선택한 기록을 정리 중입니다.");
     if((historyBusy||dateDeletePrompt)&&action==='start')throw Error('기록 정리가 끝난 뒤 방송 기록을 시작하세요.');
+    if (action.startsWith("video-")) {
+      const owner = engine;
+      const session = payload.sessionId === "" ? null : findSession(payload.sessionId);
+      const origin = session?.startedAt;
+      const check = () => {
+        if (owner !== engine || quitting || historyClearing || historyBusy || dateCleanup.pending || caller.isDestroyed() ||
+            (session && (session.id !== payload.sessionId || findSession(session.id).startedAt !== origin)))
+          throw Error("방송 기록이 변경되었습니다. 영상을 다시 열어 주세요.");
+      };
+      check();
+      const options = {projects:videoProjects, session, payload, caller, dialog, check};
+      if (action === "video-index") {
+        return {ok:true, data:videoProjects.saved([null,...(engine.current ? [engine.current] : []),...engine.sessions])};
+      }
+      if (action === "video-copy") {
+        const clip = videoProjects.clip(videoProjects.read(session), payload.clipId);
+        const text = require("./video-analysis.cjs").editText(clip,payload.itemId);
+        clipboard.writeText(text);
+        return {ok:true,data:true};
+      }
+      if (action === "video-export") {
+        return {ok:true, data:await require("./video-analysis.cjs").exportVideoFrames(options)};
+      }
+      if (action === "video-run") {
+        if (aiConsentPrompt) throw Error("전송 확인이 진행 중입니다.");
+        aiConsentPrompt = true;
+        try {
+          const data = await require("./video-analysis.cjs").runVideo({...options, service:ensureAiService()});
+          return {ok:true, data};
+        } finally { aiConsentPrompt = false; }
+      }
+      if (["video-remove","video-relink"].includes(action) && aiService?.currentJob()?.videoId === payload.clipId)
+        throw Error("이 영상의 분석을 먼저 취소해 주세요.");
+      return {ok:true, data:await videoProjects.handle(action, payload, session, options)};
+    }
     if (isAiAction) ensureAiService();
     if (audienceStops.has("raffle") && ["raffle-start", "raffle-reset", "raffle-resume", "raffle-update", "raffle-configure", "raffle-toggle"].includes(action))
       throw Error("모집 마감을 처리 중입니다.");

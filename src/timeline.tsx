@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTabState } from "./workspace-state";
 import { Icon, PlatformIcon } from "./icons";
 import { HelpTip } from "./help-tip";
@@ -20,6 +20,7 @@ import {TimelineParticipants} from './timeline-participants';
 import { HistoryWorkspace, type HistoryTarget } from "./history";
 import { lazy, Suspense } from "react";
 import { PageActivityContext, usePageActive, useRoundActivityClock } from "./activity";
+const VideoEditor = lazy(() => import("./video-editor"));
 const AiAnalysisWorkspace = lazy(() => import("./ai-analysis").then(module => ({default: module.AiAnalysisWorkspace})));
 
 function MarkerNote({text}:{text:string}) {
@@ -139,7 +140,7 @@ function ViewerChart({
           ))}
         </select>
       </div>
-      <div className="viewer-kpis">
+      {known.length > 0 && <div className="viewer-kpis">
         {[
           ["현재", latest],
           ["평균", mean],
@@ -153,7 +154,7 @@ function ViewerChart({
             </strong>
           </div>
         ))}
-      </div>
+      </div>}
       <div className="viewer-chart">
         {known.length ? (
           <div className="viewer-graph">
@@ -203,10 +204,7 @@ function ViewerChart({
         ) : (
           <div className="telemetry-empty">
             <Icon name="activity" size={27} />
-            <strong>시청자 수 데이터를 기다리고 있어요</strong>
-            <span>
-              조회 불가 값은 0명으로 표시하지 않습니다.
-            </span>
+            <strong>시청자 수 데이터가 없습니다</strong>
           </div>
         )}
       </div>
@@ -232,6 +230,7 @@ export function TimelineWorkspace({
   onAction,
   demo,
   onAiSettings,
+  exportControls,
 }: {
   current: TimelineSession | null;
   session?: TimelineSession;
@@ -257,11 +256,16 @@ export function TimelineWorkspace({
   onAction: (action: string, payload?: unknown) => Promise<boolean>;
   demo: boolean;
   onAiSettings?: (functionId?: string) => void;
+  exportControls?: ReactNode;
 }) {
   const [title, setTitle] = useTabState("timeline.title", ""),
     [offset, setOffset] = useTabState("timeline.offset", 0),
     [marker, setMarker] = useTabState("timeline.marker", "");
   const [markerSession, setMarkerSession] = useTabState("timeline.markerSession", session?.id ?? "");
+  const [videos,setVideos] = useState<string[]>([]);
+  const savedLabel=(id:string)=>view==="video" && videos.includes(id) ? "▶ " : "";
+  const videoLabel=(s:TimelineSession)=>savedLabel(s.id)+(s.title || "방송 기록")+" · "+sessionTimeLabel(s);
+  const [standalone, setStandalone] = useTabState("timeline.videoStandalone", false);
   const viewedSession = useRef(session?.id);
   viewedSession.current = session?.id;
   useLayoutEffect(() => {
@@ -324,7 +328,7 @@ export function TimelineWorkspace({
     setEvents([]);
   }, [session?.id]);
   useEffect(() => {
-    if (!pageActive || preparing || !session || !window.assist || (view === "records" || view === "ai" || view === "replay")) return;
+    if (!pageActive || preparing || !session || !window.assist || (view === "records" || view === "ai" || view === "video" || view === "replay")) return;
     let disposed = false, running = false;
     const update = async () => {
       if (disposed || running) return;
@@ -390,8 +394,9 @@ export function TimelineWorkspace({
   const markerIndex = Math.min(markerPage, markerPages - 1);
   useEffect(()=>{if(markerPage!==markerIndex)setMarkerPage(markerIndex);},[markerPage,markerIndex,setMarkerPage]);
   const totals = session?.telemetry;
+  const shortcutLabel = shortcut.replace("CommandOrControl", "Ctrl");
   const status = !autoRecord
-    ? "수동 기록"
+    ? "자동 감지 꺼짐"
     : current
       ? "자동 감지 켜짐"
       : monitoring?.active
@@ -479,6 +484,19 @@ export function TimelineWorkspace({
       </span>
     </label>
   </>;
+  const hasRecording = !!session || !!current || sessions.length > 0;
+  const emptyMessage = view === "analysis" ? "채팅 통계를 볼 방송 기록이 없습니다"
+    : view === "records" ? "저장된 채팅이나 후원이 없습니다"
+    : view === "replay" ? "다시보기를 연결할 방송 기록이 없습니다" : "";
+  const emptyRecording = !hasRecording && emptyMessage && (
+    <div className="telemetry-empty recording-empty">
+      <Icon name={view === "records" ? "message" : "timeline"} size={30} />
+      <strong>{emptyMessage}</strong>
+      <button className="secondary" onClick={() => { onSelect(""); setView("overview"); }}>
+        방송 기록 준비
+      </button>
+    </div>
+  );
   const timelineError = (!preparing && errorScope===requestedScope && error) || monitoring?.error || ((preparing || view !== "overview") && recordStorage?.error);
   return (
     <div className="timeline-workspace page-body">
@@ -489,10 +507,11 @@ export function TimelineWorkspace({
           aria-label="타임라인 화면"
         >
           {[
-            ["overview", "타임라인"],
+            ["overview", "개요"],
             ["records", "채팅·후원"],
             ["analysis", "채팅 통계"],
             ["ai", "AI 분석"],
+            ["video", "영상 편집"],
             ["replay", "다시보기 수집"],
           ].map(([id, name]) => (
             <button
@@ -507,29 +526,33 @@ export function TimelineWorkspace({
         </div>
         <select
           aria-label="방송 기록 선택"
+          title={view==="video" && standalone ? "방송 기록 없이 열기" : !preparing && session ? sessionLabel(session) : undefined}
           style={{ visibility: view === "records" || (!sessions.length && !current) ? "hidden" : undefined }}
-          disabled={view === "records"}
-          value={selected}
-          onChange={(e) => onSelect(e.target.value)}
+          disabled={view === "records" || !hasRecording}
+          value={view === "video" ? standalone ? "@video" : session?.id ?? "" : selected}
+          onChange={(e) => {
+            const value = e.target.value;
+            setStandalone(value === "@video");
+            if (value !== "@video") onSelect(value);
+          }}
         >
-          <option value="">{view === "overview" && !current ? "방송 준비" : "현재 / 최근 방송"}</option>
+          {view === "video" ? current && <option value={current.id}>{videoLabel(current)}</option>
+            : <option value="">{view === "overview" && !current ? "방송 준비" : current ? "현재 방송" : "최근 방송"}</option>}
+          {view === "video" && <option value="@video">{savedLabel("@video")}방송 기록 없이 열기</option>}
           {sessions.map((s) => (
             <option key={s.id} value={s.id} title={sessionLabel(s)}>
-              {sessionLabel(s)}
+              {view === "video" ? videoLabel(s) : sessionLabel(s)}
             </option>
           ))}
         </select>
+        {exportControls}
       </div>
       {view === "overview" && <section className={"session-card telemetry-session" + (preparing ? " timeline-preparation" : "")}>
         <div className="session-top">
           <div>
             {preparing ? <span className="recording-symbol"><Icon name="timeline" size={24}/></span> : <span className="session-label">
-              <i className={current ? "dot green" : "dot"} />
-              {session?.recordingMode === "automatic"
-                ? "자동 기록"
-                : current
-                  ? "방송 기록"
-                  : "방송 세션"}
+              <i className={active ? "dot green" : "dot"} />
+              {active ? current.recordingMode === "automatic" ? "자동 기록" : "수동 기록" : "지난 방송"}
               {demo && " · 테스트"}
               {session && <> · <time dateTime={new Date(session.startedAt).toISOString()}>{sessionTimeLabel(session)}</time></>}
             </span>}
@@ -538,7 +561,9 @@ export function TimelineWorkspace({
             </h2>
           </div>
           <div className="telemetry-session-actions">
-            <button
+            {current && !active ? (
+              <button className="text-button" onClick={() => onSelect(current.id)}>현재 기록으로 이동</button>
+            ) : <button
               className="auto-detection-control"
               role="switch"
               aria-label="자동 방송 감지"
@@ -550,8 +575,13 @@ export function TimelineWorkspace({
             >
               <i className={autoRecord ? "dot green" : "dot"} />
               {preparing && autoRecord ? "자동 감지 · " : ""}{status}
-            </button>
+            </button>}
             {!preparing && <div className="clock">{timecode(duration)}</div>}
+            {active && <div className="telemetry-live-row">
+              <button className="secondary" disabled={busy} onClick={() => void onAction("stop", { sessionId: current.id })}>
+                <Icon name="stop" size={15} /> 기록 종료
+              </button>
+            </div>}
           </div>
         </div>
         {!current ? (
@@ -573,35 +603,21 @@ export function TimelineWorkspace({
               <Icon name="play" size={15} /> 방송 기록 시작
             </button>
           </div>
-        ) : active ? (
-          <div className="telemetry-live-row">
-            <span>
-              {current.recordingMode === "automatic" ? "자동 기록" : "수동 기록"}
-              {" · "}{shortcut.replace("CommandOrControl", "Ctrl")} 마커
-            </span>
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => void onAction("stop", { sessionId: current.id })}
-            >
-              <Icon name="stop" size={15} /> 기록 종료
-            </button>
-          </div>
-        ) : <button className="text-button" onClick={() => onSelect(current.id)}>현재 기록으로 이동</button>}
+        ) : null}
         {preparing && session && <button className="recent-record" onClick={() => onSelect(session.id)}>
           <span>최근 방송</span><strong>{session.title}</strong><span aria-hidden="true">→</span>
         </button>}
       </section>}
       {view === "overview" && !preparing && <div className="telemetry-stat-strip">
         {[
-          ["마커", markers.length],
-          ["저장할 채팅", totals?.chats ?? (active ? chatCount : 0)],
+          ["채팅", totals?.chats ?? (active ? chatCount : 0)],
           ["후원", totals?.donations || 0],
           ["참여 시청자", totals?.participants || analysis.uniqueParticipants],
         ].map(([name, value]) => (
           <div key={String(name)}>
             <span>{name}</span>
             <strong>{Number(value).toLocaleString()}</strong>
+            {name === "채팅" && active && recentCount > 0 && <span>최근 10초 {recentCount.toLocaleString()}건</span>}
           </div>
         ))}
         {(recordStorage?.error || (recordStorage?.pending ?? 0) > 0) && <span
@@ -642,7 +658,7 @@ export function TimelineWorkspace({
                 <Icon name="bookmark" size={16} /> 기억할 순간{" "}
                 <span className="count">{markers.length}</span>
               </h2>
-              {active && <span className="tag">{recentCount}개 / 10초</span>}
+              {active && <kbd className="marker-shortcut" title="마커 단축키">{shortcutLabel}</kbd>}
               {session && markers.length > 0 && (
                 <button
                   className="text-button"
@@ -654,7 +670,7 @@ export function TimelineWorkspace({
                 </button>
               )}
             </div>
-            <div className="marker-form">
+            {active && <div className="marker-form">
               <input
                 aria-label="마커 메모"
                 value={marker}
@@ -675,7 +691,7 @@ export function TimelineWorkspace({
               >
                 <Icon name="plus" size={15} /> 마커
               </button>
-            </div>
+            </div>}
             <div className="telemetry-marker-area" ref={markerArea}>
               {markers.length ? (
                 markers
@@ -699,11 +715,10 @@ export function TimelineWorkspace({
               ) : (
                 <div className="telemetry-empty">
                   <Icon name="timeline" size={28} />
-                  <strong>첫 번째 순간을 기다리고 있어요</strong>
-                  <span>단축키와 마커 버튼으로 기억할 순간을 남기세요.</span>
+                  <strong>저장된 마커가 없습니다</strong>
                 </div>
               )}
-              <div className="telemetry-pagination">
+              <div className="telemetry-pagination" hidden={markerPages <= 1}>
                 <button
                   disabled={markerIndex === 0}
                   onClick={() => setMarkerPage(markerIndex - 1)}
@@ -724,13 +739,17 @@ export function TimelineWorkspace({
           </section>
         </div>
       )}
-      {historyVisited.current && <PageActivityContext.Provider value={pageActive&&view==="records"}><div style={{display:view==="records"?"contents":"none"}}>
+      {emptyRecording}
+      {hasRecording && historyVisited.current && <PageActivityContext.Provider value={pageActive&&view==="records"}><div style={{display:view==="records"?"contents":"none"}}>
         <HistoryWorkspace sessions={sessions} current={current} scope={historyScope} setScope={setHistoryScope} contentRevision={recordStorage?.contentRevision||0}
           target={historyTarget} onTargetApplied={()=>setHistoryTarget(null)} onDeleted={()=>setRefresh(n=>n+1)}/>
       </div></PageActivityContext.Provider>}
       {view === "replay" && <Suspense fallback={<div className="empty-state" role="status">다시보기 화면을 준비하고 있습니다.</div>}><ReplayWorkspace session={session} state={replayState} drafts={replayDrafts} setDrafts={setReplayDrafts} onChanged={()=>setRefresh(n=>n+1)}/></Suspense>}
+      {view === "video" && <Suspense fallback={<div className="empty-state">영상을 준비하고 있습니다.</div>}>
+        <VideoEditor onProjects={setVideos} key={standalone ? "" : session?.id || ""} session={standalone ? undefined : session} onSettings={onAiSettings} />
+      </Suspense>}
       {view === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 분석 화면을 준비하고 있습니다.</div>}><AiAnalysisWorkspace session={session} sessions={sessions} recordsRevision={recordStorage?.contentRevision || 0} onSettings={onAiSettings} chosenId={aiChosenId} onChosenIdChange={setAiChosenId} resultAnchor={aiResultAnchor} onResultAnchorChange={setAiResultAnchor} /></Suspense>}
-      {view === "analysis" && (
+      {view === "analysis" && hasRecording && (
         <div className="telemetry-analysis">
           {filters}
           <div className="analysis-columns">
@@ -803,10 +822,10 @@ export function TimelineWorkspace({
                 onSelect={(key,name)=>openHistory(key,query,'',name)}/>
               <section className="panel ai-data-panel">
                 <h2>
-                  <Icon name="export" size={17} /> AI용 데이터 내보내기
+                  AI 분석용 JSONL
                 </h2>
                 <small className="export-scope">{[from||to?`${from||0}~${to||"끝"}분`:"전체 시간",platform?label(platform):"모든 플랫폼",participant?"선택한 시청자":"",query?`검색: ${query}`:"",kind!=="all"?kind==="chat"?"채팅":"후원":""].filter(Boolean).join(" · ")}</small>
-                <p>채팅·후원·제목·메모 원문을 JSONL로 저장합니다. <HelpTip label="분석 데이터 구성">시점·통계·화자 키·역할·시청자 수·마커를 포함합니다. 가명 파일에는 검색어를 따로 저장하지 않습니다. 본문에 적힌 개인정보는 그대로 남습니다.</HelpTip></p>
+                <p>채팅·후원·제목·메모 원문이 그대로 저장됩니다. <HelpTip label="분석 데이터 구성">시점·통계·화자 키·역할·시청자 수·마커를 포함합니다. 가명 파일에는 검색어를 따로 저장하지 않습니다. 본문에 적힌 개인정보는 그대로 남습니다.</HelpTip></p>
                 <label className="identity-option">
                   <input
                     type="checkbox"
@@ -817,8 +836,8 @@ export function TimelineWorkspace({
                 </label>
                 <small>
                   {includeIdentity
-                    ? "공개 닉네임·ID와 검색어를 포함합니다."
-                    : "닉네임 가명화 · 공개 계정 ID 제외 · 화자 키 유지"}
+                    ? "검색어도 파일에 포함됩니다."
+                    : "닉네임은 가명으로 저장하고 계정 ID는 뺍니다."}
                 </small>
                 <button
                   className="primary"

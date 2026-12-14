@@ -57,13 +57,35 @@ export function ReplayWorkspace({session,state,onChanged,drafts,setDrafts}:{sess
     setMessage(data.warnings.length?data.warnings.join(' '):!data.sources.length?"연결된 방송에서 찾은 영상이 없습니다.":'');
   };
   const add=()=>{try{const video={...replayVideo(url,session?.startedAt||Date.now()),selectionOrigin:'manual' as const};if(!sources.some(source=>replaySourceKey(source)===replaySourceKey(video)))setSources([...sources,video]);setUrl("");setMessage("");input.current?.focus();}catch(e){setMessage((e as Error).message);}};
-  const statusLabel=job?job.status==="completed"?(job.lastOperation==="analysis"||!job.sources.length?"분석 완료":job.hasExcludedDates?"삭제 날짜 제외":"가져오기 완료"):statuses[job.status]||job.status:session?.endedAt?"영상 선택":"방송 종료 후 사용";
+  const tools = !!current?.tools.length && (
+    <details className="replay-tool-settings">
+      <summary>다운로드 도구 관리</summary>
+      <div className="replay-tools">
+        {current.tools.map(t => (
+          <div key={t.platform}>
+            <div>
+              <strong>{t.name}</strong>
+              <small>{t.version} · {t.installed ? "설치됨" : "필요할 때 다운로드"}</small>
+            </div>
+            <button className="secondary small" disabled={t.busy || running || otherRunning}
+              onClick={() => void act(t.installed ? "replay-tool-remove" : "replay-tool-install", {platform: t.platform})}>
+              {t.busy ? "다운로드 중" : t.installed ? "제거" : "다운로드"}
+            </button>
+          </div>
+        ))}
+      </div>
+      <small>도구는 앱 전용 경로에서 사용하며 영상 파일은 저장하지 않습니다.</small>
+    </details>
+  );
+  const error = message || job?.error || job?.discoveryWarnings?.join(" ") || current?.error;
+  const warning = error && <p className="replay-error" role="alert">{error}</p>;
+  if (!session) return <div className="replay-setup">{warning}{tools}</div>;
+  const statusLabel=job?job.status==="completed"?(job.lastOperation==="analysis"||!job.sources.length?"분석 완료":job.hasExcludedDates?"삭제 날짜 제외":"가져오기 완료"):statuses[job.status]||job.status:session.endedAt?"수집 준비":"방송 종료 후 수집";
   return <div className="replay-workspace">
-    <section className="panel replay-heading"><div><h2><Icon name="timeline" size={18}/> 방송 종료 후 채팅 수집</h2><p>방송 당시의 마커·시청자 수에 다시보기 채팅을 연결합니다.</p></div><span className="pill">{statusLabel}</span></section>
     <div className="replay-grid"><section className="panel replay-sources"><div className="replay-section-title"><h3>다시보기 영상</h3><button className="secondary small" disabled={busy||running||!session?.endedAt} onClick={()=>void findSources()}>연결된 방송에서 찾기</button></div>
-      <p className="config-hint">다시보기 수집은 Twitch·치지직을 지원합니다. YouTube는 방송 중 실시간 저장을 이용하세요.</p>
-      <form className="replay-add" onSubmit={e=>{e.preventDefault();add();}}><input ref={input} aria-label="다시보기 영상 주소" placeholder="Twitch·치지직 다시보기 URL" value={url} disabled={running} onChange={e=>setUrl(e.target.value)}/><button className="secondary" disabled={running||!url.trim()}>추가</button></form>
-      <div className="replay-source-list">{sources.length?sources.map((s,i)=><div className="replay-source" key={replaySourceKey(s)}><PlatformIcon platform={s.platform} size={20}/><div><strong>{s.title||s.url}</strong><label>영상 시작 시각 <input type="datetime-local" step="0.001" aria-label={`영상 ${i+1} 시작 시각`} value={replayLocalTime(s.startedAt)} disabled={running} onChange={e=>{const at=replayTime(e.target.value,s.startedAt);if(Number.isFinite(at))setSources(sources.map((r,n)=>n===i?{...r,startedAt:at,startTimeEdited:true,draftStartEdited:true}:r));}}/></label></div><button className="icon-button" aria-label={`영상 ${i+1} 제거`} disabled={running} onClick={()=>setSources(sources.filter((_,n)=>n!==i))}><Icon name="close" size={16}/></button></div>):<div className="telemetry-empty"><Icon name="timeline" size={26}/><strong>방송의 다시보기를 선택하세요</strong><span>하루에 여러 영상이 생긴 경우 하나씩 추가할 수 있습니다.</span></div>}</div>
+      <p className="config-hint">치지직·Twitch를 지원합니다. YouTube 채팅은 방송 중에만 저장됩니다.</p>
+      <form className="replay-add" onSubmit={e=>{e.preventDefault();add();}}><input ref={input} aria-label="다시보기 영상 주소" placeholder="다시보기 URL" value={url} disabled={running} onChange={e=>setUrl(e.target.value)}/><button className="secondary" disabled={running||!url.trim()}>추가</button></form>
+      <div className="replay-source-list">{sources.length?sources.map((s,i)=><div className="replay-source" key={replaySourceKey(s)}><PlatformIcon platform={s.platform} size={20}/><div><strong>{s.title||s.url}</strong><label>영상 시작 시각 <input type="datetime-local" step="0.001" aria-label={`영상 ${i+1} 시작 시각`} value={replayLocalTime(s.startedAt)} disabled={running} onChange={e=>{const at=replayTime(e.target.value,s.startedAt);if(Number.isFinite(at))setSources(sources.map((r,n)=>n===i?{...r,startedAt:at,startTimeEdited:true,draftStartEdited:true}:r));}}/></label></div><button className="icon-button" aria-label={`영상 ${i+1} 제거`} disabled={running} onClick={()=>setSources(sources.filter((_,n)=>n!==i))}><Icon name="close" size={16}/></button></div>):<div className="telemetry-empty"><span>영상이 여러 개라면 주소를 하나씩 추가하세요.</span></div>}</div>
       <div className="replay-controls">
         <label>수집 속도 <select value={speed} disabled={running} onChange={e=>setSpeed(e.target.value)}><option value="1">가볍게 · 초당 1회</option><option value="2">기본 · 초당 2회</option><option value="5">빠르게 · 초당 5회</option></select></label>
         <label><input type="checkbox" checked={analyze} disabled={running} onChange={e=>setAnalyze(e.target.checked)}/> 가져온 뒤 통계·하이라이트 계산</label>
@@ -74,11 +96,19 @@ export function ReplayWorkspace({session,state,onChanged,drafts,setDrafts}:{sess
           <button className="secondary" disabled={busy||running||otherRunning||!session?.endedAt} onClick={()=>void act("replay-analyze",{sessionId:session?.id})}>저장한 기록 분석</button>
         </div>
       </div>
-    </section><section className="panel replay-status"><h3>수집 상태</h3><div className="replay-numbers"><span>채팅<strong data-replay-chats>{job?.sources.length?job.savedChats?.toLocaleString()??"—":0}</strong></span><span>후원<strong data-replay-donations>{job?.sources.length?job.savedDonations?.toLocaleString()??"—":0}</strong></span><span>영상<strong>{job?.sources.filter(s=>s.completed).length||0} / {job?.sources.length||sources.length}</strong></span></div>
-      {(message||job?.error||job?.discoveryWarnings?.length||current?.error)&&<p className="replay-error" role="alert">{message||job?.error||job?.discoveryWarnings?.join(' ')||current?.error}</p>}
+    </section><section className="panel replay-status"><div className="replay-heading"><h3>수집 상태</h3><span className="pill">{statusLabel}</span></div>
+      {job && <div className="replay-numbers"><span>채팅<strong data-replay-chats>{job?.sources.length?job.savedChats?.toLocaleString()??"—":0}</strong></span><span>후원<strong data-replay-donations>{job?.sources.length?job.savedDonations?.toLocaleString()??"—":0}</strong></span>{job.sources.length > 0 && <span>영상<strong>{job.sources.filter(s=>s.completed).length} / {job.sources.length}</strong></span>}</div>}
+      {warning}
       {job?.progress?.message&&running&&<p className="replay-progress">{job.progress.message}</p>}
-      <div className="replay-note"><strong>다시보기에 남은 채팅</strong><p>삭제된 영상·채팅과 제공되지 않는 메시지는 가져올 수 없습니다. 플랫폼 내부 조회 경로는 변경될 수 있으며 전체 전달을 보장하지 않습니다.</p><p>시청자 수와 실시간 투표·추첨은 방송 중에만 기록합니다. 후원 정보는 다시보기에서 제공되는 범위만 포함합니다.</p></div>
-      <h3>선택 다운로드 도구</h3><div className="replay-tools">{current?.tools.map(t=><div key={t.platform}><div><strong>{t.name}</strong><small>{t.version} · {t.installed?"설치됨":"필요할 때 다운로드"}</small></div><button className="secondary small" disabled={t.busy||running||otherRunning} onClick={()=>void act(t.installed?"replay-tool-remove":"replay-tool-install",{platform:t.platform})}>{t.busy?"다운로드 중":t.installed?"제거":"다운로드"}</button></div>)}</div><small>영상 파일은 다운로드하지 않습니다. 도구는 앱 전용 경로에서만 사용합니다.</small>
+      <div className="replay-note">
+        <p>영상에 남은 채팅과 후원을 방송 타임라인에 연결합니다.</p>
+        <details>
+          <summary>수집 범위와 제한</summary>
+          <p>삭제된 영상·채팅과 플랫폼이 제공하지 않는 내용은 가져올 수 없습니다. 플랫폼 변경으로 일부 메시지가 누락될 수 있습니다.</p>
+          <p>시청자 수와 투표·추첨은 방송 중에만 기록합니다.</p>
+        </details>
+      </div>
+      {tools}
     </section></div>
   </div>;
 }

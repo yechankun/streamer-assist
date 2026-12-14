@@ -390,6 +390,9 @@
   font-weight: 700;
   white-space: pre;
 }
+.wheel-frame.spinning .roulette-disc text {
+  transition: transform 180ms ease-out;
+}
 .wheel-rim {
   fill: var(--surface-raised);
   stroke: var(--border-hover);
@@ -476,7 +479,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(170px, 230px);
+  grid-template-columns: minmax(0, 1fr) min(32vw, max(230px, calc(208px * var(--text-scale))));
   gap: 30px;
 }
 .roulette-legend {
@@ -509,9 +512,14 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: pre;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .roulette-legend li > b {
+  flex: none;
   font-size: calc(11px * var(--text-scale));
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -586,7 +594,7 @@
   }
   .roulette-stage-main {
     gap: 16px;
-    grid-template-columns: minmax(0, 1fr) 190px;
+    grid-template-columns: minmax(0, 1fr) min(33vw, max(190px, calc(180px * var(--text-scale))));
   }
 }
 @media (max-height: 760px) {

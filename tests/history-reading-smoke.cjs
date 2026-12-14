@@ -41,7 +41,7 @@ app.once('browser-window-created',(_,win)=>{win.setOpacity(0);win.webContents.se
     assert.deepEqual(failures,[]);assert.equal(engine.current.id,live.id);await call('stop',{sessionId:live.id});
     console.log('PASS: another recording cannot refresh or truncate a finished archive; a failed latest refresh retries the head rather than pagination.');
     phase='marker page on cloned and returned timeline';win.setSize(1240,850);const markers=engine.start('marker page transfer',0,Date.now()-1000);
-    for(let i=0;i<32;i++)engine.mark('Marker '+i,'manual',null,markers.startedAt+i);await call('stop',{sessionId:markers.id});await click('.telemetry-tabs [role=tab]','타임라인');
+    for(let i=0;i<32;i++)engine.mark('Marker '+i,'manual',null,markers.startedAt+i);await call('stop',{sessionId:markers.id});await click('.telemetry-tabs [role=tab]','개요');
     await waitFor(()=>js(id=>[...document.querySelector('[aria-label="방송 기록 선택"]').options].some(option=>option.value===id),markers.id),'marker recording option');
     await js(id=>{const select=document.querySelector('[aria-label="방송 기록 선택"]');select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));},markers.id);await settleUI(win);
     await click('.telemetry-marker-area .telemetry-pagination button','다음');await click('.telemetry-marker-area .telemetry-pagination button','다음');

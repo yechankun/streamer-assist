@@ -38,7 +38,7 @@ app.on('browser-window-created',(_event,win)=>{
       await assertLayout(main,'scoped export');
       if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==='1')fs.writeFileSync(path.join(__dirname,'../release/export-scope-fixed.png'),(await main.webContents.capturePage()).toPNG());
       phase='editing timeline from the marker panel';
-      await click(main,'타임라인');
+      await click(main,'개요');
       const timelineFile=path.join(profile,'timeline.md');
       dialog.showSaveDialog=async(_caller,options)=>{saveOptions=options;return{canceled:false,filePath:timelineFile};};
       await click(main,'시간표만 저장');

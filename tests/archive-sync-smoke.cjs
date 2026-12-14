@@ -51,7 +51,9 @@ app.on('browser-window-created',(_event,win)=>{
       manager.store.cancelAnalysis=async()=>{analysisGate?.reject(Error('fixture analysis cancelled'));analysisGate=null;return originalCancel();};
       await ws(main,'open',{id:'timeline'});await select(main,'방송 기록 선택',live.id);await click(main,'다시보기 수집');
       await waitFor(()=>ui(main,root=>!!root.querySelector('.replay-workspace')),'replay view');
-      phase='analysis-only status and replay count';assert.equal(await imported(main),'0');
+      phase='analysis-only status and replay count';
+      assert.equal(await ui(main,root=>!!root.querySelector('.replay-numbers')),false,'no replay counters before a job exists');
+      assert.equal(await ui(main,root=>root.querySelector('.replay-heading .pill')?.textContent),'수집 준비');
       await click(main,'저장한 기록 분석');await waitFor(async()=>(await job(live.id))?.status==='completed','live analysis');
       await waitFor(()=>ui(main,root=>root.querySelector('.replay-heading .pill')?.textContent==='분석 완료'),'analysis-only label');assert.equal(await imported(main),'0');
       phase='late discovery is scoped to its original recording';

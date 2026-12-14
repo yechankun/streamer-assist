@@ -5,11 +5,11 @@ const { siteConfig } = require("./site-config.cjs");
 const { alternateLinks, websiteStructuredData } = require("./site-seo.cjs");
 
 function homePage(english, publicUrl) {
-  const captureVersion = "0.4.15";
+  const captureVersion = "0.4.17";
   const t = (ko, en) => english ? en : ko;
   const privacy = english ? "privacy.en.html" : "privacy.html";
   const guide = "https://github.com/yechankun/streamer-assist/blob/main/docs/" + (english ? "user-guide.md" : "user-guide.ko.md");
-  const description = t("치지직·YouTube·Twitch의 방송 채팅을 기록하고 추첨·투표·룰렛을 진행하는 Windows 데스크톱 앱입니다.", "A Windows desktop app for broadcast chat archives, viewer raffles, polls and weighted roulette across CHZZK, YouTube and Twitch.");
+  const description = t("치지직·YouTube·Twitch 채팅을 기록하고, 시청자 추첨·투표·룰렛을 진행하세요. PC의 녹화본에서 장면을 골라 AI로 편집 아이디어를 얻을 수 있습니다.", "Archive chat and run raffles, polls and roulette on Windows for CHZZK, YouTube and Twitch. Review your recording and get AI editing ideas from selected stills.");
   const pageUrl = publicUrl + (english ? "index.en.html" : "");
   const shareTitle = "Streamer Assist — " + t("방송 기록과 시청자 참여", "Broadcast archives and audience tools");
   const shareImage = publicUrl + "assets/" + (english ? "social-preview.en.png" : "social-preview.png");
@@ -84,6 +84,16 @@ function homePage(english, publicUrl) {
       <div class="screen-pair">
         <figure class="app-preview"><a href="assets/screenshots/timeline-ready.png"><img src="assets/screenshots/timeline-ready.png" width="1280" height="800" loading="lazy" alt="${t("방송 감지 상태와 기록 시작 버튼이 보이는 방송 전 타임라인", "Pre-stream timeline with broadcast detection and the start recording button")}"></a><figcaption>${t("방송 전 타임라인", "Before the stream")}</figcaption></figure>
         <figure class="app-preview"><a href="assets/screenshots/ai-analysis.png"><img src="assets/screenshots/ai-analysis.png" width="1280" height="800" loading="lazy" alt="${t("분석 질문 옆에 저장된 시청자 반응 분석 결과가 열린 화면", "A question about viewer reactions alongside a saved analysis result")}"></a><figcaption>${t("AI 분석 결과", "Saved AI analysis")}</figcaption></figure>
+      </div>
+    </section>
+    <section id="video" class="section" aria-labelledby="video-title">
+      <div class="section-heading"><p class="eyebrow">${t("영상 편집", "Video review")}</p>
+        <h2 id="video-title">${t("녹화본에서 다시 쓸 장면을 찾으세요.", "Find the moments worth keeping.")}</h2>
+        <p>${t("방송 시각에 맞춰 구간을 고르고 메모를 남기세요. 선택한 장면으로 AI에 편집 아이디어를 물어보고, 같은 회차를 열어 이어서 작업할 수 있습니다.", "Line up a local recording with the broadcast, mark a range and add notes. Ask for editing ideas from selected stills and pick up where you left off by reopening the broadcast.")}</p>
+      </div>
+      <div class="screen-pair">
+        <figure class="app-preview"><a href="assets/screenshots/video-workspace.png"><img src="assets/screenshots/video-workspace.png" width="1280" height="800" loading="lazy" alt="${t("녹화본의 방송 위치와 선택 구간, 전송 전 확인하는 장면 목록", "Local recording with the selected range and stills ready for review")}"></a><figcaption>${t("구간과 장면 선택 · 예시 영상", "Range and frame selection · sample footage")}</figcaption></figure>
+        <figure class="app-preview"><a href="assets/screenshots/video-ideas.png"><img src="assets/screenshots/video-ideas.png" width="1280" height="800" loading="lazy" alt="${t("시각을 눌러 녹화본을 탐색하는 편집 아이디어 예시", "Sample editing suggestions with timestamps that seek to the matching scene")}"></a><figcaption>${t("시각별 편집 아이디어 · 예시 답변", "Timed editing ideas · sample response")}</figcaption></figure>
       </div>
     </section>
     <section id="workspace" class="section" aria-labelledby="workspace-title">

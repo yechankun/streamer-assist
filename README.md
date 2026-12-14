@@ -13,7 +13,7 @@
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/live-poll-light.png">
     <img src="docs/assets/screenshots/live-poll.png" width="1080" alt="Live number vote showing the chat command and vote count for each of four games">
   </picture>
-  <p><sub>Captured in v0.4.11 with sample data. The app interface is Korean.</sub></p>
+  <p><sub>Captured in v0.4.17 with sample data. The app interface is Korean.</sub></p>
 </div>
 
 ## Features
@@ -22,10 +22,11 @@
 - **Involve your viewers** — Run viewer raffles, number votes, supported donation votes and weighted roulette.
 - **[Split your workspace](docs/user-guide.md#windows-and-chat)** — Keep a raffle open while you check the timeline in another window.
 - **Review the stream** — Search chat and inspect activity. Optionally analyze selected records with a connected AI.
+- **[Plan edits](docs/user-guide.md#video-editing-ideas)** — Match your recording to the broadcast timeline, save timed notes and revisit AI suggestions by broadcast.
 
 Arrange tools across tabs and windows, and adjust text size to suit your screen.
 
-Use fullscreen with F11 or the toolbar button. Raffle names flow by their individual lengths with platform icons and −/+ size controls. Click a viewer to follow their public chat. The roster speaker saves automatic reading of viewer and winner messages; chat-window speakers share that saved setting. The optional face icon presents the winner as a modular pixel character with coordinated colors, speech bubbles and a subtle breathing idle; your choice is saved. Control slot-reel, roulette and winner-celebration effects under **설정 → 일반 → 추첨·룰렛 연출**. With speech enabled, the viewer and winner dialogs wait about 0.8 seconds, read the last displayed message once, then read incoming chat. After recruitment closes, resume with the same roster or reset the raffle. See the [v0.4.16 release notes](docs/releases/v0.4.16.md).
+Use fullscreen with F11 or the toolbar button. Raffle names flow by their individual lengths with platform icons and −/+ size controls. Click a viewer to follow their public chat. The roster speaker saves automatic reading of viewer and winner messages; chat-window speakers share that saved setting. The optional face icon presents the winner as a modular pixel character with coordinated colors, speech bubbles and a subtle breathing idle; your choice is saved. Control slot-reel, roulette and winner-celebration effects under **설정 → 일반 → 추첨·룰렛 연출**. With speech enabled, the viewer and winner dialogs wait about 0.8 seconds, read the last displayed message once, then read incoming chat. After recruitment closes, resume with the same roster or reset the raffle. See the [v0.4.17 release notes](docs/releases/v0.4.17.md).
 
 
 Choose live archive, deferred analysis or post-broadcast replay collection in **Settings → Broadcast recording**. Available Twitch/CHZZK replay chat can be merged per video. YouTube retains originals received through the official live API in every mode; full ended-chat collection is unavailable. Live viewer samples and participation remain independent. See [capture modes and official post-broadcast retrieval limits](docs/timeline-data.md).
@@ -78,7 +79,7 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
   <img src="docs/assets/demos/winner-celebration.gif" width="960" height="600" alt="Raffle winner celebration with fireworks, confetti and the winner's chat">
 </picture>
 
-*Recorded in v0.4.11 with sample chat.*
+*Recorded in v0.4.17 with sample chat.*
 
 <table>
   <tr>
@@ -93,6 +94,10 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
     <td width="50%"><a href="docs/assets/screenshots/donation-vote.png"><img src="docs/assets/screenshots/donation-vote.png" alt="Donation commands and the totals for each choice"></a><br><strong>Donation vote</strong><br>Viewers enter the command beside their choice in a donation message.</td>
     <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="A viewer-reaction question beside a saved analysis result"></a><br><strong>AI analysis</strong><br>Ask about a broadcast and revisit saved results.</td>
   </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/screenshots/video-workspace.png"><img src="docs/assets/screenshots/video-workspace.png" alt="Choose a video range"></a><br><strong>Choose a video range</strong><br>Check broadcast time and select stills from a sample recording.</td>
+    <td width="50%"><a href="docs/assets/screenshots/video-ideas.png"><img src="docs/assets/screenshots/video-ideas.png" alt="Timed editing ideas"></a><br><strong>Timed editing ideas</strong><br>Select a timestamp in the sample response to revisit the scene.</td>
+  </tr>
 </table>
 
 [More chat, AI, tab and settings screens](docs/assets/screenshots/README.md)
@@ -101,7 +106,7 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
 
 ## Before you use it
 
-- The app does not record video/audio. Automatic highlights are editing candidates found from chat reactions.
+- Open your own recording for video review. With your approval, video analysis sends up to 16 selected stills, timestamps, your request and an optional excerpt from a previous answer. The app does not record or upload video or audio.
 - Donation voting uses supported CHZZK and YouTube messages. Twitch native polls and Bits donation voting are unsupported.
 - Archives are encrypted on your PC. Exports are ordinary files. Running optional AI analysis sends the selected records to the assigned external CLI/API.
 
