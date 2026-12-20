@@ -41,7 +41,11 @@ app.once('browser-window-created',(_,main)=>{
           const catalog=store.catalog.bind(store),gates=[],confirmed=Promise.withResolvers(),answer=Promise.withResolvers();let dialogs=0;
           store.catalog=async(...args)=>{const value=await catalog(...args),gate=Promise.withResolvers();gates.push(gate);await gate.promise;return value;};
           dialog.showMessageBox=async()=>{if(++dialogs===1){confirmed.resolve();return answer.promise;}return{response:0};};
-          const payload={sessionId:session.id,dates,token:calendar.token},first=raw(main,'timeline-delete-dates',payload),secondRequest=raw(second,'timeline-delete-dates',payload);
+          const payload={sessionId:session.id,dates,token:calendar.token},first=raw(main,'timeline-delete-dates',payload);
+          // Both previews must overlap, but IPC from different windows has no
+          // guaranteed order. Keep the first dialog paired with the first request.
+          await waitFor(()=>gates.length===1,'first pending preview');
+          const secondRequest=raw(second,'timeline-delete-dates',payload);
           await waitFor(()=>gates.length===2,'two pending previews');gates[0].resolve();await confirmed.promise;gates[1].resolve();
           let conflict,attempt;try{conflict=await secondRequest;attempt=await raw(second,'start',{title:'must stay blocked'});}finally{answer.resolve({response:0});await first;store.catalog=catalog;dialog.showMessageBox=async()=>({response:1});}
           if(engine.current)await call(main,'stop',{sessionId:engine.current.id});

@@ -69,10 +69,14 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},8500
         assert.ok(initial.current.duration===24000);
         assert.equal(initial.current.file,undefined);assert.ok(!JSON.stringify(initial).includes(profile));
         assert.equal(await js(()=>document.querySelectorAll(".v-shots img").length),12);
-        const handle=await js(()=>{
-          const rect=document.querySelector('.v-film [data-handle="end"]').getBoundingClientRect();
-          return {x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2),width:document.querySelector(".v-film").getBoundingClientRect().width};
+        const endHandle=()=>js(()=>{
+          const element=document.querySelector('.v-film [data-handle="end"]');
+          const rect=element.getBoundingClientRect();
+          const x=Math.round(rect.x+rect.width/2),y=Math.round(rect.y+rect.height/2);
+          if(document.elementFromPoint(x,y)!==element)throw Error("Trim handle is not reachable");
+          return {x,y,width:document.querySelector(".v-film").getBoundingClientRect().width};
         });
+        let handle=await endHandle();
         const mouse=(type,x,pressed)=>win.webContents.sendInputEvent({type,x,y:handle.y,button:"left",clickCount:1,modifiers:pressed?["leftButtonDown"]:[]});
         mouse("mouseMove",handle.x,false);
         mouse("mouseDown",handle.x,true);mouse("mouseUp",handle.x,false);
@@ -89,18 +93,30 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},8500
         await click(".v-align");await click(".video-sync button:nth-of-type(2)");
         await click(".v-shots button:nth-child(4)");await click(".video-cuts button");
         await until(".v-shots button");await click(".v-shots button:nth-child(3)");
-        await js(()=>document.querySelector(".v-film").addEventListener("pointerdown",e=>{
+        handle=await endHandle();
+        await js(()=>document.querySelector('.v-film [data-handle="end"]').addEventListener("pointerdown",e=>{
           e.currentTarget.dataset.dragId=String(e.pointerId);
         },{once:true}));
         const originalRange=await js(()=>document.querySelector(".video-cuts .v-stamp").textContent);
-        mouse("mouseMove",handle.x,false);mouse("mouseDown",handle.x,true);mouse("mouseMove",handle.x-moveBy,true);
-        await waitFor(()=>js(original=>document.querySelector(".v-film").dataset.dragId &&
-          document.querySelector(".video-cuts .v-stamp").textContent!==original,originalRange),"temporary trim");
-        await js(()=>{
+        mouse("mouseMove",handle.x,false);mouse("mouseDown",handle.x,true);
+        await waitFor(()=>js(()=>{
           const film=document.querySelector(".v-film");
-          film.dispatchEvent(new PointerEvent("pointercancel",{pointerId:Number(film.dataset.dragId),bubbles:true}));
-        });
-        mouse("mouseUp",handle.x-moveBy,false);
+          const id=film.querySelector('[data-handle="end"]').dataset.dragId;
+          return !!id && film.hasPointerCapture(Number(id));
+        }),"end handle captured the pointer");
+        // A hidden renderer may coalesce a native move until mouseup, which
+        // would commit the drag. Deliver the move and cancel to the captured
+        // pointer explicitly. The preceding drag exercises native mouseup.
+        const dragEvent=type=>js((type,handle)=>{
+          const film=document.querySelector(".v-film");
+          const pointerId=Number(film.querySelector('[data-handle="end"]').dataset.dragId);
+          film.dispatchEvent(new PointerEvent(type,{pointerId,pointerType:"mouse",bubbles:true,
+            buttons:type==="pointermove"?1:0,clientX:handle.x-Math.round(handle.width/4),clientY:handle.y}));
+        },type,handle);
+        await dragEvent("pointermove");
+        await waitFor(()=>js(original=>document.querySelector(".video-cuts .v-stamp").textContent!==original,originalRange),"temporary trim");
+        await dragEvent("pointercancel");
+        mouse("mouseUp",handle.x-Math.round(handle.width/4),false);
         await until(".v-shots img");
         assert.equal(await js(()=>document.querySelector(".video-cuts .v-stamp").textContent),originalRange);
         assert.equal(await js(()=>document.querySelectorAll(".v-shots [aria-pressed=false]").length),1);
