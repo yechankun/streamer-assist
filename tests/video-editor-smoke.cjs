@@ -3,6 +3,17 @@ const assert=require("node:assert/strict"), fs=require("node:fs"), path=require(
 const {waitFor,settleUI}=require("./layout-check.cjs");
 const {fakeComponentManager,loadTestAdapters}=require("./ai-test-adapters.cjs");
 const {makeVideo}=require("./fixtures/video.cjs");
+// Hold only the first trim's reply. The edit has reached disk, but the
+// renderer hasn't received the updated clip when the user clicks "전체".
+const {VideoProjects}=require("../electron/video-projects.cjs");
+const handleVideo=VideoProjects.prototype.handle;
+let releaseTrim;
+const trimReply=new Promise(resolve=>{releaseTrim=resolve;});
+VideoProjects.prototype.handle=async function(action,payload,...args){
+  const result=await handleVideo.call(this,action,payload,...args);
+  if(action==="video-edit" && payload.end!=null && payload.end<24000) await trimReply;
+  return result;
+};
 const profile=process.env.STREAMER_ASSIST_TEST_PROFILE;
 assert.ok(profile);fs.mkdirSync(profile,{recursive:true});app.setPath("userData",profile);
 fs.writeFileSync(path.join(profile,"preferences.json"),JSON.stringify({autoRecord:false,trayEnabled:false}));
@@ -88,7 +99,11 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},8500
         const trimmed=(await load()).current.end;
         assert.equal(trimmed,initial.current.end+Math.round(-moveBy*initial.current.end/handle.width));
         console.log("Trim handle",initial.current.end,"ms retained on click, dragged to",trimmed,"ms");
-        await click(".video-cuts button:nth-last-child(2)");await until(".v-shots button");
+        await click(".video-cuts button:nth-last-child(2)");
+        const reset=await load();
+        releaseTrim();
+        assert.equal(reset.current.end,initial.current.end,"resetting before the trim reply must save the full range");
+        await until(".v-shots button");
         assert.ok(await js(()=>new Set([...document.querySelectorAll(".v-shots img")].map(el=>el.src)).size>6));
         await click(".v-align");await click(".video-sync button:nth-of-type(2)");
         await click(".v-shots button:nth-child(4)");await click(".video-cuts button");

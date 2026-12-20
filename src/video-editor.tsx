@@ -13,6 +13,7 @@ type Clip = {
   start:number; end:number; cursor:number; count?:number; excluded?:number[]; notes:{id:string; text:string; at:number}[]; ideas:Idea[];
 };
 type Project = {clips:{id:string;name:string;ideas:number}[]; current?:Clip; revision:number; canceled?:boolean};
+type CutRange = Pick<Clip,"start"|"end">;
 type Change = (action:string,payload?:Record<string,unknown>)=>Promise<boolean>;
 const presets = [
   ["하이라이트","이 구간에서 눈에 띄는 장면을 골라 컷 순서와 편집 포인트를 제안해 줘."],
@@ -87,8 +88,10 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
   const [cursor,setCursor]=useState(clip.cursor);
   const [playing,setPlaying]=useState(false), [muted,setMuted]=useState(true);
   const [mediaError,setMediaError]=useState("");
-  const [range,setRange]=useState({start:clip.start,end:clip.end});
-  const {start,end}=range;
+  const [pendingCut,setPendingCut]=useState<CutRange>();
+  const [previewCut,setPreviewCut]=useState<CutRange>();
+  const committedCut=pendingCut ?? clip;
+  const {start,end}=previewCut ?? committedCut;
   const [count,setCount]=useState(clip.count || 12);
   const [film,setFilm]=useState<Shot[]>([]), [frames,setFrames]=useState<Shot[]>([]);
   const [excluded,setExcluded]=useState<number[]>(clip.excluded || []);
@@ -136,7 +139,6 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
   useEffect(()=>()=>{savePosition();},[]);
   useEffect(()=>{if(compose)question.current?.focus();},[compose]);
   useEffect(()=>{ if (!active) {player.current?.pause(); savePosition();} },[active]);
-  useEffect(()=>{setRange({start:clip.start,end:clip.end});},[clip.start,clip.end]);
   useEffect(()=>{
     if (!active || !duration || mediaError) return;
     const controller=new AbortController();
@@ -183,11 +185,20 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
     if (video.paused) void video.play().catch(()=>setMediaError("이 영상을 재생할 수 없습니다."));
     else video.pause();
   };
+  const saveCut = (next:CutRange, samples?:{count:number;excluded:number[]})=>{
+    // A slower reply to the previous trim must not undo a newer selection.
+    setPendingCut(next);
+    void change("edit",{...next,...samples}).then(()=>{
+      setPendingCut(current=>current===next ? undefined : current);
+    });
+  };
   const setCut = (a:number,b:number,save=true)=>{
     if(a<0||b>duration||a>=b)return;
-    if (save && (clip.start!==a || clip.end!==b)) setExcluded([]);
-    setRange({start:a,end:b});
-    if(save && (clip.start!==a || clip.end!==b))void change("edit",{start:a,end:b});
+    if(!save) return setPreviewCut({start:a,end:b});
+    setPreviewCut(undefined);
+    if (committedCut.start===a && committedCut.end===b) return;
+    setExcluded([]);
+    saveCut({start:a,end:b});
   };
   function metadata(video:HTMLVideoElement) {
     if (!Number.isFinite(video.duration) || !video.duration) {
@@ -208,10 +219,10 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
     const count=idea.count || 12;
     const hidden=shotTimes(idea.start,idea.end,count).filter(at=>!idea.times.includes(at));
     seek(idea.start);
-    setRange({start:idea.start,end:idea.end});
+    setPreviewCut(undefined);
     setCount(count);
     setExcluded(hidden);
-    void change("edit",{start:idea.start,end:idea.end,count,excluded:hidden});
+    saveCut({start:idea.start,end:idea.end},{count,excluded:hidden});
   }
   const marks = (session?.markers||[]).map(m=>({...m,at:m.at-clip.offset})).filter(m=>m.at>=0 && m.at<=duration);
   const align = (value:number)=>{
@@ -272,7 +283,7 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
           <button onClick={()=>{setZoom(false);setCut(0,duration);}}>전체</button>
           <button aria-pressed={zoom} title="현재 위치 확대" aria-label="현재 위치 확대" onClick={()=>setZoom(!zoom)}><Icon name="search" size={14}/></button>
         </div>
-        <FilmTrack {...{url:clip.url,active,duration,film,cursor,seek,start,end,setCut,zoom,marks:marks.concat(clip.notes.map(n=>({id:n.id,at:n.at,label:n.text,kind:"note",timecode:clock(n.at)})))}}/>
+        <FilmTrack cancelCut={()=>setPreviewCut(undefined)} {...{url:clip.url,active,duration,film,cursor,seek,start,end,setCut,zoom,marks:marks.concat(clip.notes.map(n=>({id:n.id,at:n.at,label:n.text,kind:"note",timecode:clock(n.at)})))}}/>
       </>}
     </div>
     <aside className="video-right">
@@ -376,9 +387,9 @@ function BroadcastTrack({session,clip,cursor,seek}:{session:TimelineSession;clip
 
 type TrackProps={
   url:string;active:boolean;duration:number;film:Shot[];cursor:number;start:number;end:number;zoom:boolean;
-  marks: TimelineSession["markers"];seek:(at:number)=>void;setCut:(a:number,b:number,save?:boolean)=>void;
+  marks: TimelineSession["markers"];seek:(at:number)=>void;setCut:(a:number,b:number,save?:boolean)=>void;cancelCut:()=>void;
 };
-function FilmTrack({url,active,duration,film,cursor,start,end,zoom,marks,seek,setCut}:TrackProps) {
+function FilmTrack({url,active,duration,film,cursor,start,end,zoom,marks,seek,setCut,cancelCut}:TrackProps) {
   const drag=useRef<{id:number; handle:"start"|"end"|"head"; x:number; start:number; end:number; msPerPixel:number} | null>(null);
   const [center,setCenter]=useState(cursor);
   const [detail,setDetail]=useState<Shot[]>([]);
@@ -419,7 +430,7 @@ function FilmTrack({url,active,duration,film,cursor,start,end,zoom,marks,seek,se
     const d=drag.current;
     if (!d || d.id!==e.pointerId) return;
     drag.current=null;
-    if (d.handle!=="head") setCut(d.start,d.end,false);
+    if (d.handle!=="head") cancelCut();
   }
   return <div className="v-track">
     <div className="v-ruler">{[0,1,2,3,4].map(i=><span key={i}>{clock(left+span*i/4)}</span>)}</div>
