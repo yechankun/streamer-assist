@@ -6,13 +6,26 @@ let engine;const pm=require('../electron/platforms.cjs');pm.Platforms=class exte
 const timer=setTimeout(()=>{console.error('Highlight recovery timeout');app.exit(1);},30000);
 app.once('browser-window-created',(_,win)=>{win.setOpacity(0);win.webContents.setBackgroundThrottling(false);win.webContents.once('did-finish-load',async()=>{
  const call=async(a,p={})=>{const r=await win.webContents.executeJavaScript('window.assist.call('+JSON.stringify(a)+','+JSON.stringify(p)+')');assert.ok(r.ok,r.error);return r.data;};
- const burst=(prefix,at)=>{for(let i=0;i<15;i++)engine.ingest({id:prefix+i,platform:'chzzk',userId:'viewer'+i%5,name:'Fixture viewer',text:'ㅋㅋ',timestamp:at},at);};
+ // Cooldown is measured on receipt. Keep this clock exact across the two
+ // processes, and distinguish it from the platform's earlier send time.
+ const chat=(id,viewer,at)=>engine.ingest(
+   {id,platform:'chzzk',userId:'viewer'+viewer,name:'Fixture viewer',text:'ㅋㅋ',timestamp:at-123},
+   at,{roundTimes:{...engine.roundStamp(at),[engine.current.id]:at}}
+ );
+ const burst=(prefix,at)=>{for(let i=0;i<15;i++)chat(prefix+i,i%5,at);};
  const autos=()=>engine.current.markers.filter(marker=>marker.kind==='auto');
  try{
   await win.webContents.executeJavaScript('void window.assist.subscribe(state=>{window.highlightFixtureState=state;})');
-  if(!restart){await call('start',{title:'Highlight boundary'});burst('first-',Date.now());assert.equal(autos().length,1);await call('state');console.log('PASS #117 setup: actual encrypted metadata contains an active recording and one automatic highlight before normal process exit.');}
-  else{assert.ok(engine.current);assert.equal(autos().length,1);const first=engine.current.startedAt+autos()[0].at;burst('inside-',first+1000);assert.equal(autos().length,1,'restart must preserve cooldown');burst('exact-',first+45000);assert.equal(autos().length,1,'the exact 45-second boundary stays suppressed');engine.ingest({id:'after-boundary',platform:'chzzk',userId:'viewer0',text:'ㅋㅋ',timestamp:first+45001},first+45001);assert.equal(autos().length,2);
-   await call('state');assert.equal(await win.webContents.executeJavaScript('window.highlightFixtureState.current.markers.filter(marker=>marker.kind==="auto").length'),2);await call('stop',{sessionId:engine.current.id});await call('start',{title:'Independent next recording'});burst('next-recording-',Date.now());assert.equal(autos().length,1);console.log('PASS #117: actual restart preserves the 45-second suppression, allows the next burst after it and resets detection for a new recording.');}
+  if(!restart){await call('start',{title:'Highlight boundary'});burst('first-',Date.now()+123);assert.equal(autos().length,1);await call('state');console.log('PASS #117 setup: actual encrypted metadata contains an active recording and one automatic highlight before normal process exit.');}
+  else{
+   assert.ok(engine.current);assert.equal(autos().length,1);
+   const first=autos()[0].detectedAt;
+   assert.ok(Number.isFinite(first));
+   assert.equal(engine.lastAuto,first);
+   burst('inside-',first+1000);assert.equal(autos().length,1,'restart must preserve cooldown');
+   burst('exact-',first+45000);assert.equal(autos().length,1,'the exact 45-second boundary stays suppressed');
+   chat('after-boundary',0,first+45001);assert.equal(autos().length,2);
+   await call('state');assert.equal(await win.webContents.executeJavaScript('window.highlightFixtureState.current.markers.filter(marker=>marker.kind==="auto").length'),2);await call('stop',{sessionId:engine.current.id});await call('start',{title:'Independent next recording'});burst('next-recording-',Date.now()+123);assert.equal(autos().length,1);console.log('PASS #117: actual restart preserves the 45-second suppression, allows the next burst after it and resets detection for a new recording.');}
   clearTimeout(timer);app.quit();
  }catch(error){console.error(error.stack);clearTimeout(timer);app.exit(1);}
 });});require('../electron/main.cjs');
