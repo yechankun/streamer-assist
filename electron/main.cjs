@@ -2147,6 +2147,10 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
               if(JSON.stringify(aiService.analysisSelection(payload))!==target)
                 throw new Error("전송 대상 설정이 변경되었습니다. 확인 화면을 다시 열어 주세요.");
               const scope = preview.scope || payload.scope || {};
+              const selectedIds = payload.scope?.sessionIds;
+              const broadcastScope = scope.sessionId ? findSession(scope.sessionId).title :
+                selectedIds ? `선택한 방송 ${selectedIds.length}개 (${selectedIds.slice(0, 3).map(id => sessionLabel(findSession(id))).join(", ")}${selectedIds.length > 3 ? " 외 " + (selectedIds.length - 3) + "개" : ""})` :
+                "전체 방송";
               const relativeScope=scope.from!=null||scope.to!=null?`\n방송 경과 시간: ${timecode(scope.from??0)} ~ ${scope.to==null?"끝":timecode(scope.to)}`:"";
               const mode = selection.config.mode === "cli" ? "CLI" : "API";
               const markerDisclosure = (preview.totalMarkers ? `\n마커 ${preview.sampledMarkers.toLocaleString()}개 샘플 / ${preview.totalMarkers.toLocaleString()}개` : "") +
@@ -2154,7 +2158,7 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
               const choice = await dialog.showMessageBox(caller, {
                 type: "question", buttons: ["취소", "동의하고 분석"], defaultId: 0, cancelId: 0,
                 title: "AI 분석 자료 전송 확인", message: `${selection.provider.name} (${mode})에 선택한 기록과 요청을 보낼까요?`,
-                detail: `모델: ${selection.config.model}\n범위: ${scope.sessionId ? findSession(scope.sessionId).title : "전체 방송"} · ${scope.platform || "전체 플랫폼"} · ${scope.dateFrom || "처음"} ~ ${scope.dateTo || "최근"}${relativeScope}\n전송 자료: ${preview.sampledEvents.toLocaleString()}건 샘플 / ${preview.totalEvents.toLocaleString()}건, 약 ${Math.ceil(preview.bytes / 1024)}KB${markerDisclosure}\n식별 정보: ${payload.includeIdentity === true ? "공개 닉네임·계정 ID 포함" : "닉네임 가명화·공개 계정 ID 제외"}\n\n분석 요청: ${aiService.redact(payload.prompt || "").slice(0, 600)}\n\n채팅·후원 본문은 원문이며 본문 안의 개인정보는 자동으로 제거되지 않습니다. Google 토큰과 AI API 키는 분석 자료에 포함하지 않습니다. 실행 시점에 선택 범위의 기록이 추가될 수 있습니다. 제공자·CLI의 보관 및 데이터 사용 조건은 별도로 적용되며 앱에서 결과를 삭제해도 그 사본이 삭제되지는 않습니다.`,
+                detail: `모델: ${selection.config.model}\n범위: ${broadcastScope} · ${scope.platform || "전체 플랫폼"} · ${scope.dateFrom || "처음"} ~ ${scope.dateTo || "최근"}${relativeScope}\n전송 자료: ${preview.sampledEvents.toLocaleString()}건 샘플 / ${preview.totalEvents.toLocaleString()}건, 약 ${Math.ceil(preview.bytes / 1024)}KB${markerDisclosure}\n식별 정보: ${payload.includeIdentity === true ? "공개 닉네임·계정 ID 포함" : "닉네임 가명화·공개 계정 ID 제외"}\n\n분석 요청: ${aiService.redact(payload.prompt || "").slice(0, 600)}\n\n채팅·후원 본문은 원문이며 본문 안의 개인정보는 자동으로 제거되지 않습니다. Google 토큰과 AI API 키는 분석 자료에 포함하지 않습니다. 실행 시점에 선택 범위의 기록이 추가될 수 있습니다. 제공자·CLI의 보관 및 데이터 사용 조건은 별도로 적용되며 앱에서 결과를 삭제해도 그 사본이 삭제되지는 않습니다.`,
               });
               if (choice.response !== 1) { data = { canceled: true }; break; }
               if (historyBusy || JSON.stringify(aiService.analysisSelection(payload)) !== target)

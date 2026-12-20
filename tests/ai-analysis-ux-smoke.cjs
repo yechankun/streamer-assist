@@ -87,6 +87,7 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
           const closed=previewCalls;await field('[aria-label="AI 분석 요청"]','Escape로 닫은 범위도 적용되지 않아야 합니다');await waitFor(()=>previewCalls>closed,'preview after Escape');
           assert.equal(lastPreview.scope.platform,undefined);
           await click('[aria-label="AI 분석 범위 변경"]');await field('[aria-label="AI 분석 플랫폼"]','chzzk');
+          await click('.ai-scope-options button');
           await field('[aria-label="AI 분석 시작 시점"]','1');await click('.ai-scope-dialog .primary');
           await waitFor(()=>lastPreview.scope.platform==='chzzk'&&lastPreview.scope.from===60000,'applied scope');
         });
@@ -173,6 +174,60 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
           await waitFor(()=>js(id=>[...document.querySelector('[aria-label="저장된 AI 분석"]').options].some(row=>row.value===id),id),'format result option');
           await field('[aria-label="저장된 AI 분석"]',id);await waitFor(async()=>(await body())?.includes('이름'),'formatted body');assert.equal(await body(),responseText);
           const selected=await js(()=>{const pre=document.querySelector('.ai-result-reader pre'),range=document.createRange(),selection=window.getSelection();range.selectNodeContents(pre);selection.removeAllRanges();selection.addRange(range);const clipboard=new DataTransfer();const event=new ClipboardEvent('copy',{clipboardData:clipboard,bubbles:true,cancelable:true});pre.dispatchEvent(event);const text=clipboard.getData('text/plain');selection.removeAllRanges();return text;});assert.equal(selected,responseText);responseText=longText;
+        });
+        await check('broadcast toggles select only the named recordings for preview, disclosure and execution',async()=>{
+          const record=async(title,days,live=false)=>{
+            const at=Date.now()-days*86400000-120000;
+            const row=engine.start(title,0,at);
+            engine.ingest({id:'event-'+days,platform:'chzzk',userId:'fixture',text:'sample-'+days,timestamp:at+1000},at+1000);
+            if(!live)await call('stop',{sessionId:row.id});
+            return row;
+          };
+          const old=await record('시청자 참여 게임 · 결승전',3);
+          await record('주말 합동 방송',2);
+          const previous=await record('신작 게임 첫인상',1);
+          const live=await record('시청자와 함께하는 저녁 토크',0,true);
+          await call('state');await selectSession(previous);
+          const open='[aria-label="AI 분석 범위 변경"]',all='[aria-label="방송 전체 선택"]';
+          const list='.ai-broadcast-list button',apply='.ai-scope-dialog .primary';
+          await click(open);
+          const rows=await js(()=>[...document.querySelectorAll('.ai-broadcast-list button')].map(b=>[
+            b.querySelector('.ai-broadcast-title').textContent,b.querySelector('time').textContent,b.getAttribute('aria-checked')]));
+          assert.deepEqual(rows.slice(0,2).map(([title,,checked])=>[title,checked]),[[live.title,'false'],[previous.title,'true']]);
+          assert.ok(rows.every(([,date])=>/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(date)));
+          await click(all);await click(all);
+          assert.equal(await js(s=>document.querySelector(s).disabled,apply),true);
+          await click(list+':first-child');await click(list+':nth-child(4)');
+          const verifyLayout=async name=>{
+            await settleUI(win);
+            const rect=await js(()=>{
+              const dialog=document.querySelector('.ai-scope-dialog'), box=dialog.getBoundingClientRect();
+              return {x:Math.floor(box.x)-8,y:Math.floor(box.y)-8,width:Math.ceil(box.width)+16,height:Math.ceil(box.height)+16,
+                clips:dialog.scrollWidth>dialog.clientWidth+1||dialog.querySelector('.primary').getBoundingClientRect().bottom>innerHeight};
+            });
+            assert.equal(rect.clips,false);
+            if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==='1'){
+              const {clips,...crop}=rect;
+              fs.writeFileSync(path.join(__dirname,'../release/'+name+'.png'),(await win.webContents.capturePage(crop)).toPNG());
+            }
+          };
+          await verifyLayout('ai-broadcast-toggles');
+          win.setContentSize(900,650);await call('text-scale-set',{scale:150});
+          await waitFor(()=>js(()=>document.documentElement.dataset.textScale==='150'),'enlarged scope dialog');
+          await click('.ai-scope-options button');await verifyLayout('ai-broadcast-filters');
+          await call('text-scale-set',{scale:100});win.setSize(1240,850);
+          await click(apply);
+          await waitFor(()=>js(()=>document.querySelector('.ai-preview strong')?.textContent==='2 / 2건'),'only two chat entries');
+          assert.deepEqual(lastPreview.scope.sessionIds,[live.id,old.id]);
+          await click(open);await click(all);await click('[aria-label="AI 분석 범위 닫기"]');
+          const before=service.latestJobId;
+          await click('.ai-submit-row .primary');await waitFor(()=>service.latestJobId!==before,'selected recordings job');
+          const job=service.jobs.get(service.latestJobId);await job.completion;
+          assert.equal(job.status,'completed');
+          assert.deepEqual(job.scopeSessionIds,[live.id,old.id]);assert.deepEqual(job.preview.scope.sessionIds,[live.id,old.id]);
+          assert.match(consentDetail,/선택한 방송 2개/);assert.ok(consentDetail.includes(live.title)&&consentDetail.includes(old.title));
+          assert.ok(!consentDetail.includes(previous.title));
+          await call('stop',{sessionId:live.id});
         });
         await assertLayout(win,'AI analysis metadata and scope');
         if(failures.length)throw Error(failures.join('\n'));

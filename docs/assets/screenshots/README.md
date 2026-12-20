@@ -3,6 +3,10 @@
 샘플 데이터로 촬영한 실제 앱 화면입니다. 보고 싶은 화면을 눌러 원본 크기로 확인하세요.
 Actual app screens with synthetic data. Choose a picture to open it at full resolution.
 
+**v0.4.19 · 2026-12-20** [방송 선택](ai-scope.png)에서 제목과 날짜를 확인하고 세 회차를 고른 모습과 [저장된 분석 결과](ai-analysis.png)를 새로 촬영했습니다.
+
+**v0.4.19 · 2026-12-20** The [broadcast picker](ai-scope.png) shows three recordings selected by title and date. The [analysis view](ai-analysis.png) shows a saved sample answer.
+
 **v0.4.18 · 2026-12-20** [AI 연결 설정](ai-connection.png)과 [모듈 관리](ai-module.png)를 새로 촬영했습니다. 아래 화면에 표시된 여섯 서비스의 연결 모듈을 설치하고 로그인 전 상태에서 캡처했습니다.
 
 **v0.4.18 · 2026-12-20** The new [connection settings](ai-connection.png) and [connector management](ai-module.png) screenshots show all six connectors installed before sign-in.
@@ -26,8 +30,8 @@ Actual app screens with synthetic data. Choose a picture to open it at full reso
 
 [제품 소개 / Overview](../../../README.md) · [사용 가이드 / User guide](../../user-guide.ko.md)
 
-v0.4.18에서 바뀐 화면은 [릴리즈 노트](../../releases/v0.4.18.md)에서 확인할 수 있습니다.
-The [release notes](../../releases/v0.4.18.md) describe the interface changes in v0.4.18.
+v0.4.19에서 바뀐 화면은 [릴리스 노트](../../releases/v0.4.19.md)에서 확인할 수 있습니다.
+The [release notes](../../releases/v0.4.19.md) describe the interface changes in v0.4.19.
 
 The winner dialogue was recaptured with the updated toolbar. The palette board shows one outfit in its original colors and eight palettes, captured in v0.4.6.
 

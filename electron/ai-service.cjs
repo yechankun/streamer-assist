@@ -6,9 +6,10 @@ const { StringDecoder } = require("node:string_decoder");
 const {clipUtf8}=require('./ai-text.mjs');
 const { CredentialVault } = require("./oauth.cjs");
 const catalog = require("./ai-catalog.cjs");
+const { validUsage } = require("./ai-api.cjs");
 const assignments = require("./ai-assignments.cjs");
 const { compareVersions } = require("./ai-components.cjs");
-const { buildAiContext, normalizeRequest, normalizeScope, API_CONTEXT_LIMIT, CLI_CONTEXT_LIMIT } = require("./ai-context.cjs");
+const { buildAiContext, normalizeRequest, normalizeScope, selectAiSessions, API_CONTEXT_LIMIT, CLI_CONTEXT_LIMIT } = require("./ai-context.cjs");
 const { readCliQuota } = require("./ai-quota.cjs");
 const { CliProfileManager, PROFILE_SCHEMA_VERSION, PROTECTED_PLAN_ENV } = require("./ai-profile.cjs");
 let usageHelpers = null;
@@ -1340,7 +1341,7 @@ class CommonAiService {
     const key = this.getCredentials()[provider.id];
     if (mode === "api" && !key) throw new Error("API 키를 먼저 저장하세요.");
     if (mode === "cli" && descriptor.provider.cliApiKeyEnv && !key) throw new Error("이 CLI 연결에는 저장한 API 키가 필요합니다.");
-    const selectedSessions = typeof context.sessions === "function" ? context.sessions(scope.sessionId) : [];
+    const selectedSessions = typeof context.sessions === "function" ? selectAiSessions(context.sessions(scope.sessionId), scope) : [];
     const job = this.startJob({ providerId: provider.id, providerName: trimText(this.redact(provider.name),160), adapterComponentId: binding.componentId, customApiProvider: binding.apiProvider, mode, model, effort,
       ...(selection.functionId ? { functionId: selection.functionId, assignmentSource: selection.assignmentSource } : {}),
       ...(context.video ? { videoId:context.video.clipId } : {}),
@@ -1376,7 +1377,7 @@ class CommonAiService {
       const cachedModels = this.settings.modelCache?.[provider.id]?.[job.mode]?.models || [];
       const cacheVersion = this.settings.modelCache?.[provider.id]?.[job.mode]?.componentVersion;
       if (cacheVersion !== adapterVersion || !cachedModels.some(row => row.id === job.model)) throw new Error("연결 모듈이 변경되었습니다. 설정에서 모델 목록을 다시 조회하세요.");
-      const sessions = context.sessions(job.scope.sessionId);
+      const sessions = selectAiSessions(context.sessions(job.scope.sessionId), job.scope);
       if (!sessions.length) throw new Error("선택한 방송 기록이 없습니다.");
       const modeCap = job.mode === "cli" ? CLI_CONTEXT_LIMIT : API_CONTEXT_LIMIT;
       const video = context.video;
@@ -1423,12 +1424,22 @@ class CommonAiService {
         fs.mkdirSync(jobDirectory, { recursive: false });
         const prompt = combinePrompt(built.prompt);
         const plan = adapter.cli.analysisPlan({ model: job.model, effort: job.effort, prompt, jobDirectory, ...(video ? {imageCount:video.images.length} : {}), verifiedModels: this.modelRows(provider, "cli") });
-        if (!isPlainObject(plan) || !["stdin", "arg"].includes(plan.promptMode) || !Array.isArray(plan.args) || plan.args.some(value => typeof value !== "string" || value.length > 30000 || /[\0\r\n]/.test(value))) throw new Error("Adapter CLI plan is invalid.");
-        this.writeAdapterFiles(jobDirectory, plan.files || []);
+        if (!isPlainObject(plan) || !["stdin", "arg"].includes(plan.promptMode) || !Array.isArray(plan.args)) throw new Error("Adapter CLI plan is invalid.");
+        // The combined transcript is multiline by design. Only its exact, single
+        // argv entry may contain line breaks. The CLI is spawned without a shell.
         const args = plan.args;
+        let promptCount = 0;
+        let argvBytes = 0;
+        for (const value of args) {
+          if (typeof value !== "string" || value.length > 30000 || value.includes("\0")) throw new Error("Adapter CLI plan is invalid.");
+          if (value === prompt) promptCount++;
+          else if (/[\r\n]/.test(value)) throw new Error("Adapter CLI plan is invalid.");
+          argvBytes += Buffer.byteLength(value, "utf8") + 1;
+        }
+        if (promptCount !== (plan.promptMode === "arg" ? 1 : 0)) throw new Error("Adapter CLI plan is invalid.");
+        if (argvBytes > 25000) throw new Error("CLI 입력이 너무 깁니다. 분석 범위를 줄여 주세요.");
+        this.writeAdapterFiles(jobDirectory, plan.files || []);
         if (video) require("./video-analysis.cjs").writeFrameFiles(jobDirectory, video.images, args);
-        const argvBytes = args.reduce((sum, value) => sum + Buffer.byteLength(value, "utf8") + 1, 0);
-        if (argvBytes > 25000 || plan.promptMode === "arg" && !args.some(value => value.includes(prompt)) || plan.promptMode === "stdin" && args.some(value => value === prompt)) throw new Error("CLI prompt plan exceeds the safe command size.");
         const env = this.envFor(provider, key, adapter.provider, adapter);
         if (plan.envVars !== undefined) {
           if (!isPlainObject(plan.envVars) || Object.keys(plan.envVars).length > 16) throw new Error("Adapter environment plan is invalid.");
@@ -1445,7 +1456,11 @@ class CommonAiService {
           adapter, signal: job.controller.signal, jobDirectory,
           onText: value => { if(active()){this.setJobText(job, value); this.emit();} },
           onTruncated: () => { if(active()){job.resultTruncated = true; this.emit();} },
-          onUsage: raw => { if(!active())return;try { job.usage = adapter.api.normalizeUsage({ raw, source: "cli" }) || job.usage; } catch {} this.emit(); },
+          onUsage: raw => {
+            if (!active()) return;
+            job.usage = validUsage(raw) || validUsage(adapter.api.normalizeUsage({ raw, source: "cli" })) || job.usage;
+            this.emit();
+          },
           onQuota: quota => { if (active()&&quota) { this.quotas.set(provider.id, quota); this.emit(); } },
         });
         checkActive();
@@ -1455,7 +1470,9 @@ class CommonAiService {
         if (usageHelpers?.estimateCost) job.cost = usageHelpers.estimateCost({ providerId: provider.id, modelId: job.model, usage: job.usage, pricing: this.pricingFor(provider.id, job.model) });
       }
       if (job.controller.signal.aborted) throw new Error("AI 분석을 취소했습니다.");
-      if (!job.text.trim()) throw new Error("AI CLI가 응답을 반환하지 않았습니다. 런타임을 업데이트하고 다시 시도하세요.");
+      if (!job.text.trim()) throw new Error(job.mode === "api"
+        ? "AI API에서 답변을 받지 못했습니다. 선택한 모델과 AI 연결 모듈을 확인하세요."
+        : "CLI에서 최종 답변을 받지 못했습니다. 설정에서 AI 연결 모듈과 CLI 버전을 확인하세요.");
       job.status = "completed";
       job.progress = 1;
       job.finishedAt = new Date().toISOString();
@@ -1518,7 +1535,16 @@ class CommonAiService {
         try { event = JSON.parse(line); } catch { return; }
         if (!isPlainObject(event) || !adapter?.cli || typeof adapter.cli.parseEvent !== "function") return;
         let parsed;
-        try { parsed = adapter.cli.parseEvent({ event }); } catch { providerFailure = true; return; }
+        try {
+          parsed = adapter.cli.parseEvent({ event });
+          // Installed Codex adapters through 0.2.0 only recognize camelCase.
+          // Retry just an unhandled final answer, leaving all errors and tool events intact.
+          if (adapter.provider?.cliId === "codex" && event.type === "item.completed" &&
+              event.item?.type === "agent_message" && (event.item.phase == null || event.item.phase === "final_answer") &&
+              isPlainObject(parsed) && !Object.keys(parsed).length) {
+            parsed = adapter.cli.parseEvent({ event: { ...event, item: { ...event.item, type: "agentMessage" } } });
+          }
+        } catch { providerFailure = true; return; }
         if (!parsed || typeof parsed !== "object") return;
         if (parsed.quota) { try { onQuota?.(parsed.quota); } catch {} }
         if (parsed.usage) { try { onUsage?.(parsed.usage); } catch {} }
@@ -1574,7 +1600,7 @@ class CommonAiService {
           if (code !== 0) return finishError(new Error(`CLI 요청이 실패했습니다 (종료 코드 ${Number.isInteger(code) ? code : "알 수 없음"}).`));
           return finishError(new Error("CLI가 안전 설정 또는 요청 처리 오류를 보고했습니다. 런타임을 업데이트하고 다시 시도하세요."));
         }
-        if (!finalText.trim()) return finishError(new Error("CLI 응답을 읽지 못했습니다. 런타임을 업데이트하고 다시 시도하세요."));
+        if (!finalText.trim()) return finishError(new Error("CLI에서 최종 답변을 받지 못했습니다. 설정에서 AI 연결 모듈과 CLI 버전을 확인하세요."));
         completed = true;
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);
@@ -2294,7 +2320,7 @@ class CommonAiService {
         const { config } = this.analysisSelection(payload);
         const mode = config.mode;
         const sessionScope = normalizeScope(payload.scope);
-        const sessions = context.sessions(sessionScope.sessionId);
+        const sessions = selectAiSessions(context.sessions(sessionScope.sessionId), sessionScope);
         const built = await this.contextBuilder({ store: context.timelineStore, sessions, scope: sessionScope, includeIdentity: payload.includeIdentity === true, budget: undefined, mode, request: payload.prompt, signal: undefined });
         return built.preview;
       }

@@ -35,10 +35,11 @@ function sampleMessage(platform,id,person,text,timestamp){
     subscriber:person%3===0,roles:person===0?["moderator"]:[],text,timestamp};
 }
 function seedArchive(){
+  const titles = ["시청자 참여전 · 결승", "연습 경기와 팀 추첨", "주말 합동 방송", "시청자 미션 도전", "다시 보는 명장면", "금요일 질문 방송"];
   for(let ago=62;ago>=1;ago-=2){
     const date=new Date();date.setHours(12,0,0,0);date.setDate(date.getDate()-ago);
     const start=date.getTime();
-    engine.start("샘플 방송 · "+date.toLocaleDateString("ko-KR"),0,start);
+    engine.start(titles[ago / 2 - 1] || "샘플 방송 · "+date.toLocaleDateString("ko-KR"),0,start);
     for(let i=0;i<36;i++)engine.ingest(sampleMessage(["chzzk","youtube","twitch"][i%3],"archive-"+ago+"-"+i,i%12,["오늘의 시청자 참여 게임","이 장면 다시 보고 싶어요 ㅋㅋ","다음 라운드는 무엇인가요?"][i%3],start+i*1000),start+3600000,{historical:true});
     engine.stop(start+3600000);
   }
@@ -171,6 +172,14 @@ app.on("browser-window-created", (_event, window) =>
         input.dispatchEvent(new Event("input", {bubbles:true}));
       }, sampleQuestion);
       await capture("ai-analysis");
+      await js(() => document.querySelector('[aria-label="AI 분석 범위 변경"]').click());
+      await waitFor(() => js(() => document.querySelectorAll('.ai-broadcast-list button').length >= 4), "archive choices loaded");
+      for (const index of [1, 2]) {
+        await js(i => document.querySelectorAll('.ai-broadcast-list button')[i].click(), index);
+      }
+      await waitFor(() => js(() => document.querySelectorAll('.ai-broadcast-list [aria-checked="true"]').length === 3), "three sample broadcasts selected");
+      await capture("ai-scope");
+      await js(() => document.querySelector('[aria-label="AI 분석 범위 닫기"]').click());
       await js(()=>[...document.querySelectorAll('.telemetry-tabs [role="tab"]')].find(button=>button.textContent==="다시보기 수집").click());
       await waitFor(()=>js(()=>!!document.querySelector(".replay-workspace")),"replay workspace loaded");
       await capture("replay");

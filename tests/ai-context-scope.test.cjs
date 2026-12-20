@@ -5,6 +5,30 @@ const dayOf = event => new Date(event.timestamp).toISOString().slice(0, 10);
 const unpack = result => JSON.parse(result.prompt.user.split('## Selected timeline data\n')[1]);
 
 const memoryStore = events => ({ dayOf, async *events() { yield* events; } });
+test('explicit multi-broadcast scope excludes other archives before any event or marker is read', async () => {
+  const sessions = ['one','other','two'].map(id => ({ id, startedAt:base,
+    markers:[{id,at:1000,kind:'manual',label:'marker-'+id}] }));
+  const reads = [];
+  const store = { dayOf, async *events(session) {
+    reads.push(session.id);
+    yield { type:'chat',platform:session.id==='other'?'youtube':'chzzk',seq:1,timestamp:base+1000,text:'chat-'+session.id };
+  } };
+  const build = scope => buildAiContext({ store, sessions, scope, request:'Analyze', mode:'cli' });
+  const result = await build({sessionIds:['two','one','two']});
+  assert.deepEqual(reads,['one','two']);
+  assert.deepEqual(result.preview.scope.sessionIds,['one','two']);
+  assert.equal(result.preview.totalEvents,2);
+  assert.equal(result.preview.totalMarkers,2);
+  assert.equal(result.preview.includesYoutube,false);
+  assert.doesNotMatch(result.prompt.user,/marker-other|chat-other/);
+  assert.equal((await build({sessionIds:['one','two']})).preview.scopeKey,result.preview.scopeKey);
+  reads.length=0;
+  for (const sessionIds of [[],null,'one',['one','missing'],['one',''],[42]]) {
+    await assert.rejects(build({sessionIds}),/방송/);
+  }
+  await assert.rejects(build({sessionId:'one',sessionIds:['two']}),/방송/);
+  assert.deepEqual(reads,[]);
+});
 test('a sole question and donation survive thousands of viewer samples and byte-budget pruning', async () => {
   const session = { id: 'rare-question', startedAt: base, markers: [] };
   const events = [{ type:'chat', seq:1, platform:'chzzk', timestamp:base, text:'다음 방송은 언제인가요?' },

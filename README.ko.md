@@ -92,7 +92,7 @@ npm run dev
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/screenshots/donation-vote.png"><img src="docs/assets/screenshots/donation-vote.png" alt="후원 명령어와 각 선택지의 득표수"></a><br><strong>후원 투표</strong><br>시청자는 선택지 옆 명령어를 후원 메시지에 입력합니다.</td>
-    <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="질문 옆에 열린 시청자 반응 분석 결과"></a><br><strong>AI 분석</strong><br>방송에 대해 질문하고 저장한 결과를 다시 읽습니다.</td>
+    <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="질문 옆에 열린 시청자 반응 분석 결과"></a><br><strong>AI 분석</strong><br><a href="docs/assets/screenshots/ai-scope.png">제목과 날짜로 여러 방송을 골라</a> 함께 분석하고 저장한 답변을 다시 읽습니다.</td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/screenshots/video-workspace.png"><img src="docs/assets/screenshots/video-workspace.png" alt="영상 편집 구간 선택"></a><br><strong>영상 편집 구간 선택</strong><br>예시 녹화본에서 방송 시각과 분석할 장면을 확인합니다.</td>

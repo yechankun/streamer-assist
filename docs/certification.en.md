@@ -18,6 +18,8 @@ This Windows desktop app provides broadcast timelines, local chat reaction highl
 
 ## Optional AI connection and analysis checks
 
+To test the picker without signing in, record two short broadcasts with test chat. Open **방송 타임라인 → AI 분석 → 범위 선택**, check the titles and dates, select both broadcasts and click **범위 적용**. Reopen the picker, deselect one row and click **닫기**. Both broadcasts should still be selected. Selecting the range sends no AI request.
+
 1. Choose a service in **설정 → AI 연결 → AI 추가** to download its connector. Check the installed version in **고급 관리**. If installation fails, choose **다시 시도**. These checks require no CLI installation or sign-in.
 2. Sign into the CLI or connect an API key, then retrieve actual available models. Codex, Claude, Grok and Kimi use app-specific login profiles. Antigravity signs in/out of the shared PC session only after **PC 로그인 공유** is explicitly enabled.
 3. Change the AI/model/reasoning dropdowns in **기능별 AI** and verify automatic saving, **그룹 따르기** inheritance and **AI 사용 안 함**. Seven functions in three groups resolve settings in the order individual function → group → overall default. Unavailable connections show their reason.

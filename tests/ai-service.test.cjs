@@ -43,6 +43,101 @@ function testStorage() {
   };
 }
 
+test('Codex JSONL final answers survive split UTF-8 with both installed and current adapters', async t => {
+  const child = new EventEmitter();
+  const service = new CommonAiService(serviceOptions(fixture(t), { spawnImpl: () => child }));
+  t.after(() => service.shutdown());
+  const legacy = { provider:{cliId:"codex"}, cli:{parseEvent:({event}) =>
+    event.type === "item.completed" && event.item?.type === "agentMessage" ? {text:event.item.text} : {}} };
+  for (const adapter of [legacy,providerAdapters.openai,providerAdapters.deepseek]) {
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = {end(){}};
+    const texts = [], answer = "질문 정리 ✅";
+    const result = service.runCli({executable:"fixture",args:[],cwd:service.directory,env:{},adapter,
+      onText:text => texts.push(text)});
+    const lines = [
+      {type:"thread.started"}, {type:"turn.started"},
+      {type:"item.completed",item:{type:"reasoning",text:"not an answer"}},
+      {type:"item.completed",item:{type:"agent_message",phase:"commentary",text:"progress"}},
+      {type:"item.completed",item:{type:"agent_message",phase:"final_answer",text:answer}},
+      {type:"turn.completed",usage:{input_tokens:4903,output_tokens:20}},
+    ].map(row => JSON.stringify(row)).join("\r\n");
+    const bytes = Buffer.from(lines), split = bytes.indexOf("질문")+1;
+    child.stdout.emit("data",bytes.subarray(0,split));
+    child.stdout.emit("data",bytes.subarray(split));
+    child.emit("close",0);
+    assert.equal(await result,answer);
+    assert.deepEqual(texts,[answer]);
+  }
+});
+
+test("CLI analysis passes the multiline broadcast prompt as one argument and keeps usage", async t => {
+  const answer = "한글 답변 ✅";
+  const prompt = {system:"방송을 읽어주세요.", user:'질문 "하나"\n질문 둘\r\n--example\n' + "내용 ".repeat(2500)};
+  const expected = `## Instructions\n${prompt.system}\n\n${prompt.user}`;
+  for (const id of ["anthropic", "google", "xai", "moonshot"]) {
+    const original = providerAdapters[id];
+    const adapter = {...original, cli:{...original.cli, quota:{driver:"unsupported"},
+      parseEvent:()=>({done:true, text:answer, usage:{inputTokens:5012,outputTokens:20,totalTokens:5032}})}};
+    const model = original.pricing[0].modelId;
+    let captured = [];
+    const service = new CommonAiService(serviceOptions(fixture(t), {
+      components:fakeComponentManager({[id]:adapter}),
+      contextBuilder:async()=>({prompt,preview:{bytes:Buffer.byteLength(expected),totalEvents:1,sampledEvents:1}}),
+      spawnImpl(_exe, args) {
+        captured = args;
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.stdin = {end(){child.stdout.emit("data",Buffer.from('{"type":"result"}')); child.emit("close",0);}};
+        return child;
+      },
+    }));
+    t.after(()=>service.shutdown());
+    await service.componentsReady;
+    service.settings.providers[id] = {added:true,enabled:true,mode:"cli",model,effort:"default"};
+    service.settings.modelCache[id] = {cli:{componentVersion:"test-verified",models:[{id:model}]}};
+    const job = service.startJob({providerId:id,mode:"cli",model,effort:"default",scope:{sessionId:"fixture-session"},text:""});
+    await service.executeAnalysis(job,service.provider(id),service.settings.providers[id],"",lifecycleContext());
+    assert.equal(job.status,"completed",id+" "+job.error);
+    assert.deepEqual(captured.filter(arg=>arg.includes("\n")),[expected]);
+    assert.equal(job.text,answer);
+    assert.equal(job.usage?.totalTokens,5032);
+  }
+});
+
+test("CLI analysis rejects extra multiline arguments, NULs, misplaced and repeated prompts before launch", async t => {
+  const source = providerAdapters.anthropic;
+  let plan, launches = 0;
+  const adapter = { ...source, cli: { ...source.cli, quota: { driver: "unsupported" },
+    analysisPlan: ({ prompt }) => ({ promptMode: "arg", files: [], ...plan(prompt) }) } };
+  const service = new CommonAiService(serviceOptions(fixture(t), {
+    components: fakeComponentManager({ anthropic: adapter }),
+    contextBuilder: async () => lifecycleBuilt(),
+    spawnImpl() { launches++; throw new Error("unexpected launch"); },
+  }));
+  t.after(() => service.shutdown());
+  await service.componentsReady;
+  const config = { added: true, enabled: true, mode: "cli", model: "fixture-model", effort: "default" };
+  service.settings.providers.anthropic = config;
+  service.settings.modelCache.anthropic = { cli: { componentVersion: "test-verified", models: [{ id: config.model }] } };
+  for (plan of [
+    p => ({ args: ["--flag\nextra", p] }),
+    p => ({ args: ["--flag\r", p] }),
+    p => ({ args: ["nul\0", p] }),
+    p => ({ args: ["--print=" + p] }),
+    p => ({ args: [p, p] }),
+    p => ({ args: [p], promptMode: "stdin" }),
+    p => ({ args: ["x".repeat(25000), p] }),
+  ]) {
+    const job = service.startJob({ providerId: "anthropic", mode: "cli", model: config.model,
+      effort: "default", scope: { sessionId: "fixture-session" }, text: "" });
+    await service.executeAnalysis(job, service.provider("anthropic"), config, "", lifecycleContext());
+    assert.equal(job.status, "failed");
+    assert.match(job.error, /plan is invalid|입력이 너무 깁니다/);
+  }
+  assert.equal(launches, 0);
+});
+
 test('CLI output arriving after cancellation cannot change text, usage or quota',async t=>{
   const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.stdin={end(){}};child.kill=()=>true;
   const service=new CommonAiService(serviceOptions(fixture(t),{platform:'linux',spawnImpl:()=>child}));t.after(()=>service.shutdown());

@@ -5,7 +5,8 @@ import { Icon } from "./icons";
 import { HelpTip } from "./help-tip";
 import { textScaleEvent } from "./text-size";
 import { aiCall, activeJob, byteSize, jobCostLabel, effortLabels, QuotaDisplay, UsageDisplay, useAiState } from "./ai-common";
-import type { AiJob, AiPreview, AiScope } from "./ai-types";
+import type { AiJob, AiPreview, AiScope, AiSessionSelection } from "./ai-types";
+import { AiScopeDialog } from "./ai-scope-dialog";
 import type { TimelineSession } from "./timeline-types";
 import { paginateResult, pageAtOffset } from "./ai-result";
 import { minuteOffset } from "./minute-offset.mjs";
@@ -29,23 +30,18 @@ function scopeFilters(scope: AiScope) {
     (scope.from != null || scope.to != null) && elapsed(scope.from ?? 0) + " ~ " + (scope.to == null ? "끝" : elapsed(scope.to)),
   ].filter(Boolean);
 }
-export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, onSettings, chosenId, onChosenIdChange:setChosenId, resultAnchor, onResultAnchorChange:setResultAnchor }: {
+export function AiAnalysisWorkspace({ session, sessions, selection, onSelectionChange, recordsRevision = 0, onSettings, chosenId, onChosenIdChange:setChosenId, resultAnchor, onResultAnchorChange:setResultAnchor }: {
   session?: TimelineSession; sessions: TimelineSession[]; recordsRevision?: number; onSettings?: (functionId?: string) => void;
+  selection: AiSessionSelection; onSelectionChange: (value: AiSessionSelection) => void;
   chosenId:string;onChosenIdChange:Dispatch<SetStateAction<string>>;
   resultAnchor:{id:string;offset:number};onResultAnchorChange:Dispatch<SetStateAction<{id:string;offset:number}>>;
 }) {
   const pageActive = usePageActive();
   const { state, error, refresh } = useAiState();
   const [functionId, setFunctionId] = useTabState("analysis.functionId", "chat.custom");
-  const [scopeMode, setScopeMode] = useTabState("analysis.scopeMode", "session"), [platform, setPlatform] = useTabState("analysis.platform", ""), [scopeOpen, setScopeOpen] = useState(false);
-  const scopeDialog = useRef<HTMLDialogElement>(null);
+  const [platform, setPlatform] = useTabState("analysis.platform", ""), [scopeOpen, setScopeOpen] = useState(false);
   const [dateFrom, setDateFrom] = useTabState("analysis.dateFrom", ""), [dateTo, setDateTo] = useTabState("analysis.dateTo", "");
   const [from, setFrom] = useTabState("analysis.from", ""), [to, setTo] = useTabState("analysis.to", "");
-  const [scopeDraft, setScopeDraft] = useState({ mode: scopeMode, platform, dateFrom, dateTo, from, to });
-  const editScope = () => { setScopeDraft({ mode: scopeMode, platform, dateFrom, dateTo, from, to }); setScopeOpen(true); };
-  const applyScope = () => {
-    setScopeMode(scopeDraft.mode); setPlatform(scopeDraft.platform); setDateFrom(scopeDraft.dateFrom); setDateTo(scopeDraft.dateTo); setFrom(scopeDraft.from); setTo(scopeDraft.to); setScopeOpen(false);
-  };
   const [prompt, setPrompt] = useTabState("analysis.prompt", ""), [includeIdentity, setIncludeIdentity] = useTabState("analysis.includeIdentity", false);
   const [composing,setComposing]=useState(false),[promptClipped,setPromptClipped]=useState(false),promptLimitId=useId();
   const composingPrompt=useRef(false);
@@ -81,15 +77,24 @@ export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, on
   const sourceLabel = { function: "개별 기능 설정", group: "그룹 설정", default: "전체 기본 설정", none: "지정되지 않음" }[resolved?.source || "none"];
   const openSettings = () => onSettings?.(functionId);
 
-  const scope: AiScope = useMemo(() => ({ sessionId: scopeMode === "session" ? session?.id : undefined, platform: platform || undefined, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined, from: minuteOffset(from), to: minuteOffset(to) }), [scopeMode, session?.id, platform, dateFrom, dateTo, from, to]);
-  useEffect(() => { if (scopeOpen && scopeDialog.current && !scopeDialog.current.open) scopeDialog.current.showModal(); }, [scopeOpen]);
+  const selectedIds = useMemo(() => Array.isArray(selection) ? new Set(selection) : null, [selection]);
+  const recordings = selectedIds ? sessions.filter(row => selectedIds.has(row.id)) :
+    selection === "all" ? sessions : session ? [session] : [];
+  const validSelection = recordings.length > 0 && (!selectedIds || selectedIds.size === recordings.length);
+  const selectionTitle = !validSelection ? "방송 선택 필요" : selection === "all" ? "전체 방송" :
+    recordings.length === 1 ? recordings[0].title || "방송 기록" : `방송 ${recordings.length}개`;
+  const scope: AiScope = useMemo(() => ({
+    ...(selection === "session" ? { sessionId: session?.id } : Array.isArray(selection) ? { sessionIds: selection } : {}),
+    platform: platform || undefined, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined,
+    from: minuteOffset(from), to: minuteOffset(to),
+  }), [selection, session?.id, platform, dateFrom, dateTo, from, to]);
   const request = useMemo(() => ({ functionId, scope, includeIdentity, prompt }), [functionId, scope, includeIdentity, prompt]);
   const sourceStamp = useRef("");
-  sourceStamp.current = JSON.stringify([recordsRevision, (scopeMode === "session" ? session ? [session] : [] : sessions)
+  sourceStamp.current = JSON.stringify([recordsRevision, recordings
     .map(row => [row.id, row.startedAt, row.telemetry, row.markers])]);
   useEffect(() => {
     setPreview(null); setMessage(""); const current = ++generation.current;
-    if (!pageActive || !available || !promptAllowed || composing || (scopeMode === "session" && !session)) return;
+    if (!pageActive || !available || !promptAllowed || composing || !validSelection) return;
     let active = true, consumed = "";
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
@@ -106,7 +111,7 @@ export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, on
     };
     timer = setTimeout(() => void read(), 220);
     return () => { active = false; clearTimeout(timer); };
-  }, [pageActive, available, functionId, binding?.providerId, binding?.mode, binding?.model, binding?.effort, scope, includeIdentity, prompt, promptAllowed, composing, scopeMode, session?.id]);
+  }, [pageActive, available, functionId, binding?.providerId, binding?.mode, binding?.model, binding?.effort, scope, includeIdentity, prompt, promptAllowed, composing, validSelection]);
   useEffect(() => {
     // Remember an initially automatic selection too. A request started here
     // owns its new ID while refresh is still loading that job's summary.
@@ -137,7 +142,7 @@ export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, on
   }, [pageActive, selectedId, selectedStatus, refresh]);
   const run = async () => {
     if (!available) { openSettings(); return; }
-    if(!promptAllowed||composing)return;
+    if(!promptAllowed||composing||!validSelection)return;
     setPending(true); setMessage("");
     try { const value = await aiCall<{ id?: string; canceled?: boolean }>("ai-run", request); if (value.canceled || !value.id) return; setChosenId(value.id); await refresh(); }
     catch (e) { setMessage((e as Error).message); } finally { setPending(false); }
@@ -161,18 +166,23 @@ export function AiAnalysisWorkspace({ session, sessions, recordsRevision = 0, on
           <textarea aria-label="AI 분석 요청" aria-describedby={showPromptLimit?promptLimitId:undefined} className="ai-prompt" placeholder="30분 이후 시청자들이 가장 많이 물어본 건 뭐야?" value={prompt} maxLength={AI_REQUEST_UNITS} disabled={running} onCompositionStart={()=>{composingPrompt.current=true;setComposing(true);}} onCompositionEnd={e=>{composingPrompt.current=false;setComposing(false);changePrompt(e.currentTarget.value);}} onChange={e => composingPrompt.current?setPrompt(e.target.value):changePrompt(e.target.value)} />
           {showPromptLimit&&<small id={promptLimitId} className="ai-prompt-limit" role={promptClipped||!promptAllowed?'status':undefined}>{!promptAllowed?'입력 한도 초과 · ':promptClipped?'입력 한도 · ':''}{promptBytes.toLocaleString()} / {promptLimit.toLocaleString()}B · {prompt.length.toLocaleString()} / {AI_REQUEST_UNITS.toLocaleString()}자</small>}
         </label>
-        <button className="ai-scope-summary" aria-label="AI 분석 범위 변경" disabled={running} onClick={editScope}><Icon name="timeline" size={14} /><span>{[scopeMode === "session" ? session ? "선택한 방송" : "선택한 방송 없음" : "전체 방송", ...scopeFilters(scope)].join(" · ")}</span><strong>범위 선택</strong></button>
-        {scopeOpen && <dialog ref={scopeDialog} className="panel ai-scope-dialog" aria-label="AI 분석 범위 설정" onCancel={() => setScopeOpen(false)}><div className="panel-heading"><h2>분석할 기록 범위</h2><button className="text-button" aria-label="AI 분석 범위 닫기" onClick={() => setScopeOpen(false)}>닫기</button></div>
-        <div className="ai-scope-grid"><label>기록 범위<select aria-label="AI 분석 기록 범위" value={scopeDraft.mode} onChange={e => setScopeDraft({ ...scopeDraft, mode: e.target.value })} disabled={running}><option value="session">선택한 방송</option><option value="all">전체 방송</option></select></label><label>플랫폼<select aria-label="AI 분석 플랫폼" value={scopeDraft.platform} onChange={e => setScopeDraft({ ...scopeDraft, platform: e.target.value })} disabled={running}><option value="">전체 플랫폼</option><option value="chzzk">치지직</option><option value="youtube">YouTube</option><option value="twitch">Twitch</option><option value="demo">테스트</option></select></label><label>시작 일자<input aria-label="AI 분석 시작 일자" type="date" value={scopeDraft.dateFrom} onChange={e => setScopeDraft({ ...scopeDraft, dateFrom: e.target.value })} disabled={running} /></label><label>종료 일자<input aria-label="AI 분석 종료 일자" type="date" value={scopeDraft.dateTo} onChange={e => setScopeDraft({ ...scopeDraft, dateTo: e.target.value })} disabled={running} /></label><label>시작 시점 · 분<input aria-label="AI 분석 시작 시점" type="number" min="0" step="any" max="10080" value={scopeDraft.from} placeholder="제한 없음" disabled={running} onChange={e => setScopeDraft({ ...scopeDraft, from: e.target.value })} /></label><label>종료 시점 · 분<input aria-label="AI 분석 종료 시점" type="number" min="0" step="any" max="10080" value={scopeDraft.to} placeholder="제한 없음" disabled={running} onChange={e => setScopeDraft({ ...scopeDraft, to: e.target.value })} /></label></div>
-          <p>날짜: PC 시간대 · 시점: 방송 시작 후 경과 분</p><button className="primary" onClick={applyScope}>범위 적용</button></dialog>}
+        <button className="ai-scope-summary" aria-label="AI 분석 범위 변경" disabled={running} onClick={() => setScopeOpen(true)}>
+          <Icon name="timeline" size={14} /><span>{[selectionTitle, ...scopeFilters(scope)].join(" · ")}</span><strong>범위 선택</strong>
+        </button>
+        {scopeOpen && <AiScopeDialog sessions={sessions} currentId={session?.id} selection={selection}
+          filters={{ platform, dateFrom, dateTo, from, to }} running={running} onClose={() => setScopeOpen(false)}
+          onApply={(selected, draft) => {
+            onSelectionChange(selected); setPlatform(draft.platform); setDateFrom(draft.dateFrom);
+            setDateTo(draft.dateTo); setFrom(draft.from); setTo(draft.to); setScopeOpen(false);
+          }} />}
 
         <label className="ai-identity-control"><input type="checkbox" checked={includeIdentity} disabled={running} onChange={e => setIncludeIdentity(e.target.checked)} /> 공개 닉네임·플랫폼 ID 포함</label>
-        {available && <div className="ai-preview" aria-live="polite">{preview ? <><strong>{preview.sampledEvents.toLocaleString()} / {preview.totalEvents.toLocaleString()}건</strong>{!!preview.totalMarkers && <span>마커 {(preview.sampledMarkers ?? preview.totalMarkers).toLocaleString()} / {preview.totalMarkers.toLocaleString()}개</span>}<span>{byteSize(preview.bytes)} · 약 {preview.estimatedTokens.toLocaleString()}토큰</span>{preview.truncated && <small>전체 집계 + 채팅 샘플 · 일부 원문 제외</small>}</> : <small>{scopeMode === "session" && !session ? "선택한 방송 기록 없음" : message ? "기록 미리보기 실패" : "전송할 기록 확인 중"}</small>}</div>}
+        {available && <div className="ai-preview" aria-live="polite">{preview ? <><strong>{preview.sampledEvents.toLocaleString()} / {preview.totalEvents.toLocaleString()}건</strong>{!!preview.totalMarkers && <span>마커 {(preview.sampledMarkers ?? preview.totalMarkers).toLocaleString()} / {preview.totalMarkers.toLocaleString()}개</span>}<span>{byteSize(preview.bytes)} · 약 {preview.estimatedTokens.toLocaleString()}토큰</span>{preview.truncated && <small>전체 집계 + 채팅 샘플 · 일부 원문 제외</small>}</> : <small>{!validSelection ? "분석할 방송을 선택하세요" : message ? "기록 미리보기 실패" : "전송할 기록 확인 중"}</small>}</div>}
         <div className="ai-submit-row"><small>지정된 AI에 기록 원문 전송 · {includeIdentity ? "공개 닉네임·ID 포함" : "닉네임 가명화·공개 ID 제외"}</small>{activeAnalysis ? <button className="secondary" disabled={pending} onClick={async () => {
           setPending(true);
           try { await aiCall("ai-cancel", { id: activeAnalysis.id }); await refresh(); }
           catch (e) { setMessage((e as Error).message); } finally { setPending(false); }
-        }}><Icon name="stop" size={14} /> 분석 중지</button> : <button className="primary" disabled={pending || running || !available || !promptAllowed || composing || !prompt.trim() || !preview || (preview.totalEvents === 0 && !preview.totalMarkers)} onClick={() => void run()}><Icon name="play" size={14} /> {running ? state.job?.videoId ? "영상 분석 중" : "AI 연결 작업 중" : "분석 실행"}</button>}</div>
+        }}><Icon name="stop" size={14} /> 분석 중지</button> : <button className="primary" disabled={pending || running || !available || !promptAllowed || composing || !prompt.trim() || !validSelection || !preview || (preview.totalEvents === 0 && !preview.totalMarkers)} onClick={() => void run()}><Icon name="play" size={14} /> {running ? state.job?.videoId ? "영상 분석 중" : "AI 연결 작업 중" : "분석 실행"}</button>}</div>
       {(message || error) && <div className="ai-inline-message" role="status" title={message || error}>{message || error}</div>}
     </section>
     <section className="panel ai-result-panel">

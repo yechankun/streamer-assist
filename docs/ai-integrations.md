@@ -17,6 +17,14 @@ Connections support Codex, Claude, Grok, Antigravity, DeepSeek and Kimi.
 
 The [AI analysis screen](assets/screenshots/ai-analysis.png) places the function, scope and prompt on the left and results on the right. If no AI is assigned, use **AI 지정하기** in the notice panel to open Settings. **기능별 AI 설정** also opens assignments. The timeline tab bar stays in the same position when switching views.
 
+### Analyze multiple broadcasts
+
+Open **범위 선택** and check the recordings you want by title and date. Filter by platform or expand **날짜·시간** to set a date range or elapsed minutes. Click **범위 적용** to apply your changes, or use **닫기** or Esc to discard them. Selecting recordings sends no data to an external AI service.
+
+![Three broadcasts selected by title and date](assets/screenshots/ai-scope.png)
+
+If an answer went missing or a request failed to start, update the app to 0.4.19 or later. Check the relevant connector under **설정 → AI 연결 → 고급 관리** and update it to 0.2.1 or later. Refresh your model list after updating the connector.
+
 ## Providers
 
 | Mode | Connection | Access and billing |

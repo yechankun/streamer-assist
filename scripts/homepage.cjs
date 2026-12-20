@@ -83,7 +83,7 @@ function homePage(english, publicUrl) {
     <section id="features" class="section" aria-labelledby="features-title"><div class="section-heading"><p class="eyebrow">${t("방송 전부터, 방송이 끝난 뒤까지", "Before, during and after the stream")}</p><h2 id="features-title">${t("필요한 도구를 한곳에.", "The tools you need, in one place.")}</h2></div><div class="feature-grid">${featureCards}</div>
       <div class="screen-pair">
         <figure class="app-preview"><a href="assets/screenshots/timeline-ready.png"><img src="assets/screenshots/timeline-ready.png" width="1280" height="800" loading="lazy" alt="${t("방송 감지 상태와 기록 시작 버튼이 보이는 방송 전 타임라인", "Pre-stream timeline with broadcast detection and the start recording button")}"></a><figcaption>${t("방송 전 타임라인", "Before the stream")}</figcaption></figure>
-        <figure class="app-preview"><a href="assets/screenshots/ai-analysis.png"><img src="assets/screenshots/ai-analysis.png" width="1280" height="800" loading="lazy" alt="${t("분석 질문 옆에 저장된 시청자 반응 분석 결과가 열린 화면", "A question about viewer reactions alongside a saved analysis result")}"></a><figcaption>${t("AI 분석 결과", "Saved AI analysis")}</figcaption></figure>
+        <figure class="app-preview"><a href="assets/screenshots/ai-analysis.png"><img src="assets/screenshots/ai-analysis.png" width="1280" height="800" loading="lazy" alt="${t("분석 질문 옆에 저장된 시청자 반응 분석 결과가 열린 화면", "A question about viewer reactions alongside a saved analysis result")}"></a><figcaption>${t("AI 분석 결과", "Saved AI analysis")} · <a href="assets/screenshots/ai-scope.png">${t("여러 방송 선택하기", "Select multiple broadcasts")}</a></figcaption></figure>
       </div>
     </section>
     <section id="video" class="section" aria-labelledby="video-title">

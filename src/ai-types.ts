@@ -32,6 +32,7 @@ export type AiProvider = {
   login?: AiLogin;
 };
 export type AiScope = { sessionId?: string; sessionIds?: string[]; platform?: string; dateFrom?: string; dateTo?: string; from?: number; to?: number };
+export type AiSessionSelection = "session" | "all" | string[];
 export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarkers?: number; sampledMarkers?: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
 export type AiJob = {
   videoId?: string;

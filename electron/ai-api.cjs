@@ -168,8 +168,21 @@ function newTextWriter(onText) {
   let bytes = 0;
   return {
     get text() { return text; },
-    async append(value) {
+    async append(value, snapshot = false) {
       if (typeof value !== "string" || !value) return;
+      if (snapshot && text) {
+        if (!value.startsWith(text)) {
+          // The progress callback accepts deltas only. The caller uses the
+          // authoritative final text returned by runApi to replace its preview.
+          const size = Buffer.byteLength(value, "utf8");
+          if (size > MAX_OUTPUT_BYTES) throw new ApiError("AI response exceeded the output size limit.");
+          bytes = size;
+          text = value;
+          return;
+        }
+        value = value.slice(text.length);
+        if (!value) return;
+      }
       const size = Buffer.byteLength(value, "utf8");
       if (bytes + size > MAX_OUTPUT_BYTES) throw new ApiError("AI response exceeded the output size limit.");
       bytes += size;
@@ -304,10 +317,7 @@ async function runApi({ provider, adapter, key, model, effort = "default", promp
       catch { throw new ApiError("Provider adapter could not parse a response event."); }
       if (!result || typeof result !== "object" || Array.isArray(result)) return;
       if (result.error || result.incomplete || result.toolRequest) throw new ApiError(result.toolRequest ? "The AI response requested an unsupported tool action." : "AI provider did not complete the response.");
-      if (typeof result.text === "string") {
-        if (result.appendText === false && writer.text) { /* final snapshots must not duplicate streamed deltas */ }
-        else await writer.append(result.text);
-      }
+      if (typeof result.text === "string") await writer.append(result.text, result.appendText === false);
       // parseEvent is the ABI boundary: it returns canonical usage fields.
       // normalizeUsage is reserved for raw CLI payloads and must not be called
       // on an already-normalized API event.
@@ -388,4 +398,4 @@ async function listModels({ provider, adapter, key, signal, fetchImpl } = {}) {
   } finally { scope.close(); }
 }
 
-module.exports = { runApi, listModels, buildApiRequest, ApiError };
+module.exports = { runApi, listModels, buildApiRequest, validUsage, ApiError };

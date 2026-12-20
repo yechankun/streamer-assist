@@ -92,7 +92,7 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/screenshots/donation-vote.png"><img src="docs/assets/screenshots/donation-vote.png" alt="Donation commands and the totals for each choice"></a><br><strong>Donation vote</strong><br>Viewers enter the command beside their choice in a donation message.</td>
-    <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="A viewer-reaction question beside a saved analysis result"></a><br><strong>AI analysis</strong><br>Ask about a broadcast and revisit saved results.</td>
+    <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="A viewer-reaction question beside a saved analysis result"></a><br><strong>AI analysis</strong><br><a href="docs/assets/screenshots/ai-scope.png">Select broadcasts by title and date</a>, ask one question across them and revisit saved answers.</td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/screenshots/video-workspace.png"><img src="docs/assets/screenshots/video-workspace.png" alt="Choose a video range"></a><br><strong>Choose a video range</strong><br>Check broadcast time and select stills from a sample recording.</td>

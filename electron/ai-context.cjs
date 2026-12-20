@@ -40,6 +40,13 @@ function normalizeScope(input = {}) {
     from: input.from == null ? null : Number(input.from),
     to: input.to == null ? null : Number(input.to),
   };
+  if (input.sessionIds !== undefined) {
+    // An explicit selection must never fall back to all recordings.
+    if (scope.sessionId || !Array.isArray(input.sessionIds) || !input.sessionIds.length ||
+        input.sessionIds.some(id => typeof id !== "string" || !id.trim() || id.length > 80))
+      throw new Error("분석할 방송을 선택하세요.");
+    scope.sessionIds = [...new Set(input.sessionIds)].sort();
+  }
   if (scope.dateFrom && scope.dateTo && scope.dateFrom > scope.dateTo)
     throw new Error("날짜 범위를 확인하세요.");
   if (scope.dateFrom && scope.dateTo) {
@@ -50,6 +57,14 @@ function normalizeScope(input = {}) {
   if (scope.to != null && (!Number.isFinite(scope.to) || scope.to < 0)) throw new Error("방송 시간 범위를 확인하세요.");
   if (scope.from != null && scope.to != null && scope.to < scope.from) throw new Error("방송 시간 범위를 확인하세요.");
   return scope;
+}
+
+function selectAiSessions(sessions, scope) {
+  if (!scope.sessionIds) return sessions;
+  const remaining = new Set(scope.sessionIds);
+  const selected = sessions.filter(session => session && remaining.delete(session.id));
+  if (remaining.size) throw new Error("선택한 방송이 삭제되었습니다. 분석 범위를 다시 선택하세요.");
+  return selected;
 }
 
 function normalizeRequest(value,mode='api') {
@@ -153,6 +168,7 @@ function buildAiContext(options) {
 async function readAiContext({ store, sessions, scope: scopeInput, includeIdentity = false, budget, mode = "api", request, signal, onProgress }) {
   if (!store || !Array.isArray(sessions)) throw new Error("방송 기록을 확인할 수 없습니다.");
   const scope = normalizeScope(scopeInput);
+  sessions = selectAiSessions(sessions, scope);
   const userRequest = normalizeRequest(request,mode);
   const maxBytes = mode === "cli" ? CLI_CONTEXT_LIMIT : API_CONTEXT_LIMIT;
   const userBytes = byteLength(userRequest);
@@ -411,6 +427,7 @@ module.exports = {
   CLI_CONTEXT_LIMIT,
   MAX_REQUEST_BYTES,
   normalizeScope,
+  selectAiSessions,
   normalizeRequest,
   safeEvent,
   buildAiContext,

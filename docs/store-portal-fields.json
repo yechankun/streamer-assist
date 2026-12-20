@@ -9,8 +9,8 @@
     { "name": "roulette", "ko-kr": "항목별 비율을 표시하는 룰렛", "en-us": "Weighted roulette and entry shares" },
     { "name": "donation-vote", "ko-kr": "후원 메시지로 참여하는 도네 투표", "en-us": "Voting through donation messages" },
     { "name": "timeline", "ko-kr": "시청자 수와 방송 기록을 보여주는 타임라인", "en-us": "Broadcast timeline and viewer counts" },
-    { "name": "ai-analysis", "ko-kr": "방송 분석 질문과 저장된 결과", "en-us": "Broadcast analysis questions and saved results" },
-    { "name": "poll-result", "ko-kr": "투표 종료 후 최종 순위와 득표수", "en-us": "Final standings and vote totals" },
+    { "name": "ai-scope", "ko-kr": "제목과 날짜를 보고 함께 분석할 방송 세 편 선택", "en-us": "Selecting three broadcasts by title and date for one analysis" },
+    { "name": "ai-analysis", "ko-kr": "시청자 반응에 대한 질문과 저장한 분석 결과 예시", "en-us": "A question about audience reactions and a sample saved answer" },
     { "name": "ai-connection-light", "ko-kr": "라이트 테마의 AI 서비스 목록과 CLI·API 연결 설정", "en-us": "AI services and CLI or API connection settings in the light theme" }
   ],
   "category": "UtilitiesAndTools",

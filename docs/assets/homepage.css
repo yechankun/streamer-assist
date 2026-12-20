@@ -7,5 +7,6 @@
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .screen-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px;margin-top:24px}
 .screen-pair .app-preview{margin:0}
-.screen-pair a{display:block}
+.screen-pair figure>a{display:block}
+.screen-pair figcaption a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .screen-pair img{width:100%;height:auto}

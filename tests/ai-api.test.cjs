@@ -23,6 +23,26 @@ function runApi(input) {
   return runApiCore({ ...input, adapter, provider: requestProvider(input.provider, adapter) });
 }
 
+test("a final API snapshot fills missing deltas and never repeats the streamed prefix", async () => {
+  const source = adapters.openai;
+  const adapter = { ...source, api: { ...source.api, parseEvent: ({ data }) => JSON.parse(data) } };
+  const answer = "시청자 질문 모음 ✅";
+  for (const prefix of ["", "시청자 ", answer, "임시 결과"]) {
+    const events = [
+      { text: prefix, appendText: true },
+      { text: answer, appendText: false, done: true, terminal: true },
+    ];
+    const chunks = [];
+    const result = await runApiCore({
+      provider: adapter.provider, adapter, key: "fixture-key", model: "fixture-model", prompt: { user: "fixture" },
+      fetchImpl: async () => sseResponse(events.map(part => "data: " + JSON.stringify(part) + "\n\n").join("")),
+      onText: text => chunks.push(text),
+    });
+    assert.equal(result.text, answer);
+    if (answer.startsWith(prefix)) assert.equal(chunks.join(""), answer);
+  }
+});
+
 test('API completion saves the final usage without waiting for HTTP EOF', async () => {
   let controller, canceled = false;
   const pending = runApi({ provider: { id: 'openai' }, key: 'fixture-key', model: 'gpt-6.1-sol', prompt: { user: 'fixture' },
