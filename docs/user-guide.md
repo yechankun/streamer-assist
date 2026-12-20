@@ -466,7 +466,7 @@ Older lists without source metadata appear under **목록 확인** during cleanu
 
 AI analysis is optional.
 
-1. Add an AI in **설정 → AI 연결 → +**, then sign in or connect an API key.
+1. Add an AI in **설정 → AI 연결 → AI 추가**, then sign in or connect an API key.
 2. Query models and assign one in **기능별 AI**. Selections save automatically.
 3. In **방송 타임라인 → AI 분석**, review the function, record scope and transmission preview before running.
 
@@ -479,9 +479,9 @@ Analysis questions follow both the character and actual transmission-byte limits
 <details>
 <summary>Function assignments, accounts and retained results</summary>
 
-1. Add an AI with **Settings → AI 연결 → +**. Its connector downloads automatically. Prepare the CLI separately with **다운로드·설치** or **설치 관리 → 설치 찾기** to detect an existing installation.
+1. Add an AI with **Settings → AI 연결 → AI 추가**. Its connector downloads automatically. Select **다시 시도** after a failed download or **고급 관리** to update an installed connector. Prepare the CLI separately with **다운로드·설치** or **설치 관리 → 설치 찾기** to detect an existing installation.
 2. Choose **CLI/API**, then sign in or save an API key. After CLI authentication, **모델 조회하고 계속** retrieves models; the API dialog uses **저장하고 연결 확인**. Save the connection's basic model with **연결 저장**.
-3. In **기능별 AI**, assign an overall or group default. Chat analysis includes free-form analysis, question organization and reaction analysis; broadcast review includes summary and highlights; donation analysis includes donation summary. Changes to AI/model/reasoning dropdowns save automatically. Disable **그룹 따르기** to use an individual setting. Settings apply in the order **individual function → group → overall default**. Choose **AI 사용 안 함** to disable analysis for that scope.
+3. In **기능별 AI**, assign an overall or group default. Chat analysis includes free-form analysis, question organization and reaction analysis. Broadcast review includes summaries, video editing and highlights. Donation analysis summarizes donations. Changes to AI/model/reasoning dropdowns save automatically. Disable **그룹 따르기** to use an individual setting. Settings apply in the order **individual function → group → overall default**. Choose **AI 사용 안 함** to disable analysis for that scope.
 4. In **방송 타임라인 → AI 분석**, choose the function, broadcast, platform, dates and elapsed-time range. Review the resolved AI, model, reasoning level, included/total records and sampling before running. If the function has no usable AI, **AI 지정하기** opens its settings.
 5. Review result usage, available CLI limits and estimated API fees. Running requests can be stopped; saved results can be reopened or deleted.
 

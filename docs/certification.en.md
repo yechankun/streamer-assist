@@ -18,9 +18,9 @@ This Windows desktop app provides broadcast timelines, local chat reaction highl
 
 ## Optional AI connection and analysis checks
 
-1. Choose an AI with **설정 → AI 연결 → +**. Prepare its connector and CLI separately; provider implementations and CLI binaries are excluded from the app installer.
+1. Choose a service in **설정 → AI 연결 → AI 추가** to download its connector. Check the installed version in **고급 관리**. If installation fails, choose **다시 시도**. These checks require no CLI installation or sign-in.
 2. Sign into the CLI or connect an API key, then retrieve actual available models. Codex, Claude, Grok and Kimi use app-specific login profiles. Antigravity signs in/out of the shared PC session only after **PC 로그인 공유** is explicitly enabled.
-3. Change the AI/model/reasoning dropdowns in **기능별 AI** and verify automatic saving, **그룹 따르기** inheritance and **AI 사용 안 함**. Six functions in three groups resolve settings in the order individual function → group → overall default. Unavailable connections show their reason.
+3. Change the AI/model/reasoning dropdowns in **기능별 AI** and verify automatic saving, **그룹 따르기** inheritance and **AI 사용 안 함**. Seven functions in three groups resolve settings in the order individual function → group → overall default. Unavailable connections show their reason.
 4. In **방송 타임라인 → AI 분석**, choose the function and scope and review the resolved AI/model/reasoning, record count and sampling. Running analysis calls an external CLI/API and requires service access; API charges may apply.
 5. Check cancellation, saved-result selection/deletion, usage, available CLI limits and estimated API cost. Transmission uses pseudonymous identities by default but retains personal information typed into chat.
 

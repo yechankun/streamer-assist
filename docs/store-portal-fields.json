@@ -11,7 +11,7 @@
     { "name": "timeline", "ko-kr": "시청자 수와 방송 기록을 보여주는 타임라인", "en-us": "Broadcast timeline and viewer counts" },
     { "name": "ai-analysis", "ko-kr": "방송 분석 질문과 저장된 결과", "en-us": "Broadcast analysis questions and saved results" },
     { "name": "poll-result", "ko-kr": "투표 종료 후 최종 순위와 득표수", "en-us": "Final standings and vote totals" },
-    { "name": "home-light", "ko-kr": "라이트 테마의 방송 준비 화면", "en-us": "Broadcast setup in the light theme" }
+    { "name": "ai-connection-light", "ko-kr": "라이트 테마의 AI 서비스 목록과 CLI·API 연결 설정", "en-us": "AI services and CLI or API connection settings in the light theme" }
   ],
   "category": "UtilitiesAndTools",
   "privacyPolicyUrl": "https://streamer-assist.foreground.day/privacy.html",

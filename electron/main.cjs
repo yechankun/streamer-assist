@@ -499,10 +499,11 @@ function aiTargets() {
 function ensureAiService() {
   if (aiService) return aiService;
   const { RuntimeManager } = require("./ai-runtime.cjs"), { ComponentManager } = require("./ai-components.cjs"), { CommonAiService } = require("./ai-service.cjs");
-  aiComponents = new ComponentManager({ root: app.getPath("userData"), storage: safeStorage, notify: () => aiService?.emit?.() });
-  aiRuntime = new RuntimeManager({ root: app.getPath("userData"), notify: () => aiService?.emit?.() });
+  const root = require("./ai-storage-root.cjs").aiStorageRoot(app.getPath("userData"));
+  aiComponents = new ComponentManager({ root, storage: safeStorage, notify: () => aiService?.emit?.() });
+  aiRuntime = new RuntimeManager({ root, notify: () => aiService?.emit?.() });
   aiService = new CommonAiService({
-    root: app.getPath("userData"), storage: safeStorage, runtime: aiRuntime, components: aiComponents, api: require("./ai-api.cjs"),
+    root, storage: safeStorage, runtime: aiRuntime, components: aiComponents, api: require("./ai-api.cjs"),
     isObserved: () => aiTargets().length > 0,
     notify: snapshot => { for (const target of aiTargets()) target.webContents.send("assist:ai-state", snapshot); },
     shellOpenExternal: url => shell.openExternal(url),

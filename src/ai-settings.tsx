@@ -68,7 +68,11 @@ function AiConnections({ initialPickerOpen }: { initialPickerOpen: boolean }) {
   const act = async (action: string, payload: Record<string, unknown> = {}, success = "") => {
     setPending(true); setMessage("");
     try { await aiOperation(action, { providerId: provider?.id, ...payload }); setMessage(success); await refresh(); return true; }
-    catch (e) { setMessage((e as Error).message); return false; }
+    catch (e) {
+      setMessage((e as Error).message);
+      if (action.startsWith("ai-adapter-")) await refresh();
+      return false;
+    }
     finally { setPending(false); }
   };
   const component = provider?.component;
@@ -93,7 +97,11 @@ function AiConnections({ initialPickerOpen }: { initialPickerOpen: boolean }) {
     void checkUpdates();
     return () => { checkGeneration.current++; };
   }, [provider?.id, component?.version, cli?.version, runtimeDetails, showComponents]);
-  const providerStatus = (row: AiProvider) => row.component?.status === "installing" ? "연결 준비 중" : row.hasCliSession && row.hasKey ? "CLI·API 연결됨" : row.hasCliSession ? "CLI 로그인 완료" : row.hasKey ? "API 키 저장됨" : row.component?.version || row.custom ? "로그인 필요" : "연결 준비 필요";
+  const providerStatus = (row: AiProvider) => {
+    if (row.component?.status === "installing") return "설치 중";
+    if (!row.custom && !row.component?.version) return row.component?.error ? "설치 실패" : "설치 필요";
+    return row.hasCliSession && row.hasKey ? "CLI·API 연결됨" : row.hasCliSession ? "CLI 로그인 완료" : row.hasKey ? "API 키 저장됨" : row.mode === "api" ? "API 키 필요" : "로그인 필요";
+  };
   const addProvider = async (row: AiProvider) => {
     setPending(true); setMessage("");
     try {
@@ -104,7 +112,7 @@ function AiConnections({ initialPickerOpen }: { initialPickerOpen: boolean }) {
         await aiOperation(row.component?.version ? "ai-adapter-update" : "ai-adapter-install", { providerId: row.id });
         await refresh();
       }
-    } catch (e) { setMessage((e as Error).message); }
+    } catch (e) { setMessage((e as Error).message); await refresh(); }
     finally { setPending(false); }
   };
   const removeProvider = async (row: AiProvider) => {
@@ -131,14 +139,18 @@ function AiConnections({ initialPickerOpen }: { initialPickerOpen: boolean }) {
       <button className="secondary ai-service-add" disabled={pending} aria-label="AI 연결 추가" aria-haspopup="dialog" onClick={() => { setMessage(""); setPickerOpen(true); }}>
         <Icon name="plus" size={14} /> AI 추가
       </button>
-      {addedProviders.slice(providerPage * 6, providerPage * 6 + 6).map(row => <div key={row.id} className="ai-provider-row"><button className={provider?.id === row.id ? "ai-provider selected" : "ai-provider"} disabled={pending} onClick={() => setSelected(row.id)}>
-        <AiProviderIcon providerId={row.id} /><span><strong>{row.name}</strong><small>{providerStatus(row)}</small></span><i className={row.hasKey || row.hasCliSession ? "dot green" : "dot"} />
+      {addedProviders.slice(providerPage * 6, providerPage * 6 + 6).map(row => <div key={row.id} className="ai-provider-row"><button className={provider?.id === row.id ? "ai-provider selected" : "ai-provider"} aria-pressed={provider?.id === row.id} disabled={pending} onClick={() => setSelected(row.id)}>
+        <AiProviderIcon providerId={row.id} /><span><strong>{row.name}</strong><small>{providerStatus(row)}</small></span>
       </button><button className="text-button ai-provider-remove" aria-label={row.name + " 제거"} title="목록에서 제거" disabled={pending} onClick={() => void removeProvider(row)}><Icon name="close" size={13} /></button></div>)}
       {addedProviders.length > 6 && <div className="ai-page-controls"><button aria-label="이전 AI 연결 페이지" disabled={providerPage === 0} onClick={() => setProviderPage(providerPage - 1)}>‹</button><span>{providerPage + 1} / {Math.ceil(addedProviders.length / 6)}</span><button aria-label="다음 AI 연결 페이지" disabled={(providerPage + 1) * 6 >= addedProviders.length} onClick={() => setProviderPage(providerPage + 1)}>›</button></div>}
     </aside>}
-    {!provider ? <div className="ai-empty-settings"><span className="ai-empty-symbol"><Icon name="link" size={29} /></span><strong>연결된 AI가 없습니다</strong><button className="primary" disabled={pending} aria-label="AI 연결 추가" aria-haspopup="dialog" onClick={() => { setMessage(""); setPickerOpen(true); }}><Icon name="plus" size={15} /> AI 추가</button>{(message || error) && <small role="status">{message || error}</small>}</div> : <section className="panel ai-connection-panel">
-      <div className="ai-connection-heading"><div><h2 title={provider?.name}>{provider?.name || "연결 불러오는 중"}</h2></div><div className="ai-heading-actions"><span className={"ai-account-status" + (accountReady ? " connected" : "")}>{accountReady ? <Icon name="check" size={13} /> : <Icon name="info" size={13} />}{accountReady ? mode === "cli" && provider.id !== "deepseek" ? "로그인 완료" : "API 키 저장됨" : componentReady ? "연결 필요" : "준비 필요"}</span>{!provider?.custom && <button className="text-button" aria-label="AI 연결 모듈 관리" title="연결 모듈과 버전 관리" disabled={pending} onClick={() => setManageComponents(!manageComponents)}><Icon name="settings" size={15} /> 고급 관리</button>}</div></div>
-      {showComponents ? <AiComponentPanel name={provider?.name || "AI"} component={component} pending={pending} message={message || error} onAction={(action, success) => void act(action, {}, success)} onConfigure={() => setManageComponents(false)} /> : <>
+    {!provider ? <div className="ai-empty-settings"><span className="ai-empty-symbol"><Icon name="link" size={29} /></span><strong>연결된 AI가 없습니다</strong><button className="primary" disabled={pending} aria-label="AI 연결 추가" aria-haspopup="dialog" onClick={() => { setMessage(""); setPickerOpen(true); }}><Icon name="plus" size={15} /> AI 추가</button>{(message || error) && <small role="status">{message || error}</small>}</div> : <section className={"panel ai-connection-panel" + (showComponents ? " ai-module-view" : "")}>
+      {showComponents ? <AiComponentPanel key={provider.id} provider={provider} pending={pending} error={message || error}
+        onAction={async action => {
+          if (await act(action) && action === "ai-adapter-install") setManageComponents(false);
+        }}
+        onConfigure={() => { setMessage(""); setManageComponents(false); }} /> : <>
+      <div className="ai-connection-heading"><div><h2 title={provider.name}>{provider.name}</h2></div><div className="ai-heading-actions"><span className={"ai-account-status" + (accountReady ? " connected" : "")}>{accountReady ? <Icon name="check" size={13} /> : <Icon name="info" size={13} />}{accountReady ? mode === "cli" && provider.id !== "deepseek" ? "로그인 완료" : "API 키 저장됨" : "연결 필요"}</span>{!provider.custom && <button className="text-button" aria-label="AI 연결 모듈 관리" title="연결 모듈과 버전 관리" disabled={pending} onClick={() => { setMessage(""); setManageComponents(true); }}><Icon name="settings" size={15} /> 고급 관리</button>}</div></div>
       <div className="ai-mode-switch" role="group" aria-label="AI 연결 방식">
         <button aria-pressed={mode === "cli"} disabled={!cli || pending} onClick={() => { if (mode !== "cli") setModel(""); setMode("cli"); setEffort("default"); }}><span>CLI</span><small>{provider?.id === "deepseek" ? "API 키로 실행" : "로그인·계정 플랜"}</small></button>
         <button aria-pressed={mode === "api"} disabled={pending} onClick={() => { if (mode !== "api") setModel(""); setMode("api"); setEffort("default"); }}><span>{provider?.apiName || "API"}</span><small>API 키·사용량 요금</small></button>
@@ -167,7 +179,7 @@ function AiConnections({ initialPickerOpen }: { initialPickerOpen: boolean }) {
       </>}
     </section>}
     {pickerOpen && <AiProviderPicker providers={state.providers} pending={pending} message={message} onAdd={row => void addProvider(row)} onImport={() => void act("ai-provider-import").then(ok => { if (ok) setPickerOpen(false); })} onClose={() => setPickerOpen(false)} />}
-    {loginTarget && state.providers.find(row => row.added && row.id === loginTarget.id) && <AiLoginDialog key={loginTarget.id + loginTarget.mode + loginTarget.operation} provider={state.providers.find(row => row.id === loginTarget.id)!} mode={loginTarget.mode} operation={loginTarget.operation} onLoggedOut={() => { setModel(""); setEffort("default"); setKey(""); void refresh(); }} onClose={() => { setLoginTarget(null); void refresh(); }} onUpdate={() => { setLoginTarget(null); setManageComponents(true); void act("ai-adapter-update", {}, "연결 모듈을 업데이트했습니다."); }} onModels={(models, currentModelId) => {
+    {loginTarget && state.providers.find(row => row.added && row.id === loginTarget.id) && <AiLoginDialog key={loginTarget.id + loginTarget.mode + loginTarget.operation} provider={state.providers.find(row => row.id === loginTarget.id)!} mode={loginTarget.mode} operation={loginTarget.operation} onLoggedOut={() => { setModel(""); setEffort("default"); setKey(""); void refresh(); }} onClose={() => { setLoginTarget(null); void refresh(); }} onUpdate={() => { setLoginTarget(null); setManageComponents(true); void act("ai-adapter-update"); }} onModels={(models, currentModelId) => {
       setModel(previous => models.some(row => row.id === previous) ? previous : models.some(row => row.id === currentModelId) ? currentModelId! : models[0].id);
       setEffort("default"); setModelRevision(value => value + 1); setKey("");
       setMessage("사용 가능한 모델 " + models.length + "개 조회됨"); void refresh();

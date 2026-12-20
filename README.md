@@ -117,7 +117,7 @@ See the [user guide](docs/user-guide.md#platforms-and-limits) for connection req
 | What you want to do | Guide |
 | --- | --- |
 | Connect a stream and use the tools | [User guide](docs/user-guide.md) |
-| Connect an AI and analyze chat | [AI guide](docs/ai-integrations.md) |
+| Connect an AI and analyze chat | [AI guide](docs/ai-integrations.md) · [Connection settings](docs/assets/screenshots/ai-connection.png) |
 | Run, test or build the source | [Development](docs/development.md) |
 
 [All documentation](docs/README.md) · [Privacy policy](docs/privacy.en.html)

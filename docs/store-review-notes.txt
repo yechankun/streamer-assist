@@ -1,4 +1,6 @@
-Streamer-Assist v0.4.17 is a Windows broadcast timeline and audience participation app with a Korean interface.
+Streamer-Assist v0.4.18 is a Windows broadcast timeline and audience participation app with a Korean interface.
+
+This update fixes AI connector installation when Windows redirects files to the Store package folder. To check the revised settings without signing in, open 설정 → AI 연결 → AI 추가 and choose a service. The app downloads the selected connector and opens connection settings. Use 고급 관리 to check its version. A failed install shows 다시 시도. No CLI installation, API key or AI request is needed for this check.
 
 Account-free review
 1. In 방송 타임라인, open 방송 제목·경과 시간 설정 to enter a title or elapsed time, or choose 방송 기록 시작 immediately. Turn on 설정 → 일반 → 테스트 채팅 for generated chat and donations.
@@ -10,7 +12,7 @@ Account-free review
 
 runFullTrust supports the tray, shortcuts, encrypted local archives, Windows speech and optional user-started AI CLIs. No test credentials or payments are required.
 
-Walkthrough: https://github.com/yechankun/streamer-assist/blob/v0.4.17/docs/certification.en.md
+Walkthrough: https://github.com/yechankun/streamer-assist/blob/v0.4.18/docs/certification.en.md
 Privacy: https://streamer-assist.foreground.day/privacy.html
 Terms: https://streamer-assist.foreground.day/terms.html
 Support: https://github.com/yechankun/streamer-assist/issues

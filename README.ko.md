@@ -117,7 +117,7 @@ npm run dev
 | 하고 싶은 일 | 안내 |
 | --- | --- |
 | 방송 연결과 도구 사용 | [사용 가이드](docs/user-guide.ko.md) |
-| AI 연결과 채팅 분석 | [AI 가이드](docs/ai-integrations.ko.md) |
+| AI 연결과 채팅 분석 | [AI 가이드](docs/ai-integrations.ko.md) · [연결 설정](docs/assets/screenshots/ai-connection.png) |
 | 코드 실행·테스트·빌드 | [개발 가이드](docs/development.ko.md) |
 
 [전체 문서](docs/README.md) · [개인정보처리방침](docs/privacy.html)

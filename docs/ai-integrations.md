@@ -6,10 +6,12 @@ Use AI to organize questions, reactions and the flow of a broadcast from chat. R
 
 ## Run your first analysis
 
-1. Add an AI with **설정 → AI 연결 → +**.
+1. Add an AI with **설정 → AI 연결 → AI 추가**.
 2. For **CLI**, install or detect the tool and sign in. For **API**, connect a key.
 3. Query models and select an AI/model in **기능별 AI**. Selections save automatically.
 4. In **방송 타임라인 → AI 분석**, select the function and record scope, review the transmission preview and run.
+
+![AI services and CLI or API settings](assets/screenshots/ai-connection.png)
 
 Connections support Codex, Claude, Grok, Antigravity, DeepSeek and Kimi.
 
@@ -144,7 +146,7 @@ Native Electron capture from an isolated test profile. The authentication result
 
 Binaries are excluded from installers and ASAR. Downloads use official release metadata, SHA-256/SHA-512 checksums, and staged publication. Failed or canceled updates preserve the previous active version. API drivers use the shared built-in HTTP engine; provider SDKs are unnecessary. Connections can be disabled, and user-added providers removed.
 
-The provider list’s **+** button imports JSON endpoint and compatibility metadata. Compatible APIs use the protocol implementation of an installed connector module, including HTTPS and localhost endpoints. Executable connector modules come only from the fixed, verified GitHub source described below.
+The provider list’s **AI 추가** button imports JSON endpoint and compatibility metadata. Compatible APIs use the protocol implementation of an installed connector module, including HTTPS and localhost endpoints. Executable connector modules come only from the fixed, verified GitHub source described below.
 
 ```json
 {
@@ -182,7 +184,9 @@ Apply execution settings in **기능별 AI** using each group's or function's AI
 
 Adding an AI downloads its required connector. Removing it with **×** retains keys and the connector for re-adding. To delete connector files, use **고급 관리 → 연결 모듈 제거**.
 
-Connector updates handle provider compatibility changes. If installation/download fails, review its displayed reason and retry.
+After updating the app, select the service under **설정 → AI 연결**. If installation failed, choose **다시 시도** below the error. For an installed connector, open **고급 관리 → 버전 확인** and choose **업데이트** if a newer version is available.
+
+![Installed connector version and disk usage](assets/screenshots/ai-module.png)
 
 <details>
 <summary>Distribution repository, verification and offline reuse</summary>
@@ -191,9 +195,9 @@ Connector updates handle provider compatibility changes. If installation/downloa
 
 Provider implementations are distributed separately in [streamer-assist-ai-connectors](https://github.com/yechankun/streamer-assist-ai-connectors). Each LLM has its own version and release tag, such as openai-v0.1.0 or anthropic-v0.1.0. The main installer contains the common host, encrypted settings/results, and download manager; provider adapter source and native CLI binaries are excluded.
 
-Use **+** to add a provider and **×** beside its list entry to remove the connection and its settings panel. Its encrypted key and adapter remain available for re-adding. To free adapter files, use **고급 관리 → 연결 모듈 제거**. That view also checks versions, updates, and restores the retained previous version. Existing CLI programs remain independently managed. Original CLI payloads come from vendor distribution sources; this repository distributes our own integration code.
+Use **AI 추가** to add a provider and **×** beside its list entry to remove the connection and its settings panel. Its encrypted key and adapter remain available for re-adding. To free adapter files, use **고급 관리 → 연결 모듈 제거**. That view also checks versions, updates, and restores the retained previous version. Existing CLI programs remain independently managed. Original CLI payloads come from vendor distribution sources; this repository distributes our own integration code.
 
-Failed downloads show the operation phase and a public HTTP status or safe filesystem error code. Retry with **다운로드·추가** without removing the connection.
+After installation, choose CLI or API in the connection settings. You can retry installation with the existing service entry and saved keys.
 
 The app accepts artifacts only from the configured GitHub repository. Publishing CI compares GitHub API asset SHA-256 values with downloaded bytes, then publishes its verification records at the same repository’s `distribution-v1/index.json`. The client trusts that publisher at a fixed GitHub HTTPS path and checks repository, tag, asset URL, exact catalog bytes, package/file hashes and ABI. This is publisher-authority verification, not a separate signature or a fresh client API response. Public metadata delivery avoids the user’s anonymous REST quota and requires no personal GitHub token.
 

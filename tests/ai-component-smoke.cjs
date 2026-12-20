@@ -192,6 +192,8 @@ const timeout = setTimeout(() => {
 async function captureScreenshot(window, file) {
   let timer;
   try {
+    window.webContents.invalidate();
+    await new Promise(resolve => setTimeout(resolve, 260));
     const image = await Promise.race([
       window.webContents.capturePage(),
       new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Screenshot capture timed out")), 3000); }),
@@ -332,10 +334,46 @@ app.on("browser-window-created", (_event, window) => {
       await script(() => { document.documentElement.dataset.theme = "dark"; });
       await settleUI(window);
 
-      await addProviderFromPicker("openai");
-      await waitFor(async () => (await providerRow()).added === true, "OpenAI provider added from picker");
-      await waitFor(async () => (await providerRow()).component?.version === latestVersions.openai, "adapter automatically installed when OpenAI was added", 15000);
-      await waitFor(() => script(() => !document.querySelector("dialog[open]") && !!document.querySelector(".ai-mode-switch")), "OpenAI settings after automatic install");
+      // Reproduce the mixed MSIX view of a catalog file and its parent. Only
+      // the catalog in this temporary test profile resolves outside the root.
+      const cache = path.join(fs.realpathSync.native(profile), "ai", "adapters", "catalog-cache.json");
+      fs.mkdirSync(path.dirname(cache), { recursive: true });
+      fs.writeFileSync(cache, "{}", { flag: "wx" });
+      const fsp = require("node:fs/promises");
+      const realpath = fsp.realpath;
+      fsp.realpath = (file, ...args) => file === cache ? Promise.resolve(path.join(profile, "overlay", "catalog-cache.json")) : realpath(file, ...args);
+      try {
+        await addProviderFromPicker("openai");
+        await waitFor(async () => (await providerRow()).component?.error?.includes("escaped its managed directory"), "simulated Store catalog mismatch");
+        await waitFor(() => script(() => document.querySelector(".ai-component-message")?.textContent.includes("저장 위치") && document.querySelector(".ai-component-buttons button.primary")?.disabled === false), "localized installation failure and retry");
+      } finally { fsp.realpath = realpath; }
+      assert.equal(await script(() => document.querySelector(".ai-provider.selected small")?.textContent), "설치 실패");
+      assert.equal(await script(() => !!document.querySelector('.ai-component-versions, button[aria-label="AI 연결 모듈 관리"]')), false, "no empty version tiles or redundant management action");
+      await script(() => document.querySelector(".ai-provider").focus());
+      for (const [width, height, scale] of [[1122, 840, 100], [900, 650, 150]]) {
+        await call("text-scale-set", { scale });
+        await assertPickerViewport([width, height], "AI module retry");
+        await settleUI(window);
+        assert.ok(await script(() => {
+          const note = document.querySelector(".ai-component-message").getBoundingClientRect();
+          const retry = document.querySelector(".ai-component-buttons .primary").getBoundingClientRect();
+          const panel = document.querySelector(".ai-connection-panel");
+          const focus = getComputedStyle(document.querySelector(".ai-provider"));
+          return note.bottom <= retry.top && retry.top - note.bottom <= 24 && retry.bottom <= innerHeight
+            && panel.scrollHeight <= panel.clientHeight + 1 && parseFloat(focus.outlineOffset) <= 0;
+        }), "retry stays beside its error and the keyboard outline fits inside the rail");
+        if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1")
+          await captureScreenshot(window, path.join(__dirname, "../release/ai-module-retry-" + width + ".png"));
+      }
+      await call("text-scale-set", { scale: 100 });
+      await assertPickerViewport([1122, 840], "AI module install");
+      await clickText(".ai-component-buttons .primary", "다시 시도");
+      await waitFor(async () => (await providerRow()).component?.version === latestVersions.openai, "adapter installed on retry", 15000);
+      await waitFor(() => script(() => !document.querySelector("dialog[open], .ai-component-message") && !!document.querySelector(".ai-mode-switch")), "connection settings after successful retry");
+      if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1") {
+        await waitFor(() => script(() => !document.querySelector('[aria-label="AI 연결 모듈 관리"]').disabled), "settings ready after retry");
+        await captureScreenshot(window, path.join(__dirname, "../release/ai-module-configure.png"));
+      }
       const installedRow = await providerRow();
       assert.equal(installedRow.component.status, "installed");
       assert.equal(installedRow.component.source, "github");
@@ -349,6 +387,10 @@ app.on("browser-window-created", (_event, window) => {
       await waitFor(() => script(() => !!document.querySelector(".ai-component-panel")), "installed component maintenance opened");
       await waitFor(async () => (await providerRow()).component?.updateCheckStatus === "checked", "automatic component version check");
       await waitFor(() => script(() => document.querySelector('[aria-label="AI 연결 모듈 업데이트"]')?.disabled && document.querySelector('[aria-label="AI 연결 모듈 업데이트"]')?.textContent.includes("최신 버전")), "current component does not offer an unnecessary update");
+      if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1") {
+        await settleUI(window);
+        await captureScreenshot(window, path.join(__dirname, "../release/ai-module-installed.png"));
+      }
       failVersionChecks = true;
       await clickText(".ai-component-buttons button", "버전 확인");
       await waitFor(async () => (await providerRow()).component?.updateCheckStatus === "failed", "failed component release check is recorded");

@@ -3,6 +3,10 @@
 샘플 데이터로 촬영한 실제 앱 화면입니다. 보고 싶은 화면을 눌러 원본 크기로 확인하세요.
 Actual app screens with synthetic data. Choose a picture to open it at full resolution.
 
+**v0.4.18 · 2026-12-20** [AI 연결 설정](ai-connection.png)과 [모듈 관리](ai-module.png)를 새로 촬영했습니다. 아래 화면에 표시된 여섯 서비스의 연결 모듈을 설치하고 로그인 전 상태에서 캡처했습니다.
+
+**v0.4.18 · 2026-12-20** The new [connection settings](ai-connection.png) and [connector management](ai-module.png) screenshots show all six connectors installed before sign-in.
+
 **v0.4.17 · 2026-12-14** 홈, 방송 준비, 추첨, 실시간 투표와 최종 순위, AI 분석과 영상 편집을 실제 앱에서 촬영했습니다. 채팅과 투표수, 저장된 분석 결과는 예시 데이터입니다.
 
 **v0.4.17 · 2026-12-14** The home, pre-stream timeline, raffle, live votes, final standings, AI analysis and video review were captured for this release. Chat, votes and saved analysis text use sample data.
@@ -16,14 +20,14 @@ Actual app screens with synthetic data. Choose a picture to open it at full reso
 | 당첨 효과 / Winner celebration | [폭죽·색종이·당첨자 채팅 GIF / Fireworks, confetti and winner chat](../demos/winner-celebration.gif) |
 | 픽셀 캐릭터 / Pixel character | [당첨자 대화 / Winner dialogue](winner-character.png) · [8개 팔레트 / Eight palettes](character-palettes.png) |
 | 탭·창·글자 크기 / Workspace | [탭 메뉴 / Tabs](workspace-tabs.png) · [보조 창 / Separate window](workspace-detached.png) · [큰 글자 / Larger text](text-size.png) |
-| AI 연결·설정 / AI | [AI 추가 / Add](ai-connectors.png) · [로그인 / Login](ai-login.png) · [기능별 설정 / Functions](ai-functions.png) · [그룹 설정 / Group](ai-function-editor.png) |
+| AI 연결·설정 / AI | [AI 추가 / Add](ai-connectors.png) · [연결 설정 / Connections](ai-connection.png) · [모듈 관리 / Modules](ai-module.png) · [로그인 / Login](ai-login.png) · [기능별 설정 / Functions](ai-functions.png) · [그룹 설정 / Group](ai-function-editor.png) |
 | 앱 설정 / Settings | [일반 / General](settings.png) · [플랫폼 / Platforms](platforms.png) · [데이터 관리 / Data controls](privacy.png) |
 | 홈 / Home | [다크 / Dark](home-dark.png) · [라이트 / Light](home-light.png) · [기록 중 / Recording](home-recording.png) |
 
 [제품 소개 / Overview](../../../README.md) · [사용 가이드 / User guide](../../user-guide.ko.md)
 
-v0.4.17에서 바뀐 화면은 [릴리즈 노트](../../releases/v0.4.17.md)에서 확인할 수 있습니다.
-The [release notes](../../releases/v0.4.17.md) describe the interface changes in v0.4.17.
+v0.4.18에서 바뀐 화면은 [릴리즈 노트](../../releases/v0.4.18.md)에서 확인할 수 있습니다.
+The [release notes](../../releases/v0.4.18.md) describe the interface changes in v0.4.18.
 
 The winner dialogue was recaptured with the updated toolbar. The palette board shows one outfit in its original colors and eight palettes, captured in v0.4.6.
 
@@ -95,7 +99,7 @@ Reproduce the text-size capture with `node scripts/test-desktop.cjs --build --su
 
 타임라인·채팅·분석·날짜 관리 캡처에 동일한 상단 탭 메뉴를 반영했습니다. AI 분석과 다시보기 수집도 같은 1280 × 800 캡처로 추가했습니다. 동접 그래프는 축 글자를 그래프 확대와 분리하고, 키보드 포커스는 컨트롤 안쪽에 표시합니다. `node scripts/test-desktop.cjs --suite timeline --screenshots --hidden`으로 900 × 650·1240 × 850·1600 × 1000 창과 글자 크기 100%·150% 검사를 재현할 수 있습니다. 검사 스크린샷은 `release/`에 보관합니다.
 
-AI 연결 이미지는 공급자 아이콘이 포함된 AI 추가 선택창이며 갤러리와 같은 1280 × 800 문서 캡처입니다. 별도의 `node scripts/test-desktop.cjs --build --suite ai-component --screenshots --hidden` 캡처에서도 900 × 650 배치를 확인합니다.
+AI 추가 선택창과 연결 설정, 모듈 관리는 갤러리와 같은 1280 × 800 문서 캡처입니다. 별도의 `node scripts/test-desktop.cjs --build --suite ai-component --screenshots --hidden` 캡처에서도 900 × 650 배치를 확인합니다.
 
 AI 로그인·목록에서 직접 지정하는 기능별 설정은 2026-10-08에 캡처한 1240 × 850 실제 창입니다. `node scripts/test-desktop.cjs --build --suite ai --screenshots --hidden`으로 재현합니다. `release/ai-login.png`, `release/ai-functions.png`, `release/ai-function-editor.png`를 생성하며 격리 프로필의 가상 프로세스·생성 자격증명을 사용합니다. 마지막 파일명은 이전 설정창 캡처의 이름을 유지한 것입니다. 실제 로그인·브라우저 실행·유료 API 요청은 없습니다. 검토한 이미지만 이 폴더로 복사합니다.
 
