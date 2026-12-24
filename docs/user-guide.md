@@ -460,20 +460,20 @@ The AI watches the whole broadcast, researches how recent YouTube videos like it
 1. Open **방송 타임라인 → 영상 편집**, choose a broadcast or **방송 기록 없이 열기** for a standalone project, and select a local file. A ▶ marks broadcasts with saved projects. MP4, MOV, WebM and MKV playback depends on codec support.
 2. Sign in to Claude or OpenAI Codex under **설정 → AI 연결** and assign it to **영상 편집**. API key connections and other AIs cannot make films.
 3. Describe what you want if you like, choose a length and press **컨셉 제안받기**. After you confirm what is sent, the app transcribes speech on this PC and surveys the whole recording. The first run also downloads the speech tools, typefaces, instrument sounds and a sound classifier (about 130 MB). The survey is encrypted and reused.
-4. Each proposal shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select an entry under **참고한 흐름** to open the YouTube video or article the AI found by web search. The AI cannot play the videos. It works from titles, descriptions, chapters and related articles. If nothing appeals, press **다른 컨셉 제안받기** for different ones.
+4. Proposals appear in the **영상 만들기** panel beside the recording. Each shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select a scene to move the recording there, or an entry under **참고한 흐름** to open the YouTube video or article the AI found by web search. The AI cannot play the videos. It works from titles, descriptions, chapters and related articles. If nothing appeals, press **다른 컨셉 제안받기** for different ones.
 5. Pick up to three concepts at a time and press **만들기**. The AI builds the story, order, picture, lettering and music. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
-6. Play films in the app or save them with **파일로 저장**. **고치기** makes a revised copy from your note and keeps the earlier film.
+6. Select a finished film to play it in the large view on the left, or save it with **파일로 저장**. **원본으로 돌아가기** brings the recording back. **고치기** makes a revised copy from your note and keeps the earlier film.
 
 Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
 
-Web research needs a Claude connection. The search is told only what kind of broadcast it is and receives no stills or dialogue. If it fails, the app says so and the AI proposes from what it knows. Findings are reused for the same recording for a week.
+The connected AI does the research with its own web search. The search is told only what kind of broadcast it is and receives no stills or dialogue. If it fails, the app says so and the AI proposes from what it knows. Findings are reused for the same recording for a week.
 
 ### Source and notes
 
-- Press **원본 보기** to play the recording. With the video focused, Space plays, the left and right arrows seek a second, and Shift with an arrow seeks ten. **메모** keeps notes with their time.
+- The recording plays on the left. With the video focused, Space plays, the left and right arrows seek a second, and Shift with an arrow seeks ten. The **메모** tab on the right keeps notes with their time.
 - The broadcast bar shows the recording's position. Check the start estimated from the filename or file timestamps, especially after copying or editing a video. Use the pencil to enter an offset or match the current frame to a marker or broadcast start.
 - Use **다시 연결** to locate a moved original. **작업 삭제** deletes the notes, proposed concepts and films, and preserves the original.
-- Editing ideas saved by earlier versions are kept. Copy them with **메모와 아이디어 복사** in the source view.
+- Editing ideas saved by earlier versions are kept. Copy them with **메모와 아이디어 복사** in the **메모** tab.
 
 ## AI connections and function analysis
 

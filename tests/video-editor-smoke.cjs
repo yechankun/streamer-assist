@@ -67,13 +67,15 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},6000
         await until(".vs-connect");
         assert.match(await js(()=>document.querySelector(".vs-connect").innerText),/Claude 또는 Codex 로그인/);
         assert.equal(await js(()=>document.querySelector(".vs-offer")),null);
-        phase="length";await waitFor(async()=>(await load()).current.duration===24000,"the hidden player reads the length");
+        phase="length";await waitFor(async()=>(await load()).current.duration===24000,"the player reads the length");
         const initial=await load();
         assert.equal(initial.current.file,undefined);assert.ok(!JSON.stringify(initial).includes(profile));
         assert.deepEqual(await call("video-index",{sessionId:""}),[sessionId]);
 
-        await click(".v-view");await until(".v-film img");
-        assert.equal(await js(()=>document.querySelector(".vs-studio").offsetParent),null,"the recording takes the place of the films");
+        await until(".v-film img");
+        const boxes=await js(()=>[".video-monitor video",".vs-studio"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,width:r.width};}));
+        assert.ok(boxes[0].width>500&&boxes[1].width>300&&boxes[0].right<=boxes[1].left,"films are made in the panel beside the recording");
+        const notes=()=>click(".video-tabs button:nth-of-type(2)"),studio=()=>click(".video-tabs button:nth-of-type(1)");
         assert.equal(await js(()=>document.querySelectorAll(".v-film img").length),12);
         const strip=await js(()=>{const r=document.querySelector(".v-film").getBoundingClientRect();return {x:r.x,y:Math.round(r.y+r.height/2),width:r.width};});
         const mouse=(type,part,pressed)=>win.webContents.sendInputEvent({type,x:Math.round(strip.x+strip.width*part),y:strip.y,button:"left",clickCount:1,modifiers:pressed?["leftButtonDown"]:[]});
@@ -86,7 +88,7 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},6000
         await click(".v-align");await click(".video-sync button:nth-of-type(2)");
         phase="align";await waitFor(async()=>(await load()).current.origin==="manual","aligned to the broadcast");
         const write=text=>js(value=>{const el=document.querySelector(".v-note input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));},text);
-        await write("색 전환에 효과음");await click(".v-note button");
+        await notes();await write("색 전환에 효과음");await click(".v-note button");
         phase="note";await waitFor(async()=>(await load()).current.notes.length===1,"note");
         await mouse("mouseDown",.75,true);mouse("mouseUp",.75,false);
         await waitFor(async()=>Math.abs(await time()-18)<.1,"moved away");
@@ -101,15 +103,15 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},6000
         kept.clips[0].ideas.push({id:"22222222-2222-4222-8222-222222222222",start:0,end:24000,question:"예전 질문",model:"m",createdAt:new Date().toISOString(),text:"[00:00:08] 예전에 받은 제안",times:[0],count:12});
         projects.save(session,kept);
         await tab("개요");await until(".telemetry-session");await tab("영상 편집");
-        await until(".v-view");await click(".v-view");await until(".video-notes .v-quiet");
-        assert.match(await js(()=>document.querySelector(".video-notes .v-quiet").textContent),/아이디어/);
-        await click(".video-notes .v-quiet");
+        await until(".vs-connect");await notes();await until(".video-tabs .v-quiet");
+        assert.match(await js(()=>document.querySelector(".video-tabs .v-quiet").textContent),/아이디어/);
+        await click(".video-tabs .v-quiet");
         phase="copy";await waitFor(()=>copied.includes("예전에 받은 제안")&&copied.includes("색 전환에 효과음"),"notes and earlier ideas copied");
 
         win.setContentSize(900,650);await call("text-scale-set",{scale:150});
         phase="compact";await waitFor(()=>js(()=>document.documentElement.dataset.textScale==="150"),"text scale");
         await settleUI(win);await fits();await capture("source-small");
-        await click(".v-view");await until(".vs-connect");await fits();
+        await studio();await fits();
         await call("text-scale-set",{scale:100});win.setContentSize(1280,800);await settleUI(win);
 
         fs.writeFileSync(coast,await makeVideo(win,true));chosen=[coast];

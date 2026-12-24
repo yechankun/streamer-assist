@@ -5,7 +5,7 @@ import { usePageActive } from "./activity";
 import { clamp, clock, extractShots, readClock, type Shot } from "./video-frames";
 import type { TimelineSession } from "./timeline-types";
 import "./video-editor.css";
-import { FilmStudio } from "./video-studio";
+import { FilmStudio, type View } from "./video-studio";
 
 type Props = {session?:TimelineSession; onSettings?:(id?:string)=>void};
 type Clip = {
@@ -21,7 +21,6 @@ export default function VideoEditor({session,onSettings,onProjects}:Props & {onP
   const sessionId = session?.id || "";
   const [project,setProject] = useState<Project>();
   const [error,setError] = useState("");
-  const [viewing,setViewing] = useState(false);
   const [busy,setBusy] = useState(false);
   const active = usePageActive();
   const {state} = useAiState();
@@ -65,21 +64,18 @@ export default function VideoEditor({session,onSettings,onProjects}:Props & {onP
           {project.clips.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
         </select>
         <button onClick={open} disabled={busy}><Icon name="plus" size={15}/>영상 추가</button>
-        <button className="v-view" aria-pressed={viewing} onClick={()=>setViewing(!viewing)}><Icon name="play" size={14}/>원본 보기</button>
         <span className="v-spacer"/>
         <button onClick={()=>void change("relink")} disabled={busy} className="v-quiet"><Icon name="link" size={14}/>다시 연결</button>
         <button onClick={()=>void change("remove")} disabled={busy} className="v-quiet" title="원본 파일은 PC에 유지됩니다">작업 삭제</button>
       </div>
-      <Source key={clip.url} {...{clip,change,session,active,viewing}}/>
-      <FilmStudio key={clip.id} hidden={viewing} {...{clip,active,ready,sessionId}} model={ready ? provider!.name+" · "+binding!.binding!.model : ""}
+      <Workspace key={clip.url} {...{clip,change,session,active,ready}} model={ready ? provider!.name+" · "+binding!.binding!.model : ""}
         settings={()=>onSettings?.(canMake ? "broadcast.video" : undefined)}/>
     </>}
   </section>;
 }
 
-// The recording itself with the user's notes. It stays mounted while films are
-// made, because the player is what reads the length of a new recording.
-function Source({clip,session,change,active,viewing}:{clip:Clip;session?:TimelineSession;change:Change;active:boolean;viewing:boolean}) {
+// The recording, or a film made from it, plays beside the panel that makes films.
+function Workspace({clip,session,change,active,...studio}:{clip:Clip;session?:TimelineSession;change:Change;active:boolean;ready:boolean;model:string;settings:()=>void}) {
   const player=useRef<HTMLVideoElement>(null);
   const [cursor,setCursor]=useState(clip.cursor);
   const [playing,setPlaying]=useState(false), [muted,setMuted]=useState(true);
@@ -87,10 +83,12 @@ function Source({clip,session,change,active,viewing}:{clip:Clip;session?:Timelin
   const [film,setFilm]=useState<Shot[]>([]), [zoom,setZoom]=useState(false);
   const [sync,setSync]=useState(""), [syncOpen,setSyncOpen]=useState(false);
   const [note,setNote]=useState(""), [copied,setCopied]=useState(false);
-  const duration=clip.duration, shown=active && viewing;
+  const [panel,setPanel]=useState<"films"|"notes">("films"), [view,setView]=useState<View>();
+  const duration=clip.duration;
   const saveCursor = useRef(clip.cursor), lastTime=useRef(clip.cursor);
   const seek = (value:number) => {
     const next=clamp(Math.round(value),0,duration);
+    setView(undefined);
     if (player.current) player.current.currentTime=next/1000;
     setCursor(next); lastTime.current=next;
   };
@@ -100,15 +98,15 @@ function Source({clip,session,change,active,viewing}:{clip:Clip;session?:Timelin
     void change("edit",{cursor:lastTime.current});
   };
   useEffect(()=>()=>{savePosition();},[]);
-  useEffect(()=>{ if (!shown) {player.current?.pause(); savePosition();} },[shown]);
+  useEffect(()=>{ if (!active || view) {player.current?.pause(); savePosition();} },[active,view]);
   useEffect(()=>{setCopied(false);},[clip.notes.length]);
   useEffect(()=>{
-    if (!shown || !duration || mediaError || film.length) return;
+    if (!active || !duration || mediaError || film.length) return;
     const controller=new AbortController(), {signal}=controller;
     // Without the strip the bar still seeks.
     void extractShots(clip.url,0,duration,12,signal).then(shots=>{if(!signal.aborted)setFilm(shots);}).catch(()=>{});
     return ()=>controller.abort();
-  },[duration,clip.url,shown,mediaError]);
+  },[duration,clip.url,active,mediaError]);
   const play = () => {
     const video=player.current;
     if (!video) return;
@@ -129,9 +127,7 @@ function Source({clip,session,change,active,viewing}:{clip:Clip;session?:Timelin
   const copy = () => void aiCall("video-copy",{sessionId:session?.id||"",clipId:clip.id}).then(()=>setCopied(true)).catch(e=>setError(label(e)));
   const marks = (session?.markers||[]).map(m=>({...m,at:m.at-clip.offset})).filter(m=>m.at>=0 && m.at<=duration);
   const align = (value:number)=>void change("edit",{offset:value}).then(ok=>{if(ok)setSyncOpen(false);});
-  return <>
-    {mediaError && !viewing && <div className="video-warning" role="alert">{mediaError}</div>}
-    <div className="video-grid" hidden={!viewing}>
+  return <div className="video-grid">
     <div className="video-left">
       <div className="video-monitor">
         <video tabIndex={0} aria-label="영상 미리보기" title="스페이스바로 재생 또는 일시 정지 · 방향키로 이동"
@@ -141,13 +137,18 @@ function Source({clip,session,change,active,viewing}:{clip:Clip;session?:Timelin
             else if(e.code==="ArrowLeft"||e.code==="ArrowRight")seek(cursor+(e.code==="ArrowLeft"?-1:1)*(e.shiftKey?10000:1000));
             else return;
             e.preventDefault();
-          }} ref={player} crossOrigin="anonymous" muted={muted} preload={viewing?"auto":"metadata"} src={clip.url} playsInline
+          }} ref={player} crossOrigin="anonymous" muted={muted} preload="auto" src={clip.url} playsInline hidden={!!view}
           onClick={play} onLoadedMetadata={e=>metadata(e.currentTarget)}
           onError={()=>setMediaError("파일을 찾을 수 없거나 코덱을 지원하지 않습니다. 파일을 다시 연결하거나 MP4(H.264)를 사용하세요.")}
           onTimeUpdate={e=>{const at=Math.round(e.currentTarget.currentTime*1000);setCursor(at);lastTime.current=at;}}
           onPlay={()=>setPlaying(true)} onPause={()=>{setPlaying(false);savePosition();}}/>
-        {mediaError && <div role="alert" className="v-media-error">{mediaError}</div>}
+        {view ? <video key={view.url} aria-label={view.title} controls autoPlay playsInline src={view.url} onError={()=>setView(undefined)}/>
+          : mediaError && <div role="alert" className="v-media-error">{mediaError}</div>}
       </div>
+      {view ? <div className="video-controls">
+        <strong>{view.title}</strong><span className="v-spacer"/>
+        <button onClick={()=>setView(undefined)}>원본으로 돌아가기</button>
+      </div> : <>
       <div className="video-controls">
         <button title={playing?"일시 정지":"재생"} aria-label={playing?"일시 정지":"재생"} onClick={play} disabled={!duration||!!mediaError}><Icon name={playing?"pause":"play"} size={17}/></button>
         <button title={muted?"소리 켜기":"소리 끄기"} aria-label="영상 소리" aria-pressed={!muted} onClick={()=>setMuted(!muted)}><Icon name={muted?"volumeOff":"volume"} size={16}/></button>
@@ -168,15 +169,19 @@ function Source({clip,session,change,active,viewing}:{clip:Clip;session?:Timelin
       </form>}
       {duration>0 && <>
         {session && <BroadcastTrack {...{session,clip,cursor,seek}}/>}
-        <FilmTrack {...{url:clip.url,active:shown,duration,film,cursor,seek,zoom,marks:marks.concat(clip.notes.map(n=>({id:n.id,at:n.at,label:n.text,kind:"note",timecode:clock(n.at)})))}}/>
+        <FilmTrack {...{url:clip.url,active,duration,film,cursor,seek,zoom,marks:marks.concat(clip.notes.map(n=>({id:n.id,at:n.at,label:n.text,kind:"note",timecode:clock(n.at)})))}}/>
+      </>}
       </>}
     </div>
-    <aside className="video-right" aria-label="메모">
-      <div className="video-notes">
-        <strong>메모</strong><span className="v-spacer"/>
-        {(clip.notes.length>0 || clip.ideas.length>0) && <button className="v-quiet" title={clip.ideas.length ? "메모와 전에 받은 편집 아이디어를 영상 시각 순으로 복사" : "메모를 영상 시각 순으로 복사"} onClick={copy}><Icon name="copy" size={14}/>{copied?"복사됨":clip.ideas.length ? "메모와 아이디어 복사" : "복사"}</button>}
+    <aside className="video-right">
+      <div className="video-tabs">
+        <button aria-pressed={panel==="films"} onClick={()=>setPanel("films")}>영상 만들기</button>
+        <button aria-pressed={panel==="notes"} onClick={()=>setPanel("notes")}>메모{clip.notes.length ? " "+clip.notes.length : ""}</button>
+        <span className="v-spacer"/>
+        {panel==="notes" && (clip.notes.length>0 || clip.ideas.length>0) && <button className="v-quiet" title={clip.ideas.length ? "메모와 전에 받은 편집 아이디어를 영상 시각 순으로 복사" : "메모를 영상 시각 순으로 복사"} onClick={copy}><Icon name="copy" size={14}/>{copied?"복사됨":clip.ideas.length ? "메모와 아이디어 복사" : "복사"}</button>}
       </div>
-      <div className="v-scroll">
+      <FilmStudio {...{clip,active,seek,view}} {...studio} sessionId={session?.id||""} hidden={panel!=="films"} show={setView}/>
+      <div className="v-scroll" hidden={panel!=="notes"}>
         {error && <div className="video-warning" role="alert">{error}</div>}
         <form className="v-note" onSubmit={e=>{e.preventDefault();void addNote();}}>
           <span>{clock(cursor)}</span>
@@ -191,7 +196,7 @@ function Source({clip,session,change,active,viewing}:{clip:Clip;session?:Timelin
           </div>)}
       </div>
     </aside>
-  </div></>;
+  </div>;
 }
 
 function BroadcastTrack({session,clip,cursor,seek}:{session:TimelineSession;clip:Clip;cursor:number;seek:(n:number)=>void}) {

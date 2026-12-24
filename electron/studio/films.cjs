@@ -75,7 +75,7 @@ class Films{
   }
   async choices(clip){
     const {concepts}=await this.offers(clip).read().catch(()=>({concepts:[]}));
-    return concepts.map(({text,at,signature,...concept})=>({...concept,made:(clip.films||[]).some(f=>f.conceptId===concept.id)}));
+    return concepts.map(({text,signature,...concept})=>({...concept,made:(clip.films||[]).some(f=>f.conceptId===concept.id)}));
   }
   link(clipId,file){
     const old=this.links.get(file);

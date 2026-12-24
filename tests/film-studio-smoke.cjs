@@ -158,6 +158,9 @@ app.once("browser-window-created",(_e,win)=>{
       assert.ok(choices.every(c=>c.picture>600),"each concept shows its scenes");
       await js(()=>document.querySelector(".vs-trends button").click());
       await waitFor(()=>opened.length===1,"trend source");assert.deepEqual(opened,["https://real.example/slow"]);
+      const player=()=>js(()=>[...document.querySelectorAll(".video-monitor video")].filter(v=>v.offsetParent).map(v=>({at:v.currentTime,film:v.controls,url:v.src})));
+      await js(()=>document.querySelectorAll(".vs-strip button")[1].click());
+      phase="scene";await waitFor(async()=>(await player())[0].at>0,"a proposed scene opens in the player");
       await shot("video-concepts");
 
       const pick=i=>js(i=>document.querySelectorAll(".vs-concepts input")[i].click(),i);
@@ -179,7 +182,11 @@ app.once("browser-window-created",(_e,win)=>{
         return [video.videoWidth,video.videoHeight,Math.round(video.duration)];
       });
       assert.deepEqual(played,[320,180,6]);
+      await click(".vs-films .vs-watch");
+      phase="watch";await waitFor(async()=>{const now=await player();return now.length===1&&now[0].film&&now[0].at>0;},"a film plays in the large player");
       await js(()=>document.querySelector(".vs-films").scrollIntoView());await shot("video-films");
+      await js(()=>document.querySelector(".vs-strip button").click());
+      await waitFor(async()=>{const now=await player();return now.length===1&&!now[0].film;},"a scene brings the recording back");
       await press("파일로 저장");phase="export";
       await waitFor(()=>fs.existsSync(saved)&&fs.statSync(saved).size>1000,"export");
 
@@ -189,8 +196,9 @@ app.once("browser-window-created",(_e,win)=>{
       phase="revision";await waitFor(async()=>await films()===3&&await js(()=>!document.querySelector(".vs-work")),"revision",90000);
       assert.ok(asked.slice(before).some(a=>/막대를 아래로/.test(a.text)));
       assert.ok(!asked.slice(before).some(a=>/가지를 제안해/.test(a.text)),"a revision keeps the concept");
+      await click(".vs-films .vs-watch");
       phase="remove";await press("삭제");
-      await waitFor(async()=>await films()===2,"remove");
+      await waitFor(async()=>await films()===2&&!(await player())[0].film,"remove");
       const searches=()=>asked.filter(a=>/찾은 흐름을 하나씩/.test(a.text)).length;
       assert.equal(searches(),1);
       phase="more concepts";await click(".vs-offer");

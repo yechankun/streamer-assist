@@ -1,10 +1,11 @@
-.vs-studio {display:grid;align-content:start;gap:22px;padding:20px clamp(14px,3vw,32px) 28px;overflow:auto;min-height:0;flex:1;border:1px solid var(--border);border-radius:12px;background:var(--surface);}
+.vs-studio {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:18px;padding:14px;overflow:auto;min-height:0;flex:1;}
 .vs-studio[hidden] {display:none;}
 .vs-studio p {margin:0;line-height:1.55;}
 .vs-line {display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
 .vs-line label {color:var(--muted);font-size:.92rem;}
 .vs-line select {margin-left:5px;}
 .vs-ask,.vs-films form {display:grid;gap:10px;}
+.vs-ask .vs-line>:last-child {flex:1 0 auto;}
 .vs-connect {display:grid;justify-items:start;gap:14px;}
 .vs-studio textarea {width:100%;min-height:0;height:auto;line-height:1.5;resize:vertical;}
 .vs-studio .v-model {min-width:0;max-width:45%;overflow:hidden;text-overflow:ellipsis;}
@@ -13,21 +14,26 @@
 .vs-work progress {width:100%;height:6px;accent-color:var(--accent);}
 .vs-studio ul {list-style:none;margin:0;padding:0;}
 .vs-work li {display:grid;gap:10px;border-top:1px solid var(--border);padding:11px 0;}
-.vs-work-row {display:flex;gap:16px;align-items:baseline;}
+.vs-work-row {display:flex;gap:12px;align-items:center;}
 .vs-work-row div {flex:1;min-width:0;}
 .vs-work-row small {display:block;margin-top:4px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .vs-work-row>span {font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.92rem;}
-.vs-draft {width:min(100%,320px);aspect-ratio:16/9;background:#08090a;border-radius:6px;}
+.video-work .vs-watch {position:relative;flex:none;width:132px;aspect-ratio:16/9;padding:0;background:#08090a;color:#fff;overflow:hidden;}
+.vs-watch video {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;}
+.vs-watch .icon {position:relative;padding:7px;width:32px;height:32px;border-radius:50%;background:#000a;}
 .vs-choices {display:grid;gap:14px;}
 .vs-choices summary {cursor:pointer;color:var(--muted);}
 .vs-choices details[open] summary {margin-bottom:14px;}
-.vs-concepts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px;}
+.vs-concepts {display:grid;gap:14px;}
 .vs-concepts li {display:grid;align-content:start;gap:12px;min-width:0;padding-bottom:14px;border:1px solid var(--border);border-radius:10px;overflow:hidden;overflow-wrap:anywhere;background:var(--field);}
 .vs-concepts li[data-picked] {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
 .vs-concepts label {display:grid;gap:10px;cursor:pointer;}
 .vs-concepts label>span {padding-inline:14px;}
 .vs-concepts label:has(:disabled) {cursor:default;}
-.vs-concepts img {display:block;width:100%;background:#08090a;}
+.vs-strip {position:relative;display:grid;grid-template-columns:repeat(3,1fr);}
+.vs-strip img {display:block;width:100%;grid-area:1/1/2/-1;background:#08090a;}
+.video-work .vs-strip button {position:relative;grid-row:1;padding:0;border:0;border-radius:0;background:transparent;}
+.video-work .vs-strip button:hover {box-shadow:inset 0 0 0 2px var(--accent);}
 .vs-name {display:flex;align-items:baseline;gap:9px;}
 .vs-name strong {font-size:1.08rem;line-height:1.4;}
 .vs-name input {flex:none;width:16px;height:16px;padding:0;translate:0 2px;accent-color:var(--accent);}
@@ -38,9 +44,10 @@
 .vs-concepts dd {margin:0;}
 .vs-trends {display:grid;justify-items:start;gap:3px;}
 .video-work .vs-trends button {display:inline;padding:0;border:0;min-height:0;background:transparent;text-align:left;white-space:normal;text-decoration:underline;text-underline-offset:3px;}
-.vs-go {position:sticky;bottom:-28px;padding:12px 0;background:var(--surface);border-top:1px solid var(--border);}
+.vs-go {position:sticky;bottom:-14px;padding:12px 0;background:var(--surface);border-top:1px solid var(--border);}
 .vs-go>span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;}
-.vs-films {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:26px 20px;}
+.vs-films {display:grid;gap:20px;}
+.vs-film {display:flex;gap:12px;align-items:center;}
+.vs-film div {display:grid;gap:4px;min-width:0;}
 .vs-films li {display:grid;align-content:start;gap:8px;min-width:0;overflow-wrap:anywhere;}
-.vs-films video {width:100%;aspect-ratio:16/9;background:#08090a;border-radius:6px;}
 .vs-films p {color:var(--muted);font-size:.94rem;}
