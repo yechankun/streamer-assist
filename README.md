@@ -22,7 +22,7 @@
 - **Involve your viewers** — Run viewer raffles, number votes, supported donation votes and weighted roulette.
 - **[Split your workspace](docs/user-guide.md#windows-and-chat)** — Keep a raffle open while you check the timeline in another window.
 - **Review the stream** — Search chat and inspect activity. Optionally analyze selected records with a connected AI.
-- **[Edit videos](docs/user-guide.md#automatic-video-editing-and-ideas)** — Make short films with different stories and styles from one broadcast. The AI surveys the whole recording, sets a concept and creates the picture, lettering and music. You can also export individual clips, audio, subtitles and an editable timeline.
+- **[Edit videos](docs/user-guide.md#automatic-video-editing)** — The AI watches the whole broadcast, looks up how such videos are edited now and proposes concepts that suit it. Pick the ones you like and it makes finished films with their own story, picture, lettering and music.
 
 Arrange tools across tabs and windows, and adjust text size to suit your screen.
 
@@ -95,8 +95,8 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
     <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="A viewer-reaction question beside a saved analysis result"></a><br><strong>AI analysis</strong><br><a href="docs/assets/screenshots/ai-scope.png">Select broadcasts by title and date</a>, ask one question across them and revisit saved answers.</td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/video-workspace.png"><img src="docs/assets/screenshots/video-workspace.png" alt="Choose a video range"></a><br><strong>Choose a video range</strong><br>Check broadcast time and select stills from a sample recording.</td>
-    <td width="50%"><a href="docs/assets/screenshots/video-ideas.png"><img src="docs/assets/screenshots/video-ideas.png" alt="Timed editing ideas"></a><br><strong>Timed editing ideas</strong><br>Select a timestamp in the sample response to revisit the scene.</td>
+    <td width="50%"><a href="docs/assets/screenshots/video-concepts.png"><img src="docs/assets/screenshots/video-concepts.png" alt="Film concepts proposed for a broadcast"></a><br><strong>Pick a concept</strong><br>Choose what to make from concepts proposed after watching the broadcast. Sample answer.</td>
+    <td width="50%"><a href="docs/assets/screenshots/video-source.png"><img src="docs/assets/screenshots/video-source.png" alt="Source recording and notes"></a><br><strong>Source and notes</strong><br>Play the recording along the broadcast clock and add notes.</td>
   </tr>
 </table>
 
@@ -106,7 +106,7 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
 
 ## Before you use it
 
-- Open your own recording for video review. With your approval, video analysis sends up to 16 images, timestamps, your request and an optional excerpt from a previous answer. Speech is transcribed locally. You can review, edit or exclude the text before sending. Automatic editing can include up to 64 moments, visual change scores, relative audio levels, brightness, public article details and your chosen direction in two AI requests. Optional shot direction sends up to 144 new frames from the chosen cuts, their dialogue captions and your direction to the same AI in one extra request. Film making with a Claude or Codex CLI sends stills from the whole recording, the transcript, sound measurements and frames of the finished film over many requests after one confirmation. The app does not record or upload video or audio files.
+- Concept proposals and film making need a Claude or Codex sign-in. After one confirmation, the app sends stills from the whole recording, a transcript made on this PC, sound measurements and frames of the finished film over many requests. The app does not record or upload video or audio files.
 - Donation voting uses supported CHZZK and YouTube messages. Twitch native polls and Bits donation voting are unsupported.
 - Archives are encrypted on your PC. Exports are ordinary files. Running optional AI analysis sends the selected records to the assigned external CLI/API.
 

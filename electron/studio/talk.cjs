@@ -11,14 +11,15 @@ const minutes=25; // one answer may contain a whole film's worth of code
 const failed=message=>Object.assign(Error(message),{talk:true});
 
 class ClaudeTalk{
-  constructor({executable,env,cwd,model,effort,system,signal,spawnImpl=spawn,onUsage,onLimit}){
-    Object.assign(this,{signal,onUsage,onLimit});
+  // `web` lets this one conversation search; the addresses it was shown are kept.
+  constructor({executable,env,cwd,model,effort,system,web=false,signal,spawnImpl=spawn,onUsage,onLimit}){
+    Object.assign(this,{web,signal,onUsage,onLimit,seen:new Set()});
     env={...env};
     // A CLI started from inside another CLI session must not inherit it.
     for(const name of Object.keys(env))if(/^CLAUDE(?:CODE$|_CODE_(?!OAUTH|GIT))/.test(name))delete env[name];
     const args=["--restricted","--safe-mode","--setting-sources","","--settings",JSON.stringify({disableAllHooks:true}),
       "--strict-mcp-config","--mcp-config",JSON.stringify({mcpServers:{}}),"--no-session-persistence","--permission-mode","dontAsk",
-      "--print","--input-format","stream-json","--output-format","stream-json","--verbose","--tools","","--disallowedTools","mcp__*",
+      "--print","--input-format","stream-json","--output-format","stream-json","--verbose","--tools",web?"WebSearch":"",...(web?["--allowedTools","WebSearch"]:[]),"--disallowedTools","mcp__*",
       "--system-prompt",system,...(model?["--model",model]:[]),...(effort&&effort!=="default"?["--effort",effort]:[])];
     const child=this.child=spawnImpl(executable,args,{cwd,env,shell:false,windowsHide:true,stdio:["pipe","pipe","pipe"]});
     const decoder=new StringDecoder("utf8");
@@ -40,6 +41,8 @@ class ClaudeTalk{
     if(event.type==="rate_limit_event")this.onLimit?.(event.rate_limit_info);
     if(event.type==="assistant"&&!event.error)
       for(const part of event.message?.content||[])if(part.type==="text")this.said+=part.text;
+    if(event.type==="user"&&this.web)
+      for(const [url] of JSON.stringify(event.message?.content||"").matchAll(/https:\/\/[^\s"'<>\\)\]]+/g))this.seen.add(url);
     if(event.type!=="result")return;
     if(event.usage)this.onUsage?.(event.usage,event);
     if(event.is_error||event.subtype!=="success")this.end(failed("AI가 답하지 못했습니다: "+String(event.result||event.subtype).slice(0,300)));
@@ -111,10 +114,10 @@ const kinds={anthropic:"claude",openai:"codex"};
 const supports=(adapter,mode)=>mode==="cli"&&!!kinds[adapter?.provider?.id]&&adapter.provider.cliId===kinds[adapter.provider.id];
 const unsupported="영상 만들기에는 Claude Code 또는 OpenAI Codex CLI 연결이 필요합니다. AI 설정에서 선택해 주세요.";
 let folders=0;
-function open({service,adapter,provider,key,model,effort,executable,directory,signal,system,onUsage}){
+function open({service,adapter,provider,key,model,effort,executable,directory,signal,system,web,onUsage}){
   const env=service.envFor(provider,key,adapter.provider,adapter);
   if(adapter.provider.id==="anthropic")
-    return new ClaudeTalk({executable,env,cwd:directory,model,effort,system,signal,spawnImpl:service.spawnImpl,onUsage});
+    return new ClaudeTalk({executable,env,cwd:directory,model,effort,system,web,signal,spawnImpl:service.spawnImpl,onUsage});
   const cwd=path.join(directory,"talk-"+(++folders));
   fs.mkdirSync(cwd);
   const ask=async({system,user,images})=>{

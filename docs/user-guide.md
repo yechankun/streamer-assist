@@ -453,44 +453,27 @@ Older lists without source metadata appear under **목록 확인** during cleanu
 
 </details>
 
-## Automatic video editing and ideas
+## Automatic video editing
+
+The AI watches the whole broadcast, researches how such videos are edited now and proposes concepts that suit it. It then edits the concepts you pick into finished films.
 
 1. Open **방송 타임라인 → 영상 편집**, choose a broadcast or **방송 기록 없이 열기** for a standalone project, and select a local file. A ▶ marks broadcasts with saved projects. MP4, MOV, WebM and MKV playback depends on codec support.
-2. The broadcast bar shows the recording's position. Check the start estimated from the filename or file timestamps, especially after copying or editing a video. Use the pencil to enter an offset or match the current frame to a marker or broadcast start.
-3. Drag the range handles, set the in and out points, or use **±15초** around the playhead. Focus the video to use Space for playback, the left and right arrows to seek a second, and I and O to set the range. Add timed notes in **메모**.
-4. Choose highlights, shorts, thumbnails or captions, or type a question. Click thumbnails to exclude them. **장면 저장** saves selected stills and a prompt to a new folder for use with an external chat app.
-5. To analyze in the app, assign an image-capable model using a 0.2.0 or newer connector with a supported API or the OpenAI Codex CLI. Refresh model discovery after updating. Confirm to send up to 16 selected stills, timestamps, your prompt, any chosen previous answer excerpt and any approved transcript. Visible personal information stays in the images. The app keeps the original video and audio local.
-6. Click answer timestamps to seek, choose **이어 묻기** for a follow-up or **새 아이디어** for a fresh request. **편집안 복사** copies notes and ideas in time order. Each project stores its position, range, notes and answers encrypted on this PC. Use **다시 연결** to locate a moved original. **작업 삭제** preserves the original.
-
-### Make different films from one broadcast
-
-Assign a Claude or OpenAI Codex CLI connection to **영상 편집** and **자동 편집** opens this workspace. API connections and other CLIs use the story proposals described below.
-
-1. Open a recording and press **자동 편집**. Describe the film you want or leave the box empty. Choose up to three films and a length, then press **만들기**.
-2. After you confirm what is sent, the app transcribes speech on this PC and surveys the whole recording. The first run also downloads typefaces, instrument sounds and a sound classifier (about 130 MB). The survey is encrypted and reused for later films.
-3. For each film the AI decides on the story, order, picture, lettering and music, then builds it. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
-4. Play films in the app or save them with **파일로 저장**. **고치기** makes a revised copy from your note and keeps the earlier film.
+2. Sign in to Claude or OpenAI Codex under **설정 → AI 연결** and assign it to **영상 편집**. API key connections and other AIs cannot make films.
+3. Describe what you want if you like, choose a length and press **컨셉 제안받기**. After you confirm what is sent, the app transcribes speech on this PC and surveys the whole recording. The first run also downloads the speech tools, typefaces, instrument sounds and a sound classifier (about 130 MB). The survey is encrypted and reused.
+4. Each proposal shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select an article under **참고한 흐름** to open what the AI found on the web. If nothing appeals, press **다른 컨셉 제안받기** for different ones.
+5. Pick up to three concepts at a time and press **만들기**. The AI builds the story, order, picture, lettering and music. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
+6. Play films in the app or save them with **파일로 저장**. **고치기** makes a revised copy from your note and keeps the earlier film.
 
 Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
 
-### Finish a video and export editing assets
+Web research needs a Claude connection. The search is told only what kind of broadcast it is and receives no stills or dialogue. If it fails, the app says so and the AI proposes from what it knows. Findings are reused for the same recording for a week.
 
-- Use **영상 추가** to select several files and press **자동 편집**. The app considers the full recordings in this project. No brief is required. To choose a subset or specific ranges, use the arrow next to the button.
-- Choose **다운로드 후 분석** on first use to download the speech tools. The default on Windows x64 is about 200 MB. The optional NVIDIA package with a larger model is about 1.31 GB. Only the selected audio ranges are transcribed on this PC. The app rechecks short passages for speech masked by noise and for questions preceding a reply. This can take longer on noisy recordings.
-- Choose **대사 포함 분석** to share timed dialogue. Long transcripts are excerpted. Check **보내기 전에 대사 확인·수정** to play the original lines by timestamp, correct them or clear lines to exclude them. Choose **대사 제외 분석** to leave out the transcript.
-- The app samples the full timeline, then looks for changes in composition, conversations and marked highlights. With an image-capable AI connected, confirmation allows up to 16 contact sheets covering up to 64 moments, timestamps, visual change scores, relative audio levels, brightness, the request and reference article details. Files, audio, separate chat records and marker labels stay local. Personal information visible in the images can be sent.
-- Compare complete story proposals in **전체 기획 선택**. Each has a central question and three to five narrative sections leading to an ending. Use a thumbnail or **원본 확인** to inspect supporting footage. **참고 글** lists dates and public sources from YouTube Korea, Know Your Meme and No Film School. Without relevant sources, proposals can rely on the footage alone.
-- Choose the story, optionally refine it and press **이 기획으로 편집**. The same AI uses the approved images and dialogue, chosen story and optional note to create the edit. The app checks section order and restores any missing evidence from the selected footage. Find the story under **전체 이야기** and in the exported edit list.
-- Planning and assembly use two AI requests. **장면별 AI 연출** is on by default. It sends up to 144 additional moments from the chosen cuts, their dialogue captions, the selected concept and your instructions in one further request to the same AI. It can reframe shots, replay earlier action under the current dialogue, highlight words and arrange music and effects. Cut timing and speech order stay fixed. Choose **현재 컷 그대로 AI 연출** to direct a saved edit. You have 30 minutes to choose. Returning without selecting preserves your previous edit.
-- If planning fails or no compatible AI is connected, **PC 분석** offers local cuts based on changes in the picture and sound. This fallback does not interpret spoken words. Use **이대로 편집** on a saved idea to render without another AI call.
-- Review the video and its cuts. Adjust sequence, trimming, zoom, focus, speed, transitions, sound, captions or the aspect ratio (original, vertical or square). Automatic analysis accepts up to 16 source ranges. Output supports up to 120 cuts and two hours.
-- In dialogue-led stories, the editor looks for questions and answers together and shortens long runs of cutaways. Shots marked to show an action through to its outcome retain their duration. You can specify a preferred length or pace when choosing the story.
-- When you include dialogue, the app uses word timing and pauses to adjust cuts and burns speech subtitles into the video. Request no subtitles in your edit brief to omit them. Noise and overlapping voices can affect text and cut timing.
-- Speaker labels are automatic. A one-time WeSpeaker download (about 27 MB) lets the app group similar voices within each source range. It checks names against introductions or repeated calls and replies in the transcript. Groups without verified names get a number. Very short or overlapping lines may have no label.
-- Voice features stay in memory on this PC. If you include dialogue, the AI receives timed text and speaker numbers local to the video. Expand a cut to change or clear an individual label. The ZIP includes `speakers.srt` when captions have labels.
-- **MP4 저장** exports the finished video. Available encoders may require WebM. **에셋 ZIP 저장** includes the finished video, clean retimed clips, stills, edit lists and an OTIO timeline. Source audio, locally synthesized music and effects have separate WAV tracks when used. On-screen captions and titles are included as `captions.srt` and `titles.srt` when present. Complete lines in the edited cuts are exported separately as `dialogue.srt`, retimed to the finished video.
-- Unzip with relative paths intact and open `timeline.otio` to edit the assembly. Some transitions appear as dissolves. Refer to the finished film for the look of titles, framing, grading and regional effects. Their parameters are in `edit.json`.
-- Edit decisions are encrypted with the project. Rendered media is kept in temporary files during the session and cleaned up on close or cancellation. Files you save remain when an app project is deleted.
+### Source and notes
+
+- Press **원본 보기** to play the recording. With the video focused, Space plays, the left and right arrows seek a second, and Shift with an arrow seeks ten. **메모** keeps notes with their time.
+- The broadcast bar shows the recording's position. Check the start estimated from the filename or file timestamps, especially after copying or editing a video. Use the pencil to enter an offset or match the current frame to a marker or broadcast start.
+- Use **다시 연결** to locate a moved original. **작업 삭제** deletes the notes, proposed concepts and films, and preserves the original.
+- Editing ideas saved by earlier versions are kept. Copy them with **메모와 아이디어 복사** in the source view.
 
 ## AI connections and function analysis
 

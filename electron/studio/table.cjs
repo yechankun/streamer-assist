@@ -8,7 +8,7 @@ const {limits}=require("./limits.cjs");
 
 const base64=bytes=>Buffer.from(bytes).toString("base64");
 const time=t=>String(+Number(t).toFixed(2));
-const names=["look","hear","code","film","edit","done","concept","verdict","choice"];
+const names=["look","hear","code","film","edit","done","kind","trend","concept","verdict","choice"];
 const shape=RegExp("<("+names.join("|")+")(\\s[^<>]*?)?(?:/>|>([\\s\\S]*?)</\\1>)","g");
 
 function parse(answer){

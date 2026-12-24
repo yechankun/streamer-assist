@@ -1,7 +1,8 @@
 "use strict";
 
-// From one recording to finished films: take it all in, think of different
-// works, make each one, show it to someone who knows nothing, make it better.
+// From one recording to finished films: take it all in, find out how such videos
+// are edited now, offer different works, make the chosen ones, show each to
+// someone who knows nothing, make it better.
 const fs=require("node:fs");
 const path=require("node:path");
 const {Table}=require("./table.cjs");
@@ -9,6 +10,7 @@ const {converse}=require("./converse.cjs");
 const {limits}=require("./limits.cjs");
 const editor=require("./editor.cjs");
 const judge=require("./judge.cjs");
+const trends=require("./trends.cjs");
 
 class Studio{
   // `talk(role,system)` opens a conversation; `parts` are the local tools.
@@ -45,17 +47,39 @@ class Studio{
     await converse(talk,message,{signal:this.signal,onTurn:this.record?.(name)});
     return talk;
   }
-  async concepts({count=limits.films,seconds=limits.seconds,brief=""}={}){
-    const {lines}=await this.survey();
-    this.report({stage:"concepts"});
-    const table=this.table(this.file,lines),talk=await this.begin("concepts");
+  // Offers to choose from. `known` are earlier findings that are still fresh.
+  async propose({count=limits.choices,seconds=limits.seconds,brief="",earlier=[],known}={}){
+    const {lines}=await this.survey(),{signal}=this;
+    const table=this.table(this.file,lines),talk=await this.begin("concepts"),onTurn=this.record?.("concepts");
     try{
-      return await converse(talk,{text:editor.wish({count,seconds,brief})},{until:"concept",answer:calls=>table.answer(calls),signal:this.signal,
-        onTurn:this.record?.("concepts"),accept:rows=>{
-          if(rows.length!==count||rows.some(r=>!r.title||!r.body))throw Error("<concept title=\"…\">를 정확히 "+count+"개 써 주세요.");
-          return rows.map(r=>({title:r.title,text:r.body,seconds}));
-        }});
+      const found=known||await this.research(talk);
+      this.report({stage:"concepts"});
+      const stage=await table.source(),{duration}=table.info;
+      const concepts=await converse(talk,{text:editor.wish({count,seconds,brief,trends:found,earlier})},{until:"concept",answer:calls=>table.answer(calls),signal,onTurn,
+        accept:rows=>editor.offers(rows,{count,seconds,duration,trends:found})});
+      for(const concept of concepts){
+        const [strip]=[await stage.ask("look",{of:"source",times:concept.at,columns:3,width:400,clock:true})].flat();
+        concept.strip=Buffer.from(strip).toString("base64");
+      }
+      return {trends:found,concepts};
     }finally{talk.close();table.close();}
+  }
+  // Someone else searches, told only what kind of recording this is. Without the
+  // web the offers still come, and say so instead of passing old habits off as new.
+  async research(editorTalk){
+    this.report({stage:"trends"});
+    const {signal}=this,scout=await this.talk("scout",trends.system(new Date().toISOString().slice(0,10)),{web:true});
+    try{
+      if(!scout.web)return [];
+      const about=await converse(editorTalk,{text:trends.kind},{until:"kind",answer:()=>({text:"지금은 도구를 쓰지 말고 <kind>만 써 주세요.",images:[]}),signal,
+        onTurn:this.record?.("concepts"),accept:c=>c.at(-1).body||Promise.reject(Error("어떤 방송인지 써 주세요."))});
+      return await converse(scout,{text:trends.ask(about)},{until:"trend",answer:()=>({text:"",images:[]}),signal,turns:6,
+        onTurn:this.record?.("trends"),accept:rows=>trends.read(rows,scout.seen)});
+    }catch(error){
+      signal?.throwIfAborted();
+      if(editorTalk.dead)throw error;
+      return [];
+    }finally{scout.close();}
   }
   // With `code` and `wish` an earlier film is changed the way its owner asked.
   async make(concept,{name="film",rounds=limits.rounds,code="",wish=""}={}){

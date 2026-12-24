@@ -87,13 +87,13 @@ function homePage(english, publicUrl) {
       </div>
     </section>
     <section id="video" class="section" aria-labelledby="video-title">
-      <div class="section-heading"><p class="eyebrow">${t("영상 편집", "Video review")}</p>
-        <h2 id="video-title">${t("녹화본에서 다시 쓸 장면을 찾으세요.", "Find the moments worth keeping.")}</h2>
-        <p>${t("방송 시각에 맞춰 구간을 고르고 메모를 남기세요. 선택한 장면으로 AI에 편집 아이디어를 물어보고, 같은 회차를 열어 이어서 작업할 수 있습니다.", "Line up a local recording with the broadcast, mark a range and add notes. Ask for editing ideas from selected stills and pick up where you left off by reopening the broadcast.")}</p>
+      <div class="section-heading"><p class="eyebrow">${t("영상 편집", "Video editing")}</p>
+        <h2 id="video-title">${t("방송 하나로 영상을 만드세요.", "Turn one broadcast into films.")}</h2>
+        <p>${t("AI가 방송 전체를 보고 요즘 편집 흐름을 찾아본 뒤 어울리는 컨셉을 제안합니다. 고르면 이야기, 화면, 자막, 음악까지 만들어 완성합니다. Claude 또는 Codex 로그인이 필요합니다.", "The AI watches the whole broadcast, looks up how such videos are edited now and proposes concepts that suit it. Pick one and it makes the finished film, from story and picture to lettering and music. Requires a Claude or Codex sign-in.")}</p>
       </div>
       <div class="screen-pair">
-        <figure class="app-preview"><a href="assets/screenshots/video-workspace.png"><img src="assets/screenshots/video-workspace.png" width="1280" height="800" loading="lazy" alt="${t("녹화본의 방송 위치와 선택 구간, 전송 전 확인하는 장면 목록", "Local recording with the selected range and stills ready for review")}"></a><figcaption>${t("구간과 장면 선택 · 예시 영상", "Range and frame selection · sample footage")}</figcaption></figure>
-        <figure class="app-preview"><a href="assets/screenshots/video-ideas.png"><img src="assets/screenshots/video-ideas.png" width="1280" height="800" loading="lazy" alt="${t("시각을 눌러 녹화본을 탐색하는 편집 아이디어 예시", "Sample editing suggestions with timestamps that seek to the matching scene")}"></a><figcaption>${t("시각별 편집 아이디어 · 예시 답변", "Timed editing ideas · sample response")}</figcaption></figure>
+        <figure class="app-preview"><a href="assets/screenshots/video-concepts.png"><img src="assets/screenshots/video-concepts.png" width="1280" height="800" loading="lazy" alt="${t("장면 세 컷과 소개, 편집 방향이 적힌 영상 컨셉 카드", "Film concept cards with three scenes, a pitch and the editing approach")}"></a><figcaption>${t("컨셉 고르기 · 예시 답변", "Pick a concept · sample answer")}</figcaption></figure>
+        <figure class="app-preview"><a href="assets/screenshots/video-source.png"><img src="assets/screenshots/video-source.png" width="1280" height="800" loading="lazy" alt="${t("방송 시각에 맞춰 재생하는 원본과 메모", "Source recording aligned with the broadcast clock, with notes")}"></a><figcaption>${t("원본과 메모 · 예시 영상", "Source and notes · sample footage")}</figcaption></figure>
       </div>
     </section>
     <section id="workspace" class="section" aria-labelledby="workspace-title">

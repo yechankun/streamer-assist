@@ -22,7 +22,7 @@
 - **시청자 참여** — 시청자를 추첨하고 숫자 투표·지원 후원 투표·가중치 룰렛을 진행합니다.
 - **[창 분리](docs/user-guide.ko.md#방송-화면과-채팅)** — 추첨을 진행하면서 다른 창에서 방송 타임라인을 확인합니다.
 - **방송 돌아보기** — 채팅을 검색하고 반응 통계를 확인합니다. 원하면 연결한 AI로 선택한 기록을 분석합니다.
-- **[영상 편집](docs/user-guide.ko.md#방송-영상-자동-편집과-아이디어)** — 방송 하나로 이야기와 연출이 서로 다른 짧은 영상을 만듭니다. AI가 방송 전체를 살펴 컨셉을 정하고 화면, 자막, 음악까지 제작합니다. 완성 영상과 편집용 컷, 음원, 자막, 타임라인을 저장할 수 있습니다.
+- **[영상 편집](docs/user-guide.ko.md#방송-영상-자동-편집)** — AI가 방송 전체를 보고 요즘 편집 흐름을 찾아본 뒤 그 방송에 맞는 컨셉을 제안합니다. 마음에 드는 것을 고르면 이야기, 화면, 자막, 음악까지 만들어 완성 영상을 내놓습니다.
 
 도구를 여러 탭·창에 나눠 놓고 글자 크기를 조절할 수 있습니다.
 
@@ -95,8 +95,8 @@ npm run dev
     <td width="50%"><a href="docs/assets/screenshots/ai-analysis.png"><img src="docs/assets/screenshots/ai-analysis.png" alt="질문 옆에 열린 시청자 반응 분석 결과"></a><br><strong>AI 분석</strong><br><a href="docs/assets/screenshots/ai-scope.png">제목과 날짜로 여러 방송을 골라</a> 함께 분석하고 저장한 답변을 다시 읽습니다.</td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/video-workspace.png"><img src="docs/assets/screenshots/video-workspace.png" alt="영상 편집 구간 선택"></a><br><strong>영상 편집 구간 선택</strong><br>예시 녹화본에서 방송 시각과 분석할 장면을 확인합니다.</td>
-    <td width="50%"><a href="docs/assets/screenshots/video-ideas.png"><img src="docs/assets/screenshots/video-ideas.png" alt="시각별 편집 아이디어"></a><br><strong>시각별 편집 아이디어</strong><br>예시 답변의 시각을 누르면 해당 장면으로 이동합니다.</td>
+    <td width="50%"><a href="docs/assets/screenshots/video-concepts.png"><img src="docs/assets/screenshots/video-concepts.png" alt="방송을 보고 제안한 영상 컨셉"></a><br><strong>컨셉 고르기</strong><br>방송을 본 AI가 제안한 컨셉 가운데 만들 것을 고릅니다. 예시 답변입니다.</td>
+    <td width="50%"><a href="docs/assets/screenshots/video-source.png"><img src="docs/assets/screenshots/video-source.png" alt="원본 영상과 메모"></a><br><strong>원본과 메모</strong><br>방송 시각에 맞춰 원본을 돌려 보고 메모를 남깁니다.</td>
   </tr>
 </table>
 
@@ -106,7 +106,7 @@ npm run dev
 
 ## 알아두기
 
-- 영상·음성을 직접 녹화하지 않습니다. 영상 분석에 동의하면 최대 16장의 이미지, 시각, 요청문과 선택한 이전 답변 일부를 보냅니다. 대사는 PC에서 받아쓴 뒤 확인·수정하거나 전송에서 제외할 수 있습니다. 자동 편집은 최대 64개 시점과 화면 변화·상대 음량·밝기, 참고 글과 선택한 기획을 두 번의 AI 요청에 사용합니다. 장면별 AI 연출을 켜면 선택한 컷에서 새로 추출한 최대 144개 시점과 해당 대사 자막, 기획과 요청 사항을 같은 AI에 한 번 더 보냅니다. Claude·Codex CLI로 영상을 만들 때는 한 번 확인한 뒤 방송 전체의 장면, 대사, 소리 측정값과 완성 영상의 화면을 여러 차례 보냅니다. 원본 영상과 오디오는 PC에 남습니다.
+- 영상·음성을 직접 녹화하지 않습니다. 컨셉 제안과 영상 제작에는 Claude 또는 Codex 로그인이 필요합니다. 한 번 확인한 뒤 방송 전체의 장면, 이 PC에서 받아쓴 대사, 소리 측정값과 완성 영상의 화면을 여러 차례 보냅니다. 원본 영상과 오디오는 PC에 남습니다.
 - 후원 투표는 지원되는 치지직·YouTube 메시지를 집계합니다. Twitch 기본 투표와 Bits 후원 투표는 지원하지 않습니다.
 - 기록은 PC에 암호화해 보관합니다. 내보낸 파일은 일반 파일이며, AI 분석은 사용자가 실행할 때 선택한 기록을 외부 CLI/API에 전달합니다.
 

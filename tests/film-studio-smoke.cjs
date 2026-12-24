@@ -1,6 +1,6 @@
 // The whole way from the button to a finished file with the real renderer. Only
 // the AI's words are scripted; downloads and the sound classifier are left out.
-const {app,dialog}=require("electron");
+const {app,dialog,shell}=require("electron");
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const {waitFor,settleUI}=require("./layout-check.cjs");
 const {fakeComponentManager,loadTestAdapters}=require("./ai-test-adapters.cjs");
@@ -54,12 +54,29 @@ export default {
 </film>`;
 const verdict='<verdict>{"about":"열기구","stop":null,"fun":50,"slop":20,"professional":40,"against":"","problems":[{"at":[1,2],"weight":"중간","what":"막대가 뜻 없이 자란다","why":"무엇을 세는지 알 수 없다"}],"keep":["하늘"]}</verdict>';
 const {ClaudeTalk}=require("../electron/studio/talk.cjs"),asked=[];
+let offered=0;
+const ideas=[
+  ["해보다 먼저","열기구가 산을 넘기 전에 해가 먼저 질까요? 점수가 오를 때마다 해는 한 뼘씩 내려갑니다. 마지막 능선에서 둘 중 하나가 사라집니다.","한 번도 끊지 않는 긴 화면. 음악 없이 바람 소리로 시작해 해가 닿는 순간에만 화음이 들어옵니다.","해와 열기구가 같은 능선에서 만나는 판은 이번 3라운드뿐입니다.","2,8,12"],
+  ["조종사는 말이 없다","24초 동안 아무도 말하지 않습니다. 그런데 열기구가 두 번 멈칫합니다. 그때 조종사가 무엇을 봤는지 거꾸로 찾아갑니다.","멈칫한 순간마다 화면이 되감기고, 자막은 질문 하나만 남깁니다.","조종사가 두 번 고도를 낮춘 까닭이 화면 구석에 그대로 남아 있습니다.","4,10,15"],
+  ["달이 켜지는 자리","해가 지는 자리와 달이 뜨는 자리는 같습니다. 낮에 지나친 풍경이 밤에 어떻게 달라지는지 같은 자리에서 겹쳐 봅니다.","낮과 밤을 반씩 나눈 화면이 천천히 하나로 합쳐집니다.","해와 달이 정확히 같은 높이에 걸립니다.","6,13,20"],
+  ["01950점의 하루","점수판만 보면 평범한 한 판입니다. 숫자 사이에 끼어 있던 하늘을 꺼내 하루짜리 일기로 읽습니다.","숫자가 넘어가는 박자에 맞춰 컷이 바뀌고, 글씨는 점수판 서체를 그대로 씁니다.","점수가 하늘색이 바뀔 때마다 멈춥니다.","1,9,18"],
+];
 ClaudeTalk.prototype.send=async function({text,images=[]}){
   asked.push({text,images:images.length});
   this.signal?.throwIfAborted();
   if(/원본 방송입니다/.test(text))return "봤습니다";
-  if(/작품 2편을 구상/.test(text))return '<look of="source" at="8,12"/>';
-  if(/source 8–12초/.test(text))return ["하늘길","밤으로"].map(t=>'<concept title="'+t+'">\n**무엇인가**\n열기구가 산을 넘어 밤을 만나는 이야기입니다.\n</concept>').join("\n");
+  if(/찾은 흐름을 하나씩/.test(text)){
+    assert.ok(this.web,"only the one who searches is asked for trends");
+    this.seen.add("https://real.example/slow");
+    return '<trend title="느린 도입" url="https://real.example/slow" source="편집자 블로그" date="2026-11">말하기 전에 풍경부터 보여 준다.</trend><trend title="지어낸 것" url="https://made.example/up" source="없음" date="">근거 없음</trend>';
+  }
+  assert.ok(!this.web,"the one who searches never sees the recording");
+  if(/<kind>서너 문장/.test(text))return "<kind>열기구를 타는 풍경 영상</kind>";
+  if(/컨셉 4가지를 제안해/.test(text))return '<look of="source" at="8,12"/>';
+  if(/source 8–12초/.test(text)){
+    const batch=++offered;
+    return ideas.map(([title,pitch,style,fit,at],i)=>'<concept title="'+title+(batch>1?" "+batch:"")+'" at="'+at+'"'+(i?"":' trend="1"')+'>\n<pitch>'+pitch+'</pitch><style>'+style+'</style><fit>'+fit+'</fit>\n'+"해 질 녘에서 시작해 산을 넘고 밤으로 끝난다. ".repeat(6)+'</concept>').join("\n");
+  }
   if(/이 컨셉으로 영상을 만들어/.test(text))return film("a","#ff7357");
   if(/film.js가 열립니다/.test(text))return this.checked?"<done>마쳤습니다.</done>":(this.checked=true,'<look of="film" count="4"/><hear of="film" from="0" to="5"/>');
   if(/^\[그림/.test(text)||/^film 0/.test(text))return "<done>처음 판입니다.</done>";
@@ -85,7 +102,8 @@ ai.CommonAiService=class extends ai.CommonAiService{
   hasCliSession(){return true;}
 };
 const source=path.join(profile,"하늘 여행.webm"),saved=path.join(profile,"저장한 영상.mp4"),dialogs=[];
-let agree=0,phase="start";
+let agree=0,phase="start";const opened=[];
+shell.openExternal=async url=>{opened.push(url);};
 dialog.showOpenDialog=async()=>({canceled:false,filePaths:[source]});
 dialog.showSaveDialog=async()=>({canceled:false,filePath:saved});
 dialog.showMessageBox=async(_win,options)=>{dialogs.push(options);return {response:agree};};
@@ -117,16 +135,42 @@ app.once("browser-window-created",(_e,win)=>{
       await until(".telemetry-tabs");
       await js(()=>[...document.querySelectorAll(".telemetry-tabs button")].find(el=>el.textContent==="영상 편집").click());
       await until(".video-empty button");await click(".video-empty button");
-      await until(".v-auto-edit");await click(".v-auto-edit");await until(".vs-ask .v-primary");
-
-      await set(".vs-ask select","2");await click(".vs-ask .v-primary");
+      await until(".vs-offer");
+      const shot=async name=>{
+        if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS!=="1")return;
+        fs.mkdirSync("release",{recursive:true});
+        await new Promise(resolve=>setTimeout(resolve,350));
+        fs.writeFileSync(path.join("release",name+".png"),(await win.webContents.capturePage()).toPNG());
+      };
+      await shot("video-ask");
+      await click(".vs-offer");
       await waitFor(()=>dialogs.length===1,"consent");
-      await until(".vs-ask .v-primary");
+      await until(".vs-offer");
       assert.equal(asked.length,0,"nothing is sent when the user declines");
-      agree=1;await click(".vs-ask .v-primary");
+      const cards=()=>js(()=>[...document.querySelectorAll(".vs-concepts>li")].map(el=>({title:el.querySelector("strong").textContent,trends:[...el.querySelectorAll(".vs-trends button")].map(b=>b.textContent),picture:el.querySelector("img").naturalWidth,made:!!el.querySelector("em")})));
+      const idle=()=>js(()=>!document.querySelector(".vs-work"));
+      agree=1;await click(".vs-offer");
+      phase="concepts";await waitFor(async()=>(await cards()).length===4&&await idle(),"concepts",40000);
+      assert.equal(await films(),0,"nothing is made before the user chooses");
+      const choices=await cards();
+      assert.deepEqual(choices.map(c=>c.title),ideas.map(row=>row[0]));
+      assert.deepEqual(choices.map(c=>c.trends),[["느린 도입"],[],[],[]],"only a source the search returned is shown");
+      assert.ok(choices.every(c=>c.picture>600),"each concept shows its scenes");
+      await js(()=>document.querySelector(".vs-trends button").click());
+      await waitFor(()=>opened.length===1,"trend source");assert.deepEqual(opened,["https://real.example/slow"]);
+      await shot("video-concepts");
+
+      const pick=i=>js(i=>document.querySelectorAll(".vs-concepts input")[i].click(),i);
+      await pick(0);await pick(1);await pick(2);
+      assert.equal(await js(()=>document.querySelectorAll(".vs-concepts input:disabled").length),1,"a fourth film waits for the next go");
+      await pick(2);await until(".vs-go .v-primary");
+      assert.match(await js(()=>document.querySelector(".vs-go .v-primary").textContent),/2편 만들기/);
+      await click(".vs-go .v-primary");
       phase="two films";await waitFor(async()=>await films()===2&&await js(()=>!document.querySelector(".vs-work")),"two films",120000);
       assert.equal(await js(()=>document.querySelector(".video-warning")?.textContent||""),"");
-      assert.match(await js(()=>document.querySelector(".vs-films p").textContent),/^열기구가 산을 넘어/);
+      assert.equal(dialogs.filter(d=>/맡길까요|제안받을까요/.test(d.message)).length,2,"choosing does not ask for the same consent again");
+      assert.deepEqual((await cards()).map(c=>c.made),[true,true,false,false]);
+      assert.match(await js(()=>document.querySelector(".vs-films p").textContent),/^(열기구가 산을 넘기 전에|24초 동안)/);
       assert.ok(asked.some(a=>/막대가 뜻 없이 자란다/.test(a.text)),"the viewer's notes reach the editor");
       assert.ok(asked.every(a=>!a.text.includes(profile)&&!a.text.includes("하늘 여행")),"paths and names stay here");
       const played=await js(async()=>{
@@ -135,11 +179,7 @@ app.once("browser-window-created",(_e,win)=>{
         return [video.videoWidth,video.videoHeight,Math.round(video.duration)];
       });
       assert.deepEqual(played,[320,180,6]);
-      if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==="1"){
-        fs.mkdirSync("release",{recursive:true});
-        await new Promise(resolve=>setTimeout(resolve,350));
-        fs.writeFileSync(path.join("release","video-films.png"),(await win.webContents.capturePage()).toPNG());
-      }
+      await js(()=>document.querySelector(".vs-films").scrollIntoView());await shot("video-films");
       await press("파일로 저장");phase="export";
       await waitFor(()=>fs.existsSync(saved)&&fs.statSync(saved).size>1000,"export");
 
@@ -148,15 +188,23 @@ app.once("browser-window-created",(_e,win)=>{
       await set(".vs-films textarea","막대를 아래로");await click(".vs-films form .v-primary");
       phase="revision";await waitFor(async()=>await films()===3&&await js(()=>!document.querySelector(".vs-work")),"revision",90000);
       assert.ok(asked.slice(before).some(a=>/막대를 아래로/.test(a.text)));
-      assert.ok(!asked.slice(before).some(a=>/작품 \d편을 구상/.test(a.text)),"a revision keeps the concept");
+      assert.ok(!asked.slice(before).some(a=>/가지를 제안해/.test(a.text)),"a revision keeps the concept");
       phase="remove";await press("삭제");
       await waitFor(async()=>await films()===2,"remove");
+      const searches=()=>asked.filter(a=>/찾은 흐름을 하나씩/.test(a.text)).length;
+      assert.equal(searches(),1);
+      phase="more concepts";await click(".vs-offer");
+      await waitFor(async()=>(await cards()).length===8&&await idle(),"more concepts",40000);
+      assert.equal(searches(),1,"findings from today are used again");
+      assert.ok(asked.some(a=>/이미 제안한 것입니다[\s\S]*해보다 먼저/.test(a.text)),"new offers avoid the earlier ones");
+      assert.deepEqual((await cards()).slice(0,1).map(c=>c.title),["해보다 먼저 2"]);
+      await js(()=>document.querySelector(".vs-choices details").open=true);
       const kept=fs.readdirSync(path.join(profile,"video-projects","films"));
       const files=fs.readdirSync(path.join(profile,"video-projects","films",kept[0]));
       assert.equal(files.filter(f=>f.endsWith(".mp4")).length,2);
       assert.ok(!files.some(f=>f.startsWith("work-")),"working files are cleaned up");
       assert.deepEqual(fs.readFileSync(source),original,"the recording is untouched");
-      console.log("PASS: consent, two films from one recording, blind notes, playback, export, revision, removal and cleanup.");
+      console.log("PASS: consent, trends, offered concepts, two chosen films from one recording, blind notes, playback, export, revision, removal and cleanup.");
       clearTimeout(watchdog);app.exit(0);
     }catch(error){
       console.error(phase,error,JSON.stringify(asked.slice(-3)).slice(0,1500));

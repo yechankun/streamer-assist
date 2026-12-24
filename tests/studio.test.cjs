@@ -8,6 +8,8 @@ const {ClaudeTalk,RepeatedTalk,supports}=require("../electron/studio/talk.cjs");
 const {Studio}=require("../electron/studio/studio.cjs");
 const {Films,options,spoken,forget}=require("../electron/studio/films.cjs");
 const judge=require("../electron/studio/judge.cjs");
+const trends=require("../electron/studio/trends.cjs"),editor=require("../electron/studio/editor.cjs");
+const {limits}=require("../electron/studio/limits.cjs");
 const {CommonAiService}=require("../electron/ai-service.cjs");
 
 const folder=t=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),"studio-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;};
@@ -106,6 +108,19 @@ test("one Claude process carries the whole conversation",async()=>{
   await talk.close();
   await assert.rejects(talk.send({text:"셋"}),/끝났습니다/);
 });
+test("only a conversation opened for the web can search, and it remembers what it was shown",async()=>{
+  let args;
+  const fake=child((_message,reply)=>reply([
+    {type:"assistant",message:{content:[{type:"tool_use",name:"WebSearch",input:{query:"https://made.up/page"}}]}},
+    {type:"user",message:{content:[{type:"tool_result",content:'Links: [{"title":"a","url":"https://real.example/post?id=1"}]'}]}},
+    {type:"assistant",message:{content:[{type:"text",text:"답"}]}},{type:"result",subtype:"success"}]));
+  const talk=new ClaudeTalk({env:{},system:"s",web:true,spawnImpl:(_exe,a)=>{args=a;return fake;}});
+  await talk.send({text:"찾아 주세요"});
+  assert.equal(args[args.indexOf("--tools")+1],"WebSearch");
+  assert.equal(args[args.indexOf("--allowedTools")+1],"WebSearch");
+  assert.deepEqual([...talk.seen],["https://real.example/post?id=1"]);
+  await talk.close();
+});
 test("cancelling stops the process and the waiting answer",async()=>{
   const controller=new AbortController(),fake=child(()=>{});
   const talk=new ClaudeTalk({env:{},system:"",signal:controller.signal,spawnImpl:()=>fake});
@@ -167,6 +182,62 @@ test("a failed later revision keeps the already judged version instead of discar
   assert.equal(made.best,0);
   assert.equal(made.versions[0].said,"첫 판");
 });
+const offer=(title,extra="")=>'<concept title="'+title+'" at="3,9,20" '+extra+'><pitch>누가 무엇을 기다린다</pitch><style>조용한 화면</style><fit>이 방송에만 있는 일</fit>\n'+"처음부터 끝까지의 계획. ".repeat(12)+"</concept>";
+test("a trend counts only when the search really returned its address",()=>{
+  const row=url=>({title:"느린 도입",url,source:"",date:"2026-11",body:"말하기 전에 화면부터 보여 준다."}),seen=new Set(["https://real.example/a","http://plain.example/b"]);
+  const found=trends.read([row("https://real.example/a"),row("https://invented.example/c"),row("http://plain.example/b"),row("없음")],seen);
+  assert.deepEqual(found.map(t=>[t.url,t.source]),[["https://real.example/a","real.example"]]);
+  assert.throws(()=>trends.read([row("https://invented.example/c")],seen),/검색 결과/);
+});
+test("each offer has what the chooser reads, what the maker needs, and a real scene",()=>{
+  const wanted={count:2,seconds:[60,120],duration:30,trends:[{title:"느린 도입",url:"https://real.example/a",source:"s",date:"",text:"화면부터"}]};
+  const rows=(...texts)=>parse(texts.join("\n"));
+  const [first,second]=editor.offers(rows(offer("하나",'trend="1"'),offer("둘")),wanted);
+  assert.equal(first.pitch,"누가 무엇을 기다린다");assert.deepEqual(first.at,[3,9,20]);assert.equal(first.trends[0].url,"https://real.example/a");
+  assert.match(first.text,/계획[\s\S]*화면부터/);assert.deepEqual(second.trends,[]);
+  assert.throws(()=>editor.offers(rows(offer("하나")),wanted),/2개/);
+  assert.throws(()=>editor.offers(rows(offer("하나"),offer("둘",'trend="7"')),wanted),/없는 번호/);
+  assert.throws(()=>editor.offers(rows(offer("하나"),offer("둘").replace("3,9,20","3,9,99")),wanted),/시각 세 곳/);
+  assert.throws(()=>editor.offers(rows(offer("하나"),offer("둘").replace(/<fit>.*<\/fit>/,"")),wanted),/<fit>/);
+});
+function proposing(t,{web=true,search}={}){
+  const talks={},stages=[];
+  const work=new Studio({file:"비밀 경로.mp4",lines:[],directory:folder(t),parts:{materials:{fonts:()=>[]}},report:v=>stages.push(v.stage),
+    talk:async(role,system,options={})=>{
+      const talk=talks[role]={role,system,options,heard:[],seen:new Set(["https://real.example/a"]),...(role==="scout"&&web?{web:true}:{}),async close(){},
+        async send({text}){
+          talk.heard.push(text);
+          if(role==="scout"){if(search)throw Error(search);return '<trend title="느린 도입" url="https://real.example/a" source="s" date="2026-11">화면부터</trend>';}
+          if(/원본 방송입니다/.test(text))return "봤습니다";
+          if(/<kind>/.test(text))return "<kind>넷이 하는 게임 방송</kind>";
+          return offer("하나",/느린 도입/.test(text)?'trend="1"':"")+offer("둘");
+        }};
+      return talk;
+    }});
+  work.seen={images:[],duration:30,width:2,height:2,sound:false,every:5,cells:6,step:5,lines:[{from:1,to:2,text:"비밀 대사"}]};
+  work.table=()=>({info:{duration:30},async source(){return {ask:async(_n,o)=>[Buffer.from("strip:"+o.times)]};},async answer(){return {text:"",images:[]};},close(){}});
+  return {work,talks,stages};
+}
+test("the recording is seen first, then trends are searched knowing only its kind, then concepts are offered",async t=>{
+  const {work,talks,stages}=proposing(t),{trends:found,concepts}=await work.propose({count:2,earlier:[{title:"전에 낸 것",pitch:"다른 이야기"}]});
+  assert.deepEqual(stages,["trends","concepts"]);
+  assert.deepEqual(talks.scout.options,{web:true});assert.deepEqual(talks.editor.options,{});
+  assert.match(talks.scout.heard[0],/넷이 하는 게임 방송/);
+  assert.doesNotMatch(talks.scout.system+talks.scout.heard.join(),/비밀/);
+  assert.match(talks.editor.heard.at(-1),/느린 도입[\s\S]*전에 낸 것/);
+  assert.equal(found.length,1);assert.equal(concepts[0].trends[0].title,"느린 도입");
+  assert.equal(Buffer.from(concepts[0].strip,"base64").toString(),"strip:3,9,20");
+});
+test("without the web concepts are still offered, and fresh findings are not searched again",async t=>{
+  for(const options of [{web:false},{search:"검색 실패"}]){
+    const {work,talks}=proposing(t,options),result=await work.propose({count:2});
+    assert.deepEqual(result.trends,[]);assert.equal(result.concepts.length,2);
+    assert.match(talks.editor.heard.at(-1),/조사하지 못했습니다/);
+  }
+  const {work,talks,stages}=proposing(t),known=[{title:"느린 도입",url:"https://real.example/a",source:"s",date:"",text:"화면부터"}];
+  assert.equal((await work.propose({count:2,known})).trends,known);
+  assert.equal(talks.scout,undefined);assert.deepEqual(stages,["concepts"]);
+});
 function studio(t,choice){
   const work=Object.create(Studio.prototype);
   Object.assign(work,{report(){},compared:[]});
@@ -184,7 +255,7 @@ test("a revision replaces the film only when a viewer prefers it",async t=>{
 
 test("a request is bounded and speech keeps only usable lines",()=>{
   assert.deepEqual(options({}).seconds,[60,120]);
-  assert.throws(()=>options({count:9}));assert.throws(()=>options({seconds:[90,30]}));assert.throws(()=>options({seconds:[60,99999]}));
+  assert.throws(()=>options({picks:Array.from({length:limits.films+1},(_,i)=>i)}));assert.deepEqual(options({picks:["a","a"]}).picks,["a"]);assert.throws(()=>options({seconds:[90,30]}));assert.throws(()=>options({seconds:[60,99999]}));
   assert.throws(()=>options({brief:"가".repeat(2001)}));
   assert.deepEqual(spoken([[0,1500," 안녕 ",2],[5,2,"x"],[1000,2000,""],[0,9e9,"x"]],10000),[{from:0,to:1.5,text:"안녕",voice:2}]);
   assert.equal(spoken(undefined,1),undefined);
@@ -224,6 +295,49 @@ test("a finished film is kept beside the project, sealed, and never by path",asy
   forget(projects,"..");
   assert.equal(fs.readFileSync(source,"utf8"),"original");
 });
+const idea=(title,extra={})=>({title,pitch:title+" 소개",style:"느낌",fit:"이유",at:[1,2,3],seconds:[60,120],strip:"eA==",trends:[{title:"흐름",url:"https://real.example/a",source:"s",date:""}],text:"비밀 계획",...extra});
+const found=[{title:"흐름",url:"https://real.example/a",source:"s",date:"",text:"설명"}];
+test("offered concepts are kept sealed, newest first, and recent findings are reused",async t=>{
+  const {projects,films,id,clip}=shelf(t),asked=[];
+  const studio={propose:async wanted=>{asked.push(wanted);return {trends:found,concepts:[idea("컨셉"+asked.length)]};}};
+  const offerOnce=()=>films.offer({studio,clip:clip(),valid(){},wanted:options({brief:"차분하게"}),signature:"s"});
+  await offerOnce();await offerOnce();
+  assert.equal(asked[0].known,undefined);assert.deepEqual(asked[1].known,found);
+  assert.equal(asked[1].earlier[0].title,"컨셉1");assert.equal(asked[1].brief,"차분하게");
+  const {concepts}=await films.handle("video-films",{projects,session:null,payload:{clipId:id}});
+  assert.deepEqual(concepts.map(c=>c.title),["컨셉2","컨셉1"]);
+  assert.ok(concepts[0].searched&&!concepts[0].made);assert.ok(!JSON.stringify(concepts).includes("비밀 계획"));
+  const file=path.join(films.folder(id),"concepts-8-1.enc");
+  assert.ok(!fs.readFileSync(file,"utf8").includes("컨셉1"));
+  const shelfFile=films.offers(clip()),kept=await shelfFile.read();
+  await shelfFile.write({...kept,searchedAt:new Date(Date.now()-(limits.fresh+1)*86400000).toISOString()});
+  for(let i=0;i<limits.offered;i++)await offerOnce();
+  assert.equal(asked[2].known,undefined,"old findings are looked up again");
+  assert.equal((await films.choices(clip())).length,limits.offered);
+});
+test("a source opens only from what was found, and choosing asks again only for another connection",async t=>{
+  const {projects,films,id,clip,film}=shelf(t),caller={webContents:{}},boxes=[],opened=[];
+  films.materials.missing=async()=>[];
+  let model="m";
+  const service={currentJob:()=>null,connection:()=>({provider:{id:"anthropic",name:"Claude"},config:{mode:"cli",model,effort:"default"}})};
+  const call=(action,payload={})=>films.handle(action,{projects,session:null,caller,check(){},valid(){},service,payload:{clipId:id,...payload},
+    shell:{openExternal:async url=>opened.push(url)},dialog:{showMessageBox:async(_w,box)=>{boxes.push(box);return {response:1};}}});
+  const signature=JSON.stringify(["anthropic","cli","m","default"]);
+  await films.offer({studio:{propose:async()=>({trends:found,concepts:[idea("하나"),idea("둘")]})},clip:clip(),valid(){},wanted:options({}),signature});
+  const [first]=await films.choices(clip());
+  await call("video-films-source",{conceptId:first.id,index:0});
+  assert.deepEqual(opened,["https://real.example/a"]);
+  await assert.rejects(call("video-films-source",{conceptId:first.id,index:5}),/변경/);
+  assert.ok((await call("video-films-ask",{picks:[first.id]})).ticket);assert.equal(boxes.length,0);
+  model="other";
+  assert.ok((await call("video-films-ask",{picks:[first.id]})).ticket);assert.match(boxes[0].message,/고른 영상 1편/);
+  await assert.rejects(call("video-films-ask",{picks:["없는 것"]}),/변경/);
+  // The film remembers which concept it came from.
+  const offered=(await films.offers(clip()).read()).concepts[0];
+  await films.keep({made:{...film,concept:offered},clip:clip(),session:null,valid(){},job:{model:"m"},row:{},folder:films.folder(id)});
+  const shown=await call("video-films");
+  assert.deepEqual(shown.concepts.map(c=>c.made),[true,false]);assert.equal(shown.films[0].about,"하나 소개");
+});
 test("nothing is sent before consent, and consent covers one connection",async t=>{
   const {projects,films,id}=shelf(t),caller={webContents:{}},messages=[];
   films.materials.missing=async()=>["x"];
@@ -235,7 +349,7 @@ test("nothing is sent before consent, and consent covers one connection",async t
   await assert.rejects(call("video-films-run",{ticket:"x"}),/변경/);
   response=1;
   let {ticket}=await call("video-films-ask");
-  assert.match(messages[1].detail,/장면[\s\S]*대사[\s\S]*개인정보[\s\S]*음성[\s\S]*내려받습니다/);
+  assert.match(messages[1].detail,/장면[\s\S]*대사[\s\S]*개인정보[\s\S]*음성[\s\S]*어떤 종류의 방송인지만[\s\S]*내려받습니다/);
   model="other";
   await assert.rejects(call("video-films-run",{ticket}),/연결이 변경/);
   model="m";

@@ -1533,8 +1533,8 @@ class CommonAiService {
       directory = path.join(this.jobsDirectory, job.id);
       fs.mkdirSync(directory, { recursive: false });
       job.status = "running";
-      const talk = (role, system) => {
-        const value = talks.open({ service: this, adapter, provider, key, model: job.model, effort: job.effort, executable, directory, signal, system,
+      const talk = (role, system, { web = false } = {}) => {
+        const value = talks.open({ service: this, adapter, provider, key, model: job.model, effort: job.effort, executable, directory, signal, system, web,
           onUsage: raw => {
             const usage = validUsage(raw) || validUsage(adapter.api.normalizeUsage({ raw, source: "cli" }));
             if (usage) job.usage = Object.fromEntries(Object.entries(usage).map(([name, n]) => [name, Number.isFinite(n) ? n + (job.usage?.[name] || 0) : job.usage?.[name] ?? n]));

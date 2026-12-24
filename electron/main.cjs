@@ -1496,7 +1496,7 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       }
       if (action.startsWith("video-films")) {
         videoFilms ??= new (require("./studio/films.cjs").Films)({root:app.getPath("userData"), projects:videoProjects, storage:videoProjects.storage, speech:recogniser});
-        if (action !== "video-films-ask") return {ok:true, data:await videoFilms.handle(action, {...options, valid, service:ensureAiService()})};
+        if (action !== "video-films-ask") return {ok:true, data:await videoFilms.handle(action, {...options, valid, shell, service:ensureAiService()})};
         if (aiConsentPrompt) throw Error("전송 확인이 진행 중입니다.");
         aiConsentPrompt = true;
         try { return {ok:true, data:await videoFilms.handle(action, {...options, valid, service:ensureAiService()})}; }

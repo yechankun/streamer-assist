@@ -19,7 +19,7 @@ Actual app screens with synthetic data. Choose a picture to open it at full reso
 | --- | --- |
 | 방송 기록 / Recording | [방송 준비 / Before the stream](timeline-ready.png) · [기록 중 / Recording](timeline.png) · [채팅 / Chat](chat-history.png) · [분석 / Analysis](chat-analysis.png) · [날짜 관리 / Storage](chat-storage.png) |
 | 타임라인 작업 / Timeline workspaces | [AI 분석 / AI analysis](ai-analysis.png) · [다시보기 수집 / Replay collection](replay.png) |
-| 영상 편집 / Video review | [구간과 장면 선택 / Choose stills](video-workspace.png) · [시각별 편집 제안 / Timed ideas](video-ideas.png) |
+| 영상 편집 / Video review | [컨셉 고르기 / Pick a concept](video-concepts.png) · [원본과 메모 / Source and notes](video-source.png) |
 | 시청자 참여 / Audience tools | [추첨 / Raffle](viewer-raffle.png) · [숫자 투표 / Number vote](live-poll.png) · [최종 순위 / Final standings](poll-result.png) · [후원 투표 / Donation vote](donation-vote.png) · [룰렛 / Roulette](roulette.png) |
 | 당첨 효과 / Winner celebration | [폭죽·색종이·당첨자 채팅 GIF / Fireworks, confetti and winner chat](../demos/winner-celebration.gif) |
 | 픽셀 캐릭터 / Pixel character | [당첨자 대화 / Winner dialogue](winner-character.png) · [8개 팔레트 / Eight palettes](character-palettes.png) |
@@ -37,7 +37,7 @@ The winner dialogue was recaptured with the updated toolbar. The palette board s
 
 `character-idle.gif` captures five held poses from the production character rig over one 3.6-second breathing cycle, with normal-motion preference explicitly enabled for the preview. The feet stay planted and the PNG artwork is unchanged. The app respects system reduced motion for character idle and pauses it in hidden or inactive views.
 
-The video review captures use generated footage and a simulated answer. Run `node scripts/test-desktop.cjs --hidden --suite video-editor --screenshots` for 1280 × 800, or set `STREAMER_ASSIST_STORE_SCREENSHOTS=1` for 1600 × 900.
+The video captures use generated footage and a simulated answer. Run `node scripts/test-desktop.cjs --suite film-studio --suite video-editor --screenshots`. The images are written to `release`.
 
 ## English
 
