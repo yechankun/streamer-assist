@@ -29,7 +29,7 @@ export default {
   },
 }
 </film>`;
-const verdict='<verdict>{"about":"열기구","stop":null,"professional":40,"against":"","problems":[{"at":[1,2],"weight":"중간","what":"막대가 뜻 없이 자란다","why":"무엇을 세는지 알 수 없다"}],"keep":["하늘"]}</verdict>';
+const verdict='<verdict>{"about":"열기구","stop":null,"fun":50,"slop":20,"professional":40,"against":"","problems":[{"at":[1,2],"weight":"중간","what":"막대가 뜻 없이 자란다","why":"무엇을 세는지 알 수 없다"}],"keep":["하늘"]}</verdict>';
 const {ClaudeTalk}=require("../electron/studio/talk.cjs"),asked=[];
 ClaudeTalk.prototype.send=async function({text,images=[]}){
   asked.push({text,images:images.length});

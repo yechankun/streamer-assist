@@ -96,9 +96,9 @@ test("only connections that can keep looking are offered",()=>{
 });
 
 test("a verdict is about the film alone",()=>{
-  const verdict=judge.readVerdict('말\n{"about":"a","stop":3,"professional":20,"against":"b","problems":[{"at":[1,2],"weight":"큼","what":"c","why":"d"}],"keep":["e"]}');
+  const verdict=judge.readVerdict('말\n{"about":"a","stop":3,"fun":30,"slop":70,"professional":20,"against":"b","problems":[{"at":[1,2],"weight":"큼","what":"c","why":"d"}],"keep":["e"]}');
   assert.match(judge.notes(verdict),/1–2초, 큼\] c → d/);
-  assert.throws(()=>judge.readVerdict('{"professional":120,"problems":[]}'));
+  assert.throws(()=>judge.readVerdict('{"fun":1,"slop":1,"professional":120,"problems":[]}'));
 });
 function studio(t,choice){
   const work=Object.create(Studio.prototype);
