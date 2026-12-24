@@ -6,7 +6,7 @@ import { TrendShelf, type Trend } from "./video-trends";
 import type { AiFilmWork } from "./ai-types";
 import "./video-studio.css";
 
-type Film = {id:string;title:string;about:string;duration:number;model:string;createdAt:string;url:string;draft:boolean};
+type Film = {id:string;title:string;about:string;duration:number;model:string;createdAt:string;url:string;draft:boolean;handed:boolean};
 type Concept = {
   id:string;title:string;pitch:string;style:string;fit:string;strip:string;at:number[];seconds:[number,number];
   trends:{title:string;source:string;date:string}[];missed:boolean;made:boolean;createdAt:string;
@@ -20,12 +20,12 @@ const lengths:[string,number,number][] = [["30초–1분",30,60],["1–2분",60,
 const stages:Record<string,string> = {
   materials:"필요한 도구 준비 중",survey:"방송 전체를 살펴보는 중",trends:"유튜브에서 편집 트렌드 조사 중",concepts:"이 방송에 맞는 컨셉 구상 중",films:"영상 만드는 중",
   make:"편집 중",render:"영상 파일 만드는 중",watch:"처음 보는 눈으로 검토 중",revise:"고치는 중",compare:"더 나은 판 고르는 중",
-  version:"검토 결과 읽는 중",done:"완성",failed:"만들지 못했습니다",
+  version:"검토 결과 읽는 중",parts:"편집 재료 정리 중",done:"완성",failed:"만들지 못했습니다",
 };
 const progressText = ({stage="",progress,round,turn}:AiFilmWork) => {
   const parts=[stages[stage]||"준비 중"];
   if (round && round>1 && ["make","revise","render","watch","version"].includes(stage)) parts.push(round+"판");
-  if (progress!=null && ["materials","survey","render","watch"].includes(stage)) parts.push(Math.floor(progress*100)+"%");
+  if (progress!=null && ["materials","survey","render","watch","parts"].includes(stage)) parts.push(Math.floor(progress*100)+"%");
   else if (turn && ["make","revise"].includes(stage)) parts.push(turn+"턴");
   return parts.join(" · ");
 };
@@ -77,11 +77,15 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
   const act = async(name:string,film:Film) => {
     setError("");
     try {
-      const result=await aiCall<{films?:Film[];saved?:boolean}>("video-films-"+name,{...args,filmId:film.id});
+      const result=await aiCall<{films?:Film[];saved?:boolean;id?:string}>("video-films-"+name,{...args,filmId:film.id});
       if (result.films) setShelf(value=>value && {...value,films:result.films!});
       if (name==="remove" && view?.url===film.url) show();
       if (result.saved) setSaved(film.id);
-    } catch(e) {setError(label(e));}
+      if (result.id) {setJob(result.id);await refresh();}
+    } catch(e) {
+      setError(label(e));
+      if (name==="folder") setShelf(value=>value && {...value,films:value.films.map(row=>row.id===film.id ? {...row,handed:false} : row)});
+    }
   };
   const forget = async(trend:Trend) => {
     setError("");
@@ -141,7 +145,7 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
           {row.url && row.stage!=="done" && row.stage!=="failed" && watch(row.title+" 초안",row.url)}
           <div><strong>{row.title}</strong><span>{progressText(row)}</span><small>{row.stage==="failed" ? row.error : row.about}</small></div>
         </div>
-      </li>)}</ul> : <progress aria-label="진행" value={["materials","survey"].includes(current.work!.stage||"") ? current.work!.progress||0 : undefined}/>}
+      </li>)}</ul> : <progress aria-label="진행" value={["materials","survey","parts"].includes(current.work!.stage||"") ? current.work!.progress||0 : undefined}/>}
       <small>다른 작업을 하셔도 됩니다. 앱을 켜 두면 계속 만듭니다.</small>
     </div> : ready ? tab!=="trends" && <form className="vs-ask" onSubmit={e=>{e.preventDefault();const [,from,to]=lengths[length];void start({seconds:[from,to],brief,trends:origin==="chosen" ? chosen : origin},()=>setPicks([]));}}>
       {!concepts.length && <p>AI가 방송 전체를 보고 이 방송에 맞는 컨셉을 제안합니다. 고르면 그대로 영상을 만듭니다. 요즘 통하는 편집은 유튜브에서 새로 조사하거나, 트렌드 탭에 모아 둔 것을 참고합니다.</p>}
@@ -179,6 +183,8 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
         <div className="v-actions"><button className="v-primary" disabled={busy||!wish.trim()}>고치기</button><button type="button" onClick={()=>setFixing("")}>닫기</button></div>
       </form> : <div className="v-actions">
         <button onClick={()=>void act("export",film)}>{saved===film.id ? "저장됨" : "파일로 저장"}</button>
+        {film.handed ? <button onClick={()=>void act("folder",film)}>재료 폴더 열기</button>
+          : <button disabled={busy} title="원본 클립, 자막, 음악, 효과음과 프리미어 프로·다빈치 리졸브용 타임라인을 폴더에 담습니다." onClick={()=>void act("parts",film)}>{running && current?.work!.filmId===film.id ? "재료 정리 중 "+Math.floor((current.work!.progress||0)*100)+"%" : "편집 재료 저장"}</button>}
         {ready && <button disabled={busy} onClick={()=>{setFixing(film.id);setWish("");}}>고치기</button>}
         <button className="v-quiet" disabled={busy} onClick={()=>void act("remove",film)}>삭제</button>
       </div>}

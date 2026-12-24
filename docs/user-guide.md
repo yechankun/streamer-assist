@@ -466,6 +466,24 @@ The AI looks through scenes from the whole broadcast, works out what happened an
 
 Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. Each version is saved as soon as it is finished, so after cancelling or a sudden shutdown the last finished one remains, marked **중간 저장**. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
 
+### Parts for an editor
+
+To go on working in an editing program, press **편집 재료 저장** on a finished film and choose a folder. Everything happens on this PC, so no AI connection or allowance is needed. A one-minute film takes one to two minutes and about 1 GB. The button then becomes **재료 폴더 열기**. The recording has to be where it was.
+
+| File | Contents |
+|---|---|
+| 타임라인.xml | A project for Premiere Pro and DaVinci Resolve, with source clips, picture, lettering and sound placed as in the film |
+| 원본 클립 | The stretches of the recording that were used, with room to trim. Most MP4 recordings are copied without re-encoding |
+| 글자 없는 영상.mp4 | The picture with zooms, colour and effects but no lettering |
+| 글자 | Each caption as a moving MOV and a still PNG on a transparent background |
+| 자막.srt | Captions as editable text |
+| 소리 | Recording, music and effects as separate WAV files |
+| 장면표.csv | Where each scene is in the broadcast |
+| 서체 | The typefaces used and their licences |
+| 완성본.mp4 | The film as it is |
+
+Zooms, colour and speed changes are in **글자 없는 영상**, not in the source clips. An existing folder is never overwritten; a new one gets a number.
+
 ### Editing trends
 
 The **트렌드** tab collects editing trends the AI finds on YouTube. Once collected, they can be used for any broadcast.

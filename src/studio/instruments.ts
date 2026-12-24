@@ -1,3 +1,5 @@
+import {played} from "./stems";
+
 // Plays the sampled instruments of a General MIDI SoundFont (sf2, or sf3 with Ogg
 // samples) into any audio graph. Notes are plain data, so a score can be written,
 // changed and heard again without a sequencer.
@@ -113,6 +115,7 @@ export class SoundFont{
           const value=(id:number,fallback:number)=>(zone.gen.get(id)??fallback)+(outer.gen.get(id)??0);
           const h=this.headers[zone.target],buffer=await this.sample(zone.target);
           const node=audio.createBufferSource(),envelope=audio.createGain();
+          played(node);
           node.buffer=buffer;
           const root=(zone.gen.get(58)??-1)>=0?zone.gen.get(58)!:h.root;
           node.playbackRate.value=cents((key-root)*value(56,100)+value(51,0)*100+value(52,0)+h.cents+bend);

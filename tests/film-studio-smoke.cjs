@@ -42,6 +42,7 @@ export default {
     const shot=await kit.shot(src,{width:320});
     ctx.drawImage(kit.state.tint({a:shot},{mixColor:[.1,.2,.4]}),0,0,320,180);
     ctx.fillStyle=${JSON.stringify(color)};ctx.fillRect(0,150,320*t/6,30);
+    if(t>=1&&t<3){ctx.fillStyle="#ffffff";ctx.font="bold 26px sans-serif";ctx.fillText("해가 먼저일까?",24,50);}
   },
   async sound(audio,kit){
     // Rewriting received samples must not change what the source sounds like next time.
@@ -113,9 +114,10 @@ ai.CommonAiService=class extends ai.CommonAiService{
   hasCliSession(){return true;}
 };
 const source=path.join(profile,"하늘 여행.webm"),saved=path.join(profile,"저장한 영상.mp4"),dialogs=[];
-let agree=0,phase="start";const opened=[];
-shell.openExternal=async url=>{opened.push(url);};
-dialog.showOpenDialog=async()=>({canceled:false,filePaths:[source]});
+const parts=path.join(profile,"편집 폴더");
+let agree=0,phase="start",choice=source;const opened=[],folders=[];
+shell.openExternal=async url=>{opened.push(url);};shell.openPath=async file=>{folders.push(file);return "";};
+dialog.showOpenDialog=async()=>({canceled:false,filePaths:[choice]});
 dialog.showSaveDialog=async()=>({canceled:false,filePath:saved});
 dialog.showMessageBox=async(_win,options)=>{dialogs.push(options);return {response:agree};};
 const watchdog=setTimeout(async()=>{
@@ -123,7 +125,7 @@ const watchdog=setTimeout(async()=>{
   console.error("timeout",phase,job?.status,job?.error,job?.work,JSON.stringify(asked.slice(-2)).slice(0,800));
   console.error(await app.window.webContents.executeJavaScript("document.querySelector('.vs-studio')?.innerText"));
   app.exit(1);
-},60000);
+},90000);
 app.once("browser-window-created",(_e,win)=>{
   app.window=win;win.setOpacity(0);win.setContentSize(1280,800);win.webContents.setBackgroundThrottling(false);
   win.webContents.once("did-finish-load",async()=>{
@@ -216,6 +218,39 @@ app.once("browser-window-created",(_e,win)=>{
       await press("파일로 저장");phase="export";
       await waitFor(()=>fs.existsSync(saved)&&fs.statSync(saved).size>1000,"export");
 
+      // Everything an editor needs, made on this PC without asking an AI.
+      const quiet=asked.length,handed=path.join(parts,(await js(()=>document.querySelector(".vs-films strong").textContent))+" 편집 재료");
+      fs.mkdirSync(parts);choice=parts;
+      await press("편집 재료 저장");phase="parts";
+      await until(".vs-work progress");
+      assert.match(await js(()=>document.querySelector(".vs-films").innerText),/재료 정리 중 \d+%/,"the pressed button shows how far it is");
+      await fits("parts being saved",[[900,650,1.5]]);await shot("video-parts");
+      await waitFor(async()=>await idle()&&await js(()=>[...document.querySelectorAll(".vs-films button")].some(b=>b.textContent==="재료 폴더 열기")),"parts",60000);
+      assert.equal(await js(()=>document.querySelector(".video-warning")?.textContent||""),"");
+      await fits("saved parts");
+      await press("재료 폴더 열기");await waitFor(()=>folders.length===1,"the folder opens");assert.deepEqual(folders,[handed]);
+      assert.equal(asked.length,quiet,"no AI is asked");
+      const inside=fs.readdirSync(handed,{recursive:true}).map(f=>f.replace(/\\/g,"/")).filter(f=>/\.\w+$/.test(f));
+      for(const file of ["먼저 읽어 주세요.txt","타임라인.xml","자막.srt","장면표.csv","완성본.mp4","글자 없는 영상.mp4","글자/001 해가 먼저일까.mov","글자/001 해가 먼저일까.png","소리/원본 소리.wav","소리/효과음.wav","소리/전체 소리.wav"])assert.ok(inside.includes(file),file+" is missing from "+inside);
+      assert.ok(inside.some(f=>/^원본 클립\/001 /.test(f)));
+      assert.match(fs.readFileSync(path.join(handed,"자막.srt"),"utf8"),/00:00:01,000 --> 00:00:03,000\r\n해가 먼저일까\?/);
+      const table=fs.readFileSync(path.join(handed,"장면표.csv"),"utf8");
+      assert.match(table,/"화면","00:00:00\.000","00:00:04\.100","00:00:08\.000","00:00:12\.100","100%"/);
+      assert.match(table,/"화면","00:00:04\.100","00:00:06\.000",.*"거꾸로 100%"/);
+      assert.match(table,/"소리","00:00:00\.200","00:00:01\.700","00:00:00\.000","00:00:01\.500"/);
+      assert.deepEqual(fs.readdirSync(parts),[path.basename(handed)]);
+      // The letters alone, over the picture without them, are the finished picture.
+      const letters=await js(async data=>{
+        const image=new Image();image.src="data:image/png;base64,"+data;await image.decode();
+        const c=document.createElement("canvas");c.width=image.width;c.height=image.height;
+        const g=c.getContext("2d");g.drawImage(image,0,0);
+        const px=g.getImageData(0,0,c.width,c.height).data;let solid=0,clear=0,bar=0;
+        for(let i=0;i<px.length;i+=4){if(px[i+3]>250&&px[i]>250&&px[i+1]>250)solid++;else if(!px[i+3])clear++;if(px[i+3]&&i/4/c.width>=150)bar++;}
+        return {width:c.width,solid,clear:clear/(px.length/4),bar};
+      },fs.readFileSync(path.join(handed,"글자/001 해가 먼저일까.png")).toString("base64"));
+      assert.equal(letters.width,320);assert.ok(letters.solid>200&&letters.clear>.85&&letters.bar===0,JSON.stringify(letters));
+      choice=source;
+
       const before=asked.length;
       await press("고치기");await until(".vs-films textarea");
       await set(".vs-films textarea","막대를 아래로");await click(".vs-films form .v-primary");
@@ -268,7 +303,7 @@ app.once("browser-window-created",(_e,win)=>{
       assert.equal(files.filter(f=>f.endsWith(".mp4")).length,2);
       assert.ok(!files.some(f=>f.startsWith("work-")),"working files are cleaned up");
       assert.deepEqual(fs.readFileSync(source),original,"the recording is untouched");
-      console.log("PASS: consent, trends and their history, offered concepts, two chosen films from one recording, blind notes, playback, export, revision, removal and cleanup.");
+      console.log("PASS: consent, trends and their history, offered concepts, two chosen films from one recording, blind notes, playback, export, parts for an editor, revision, removal and cleanup.");
       clearTimeout(watchdog);app.exit(0);
     }catch(error){
       console.error(phase,error,JSON.stringify(asked.slice(-3)).slice(0,1500));

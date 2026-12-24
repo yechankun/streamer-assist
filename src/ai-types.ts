@@ -40,7 +40,7 @@ export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarke
 export type AiFilmWork = { film?: number; stage?: string; progress?: number; title?: string; about?: string; round?: number; turn?: number; url?: string; id?: string; error?: string };
 export type AiJob = {
   videoId?: string;
-  work?: { stage?: string; progress?: number; films?: AiFilmWork[] };
+  work?: { stage?: string; progress?: number; filmId?: string; films?: AiFilmWork[] };
   id: string; status: "preparing" | "running" | "completed" | "canceled" | "failed";
   providerId: string; providerName?: string; model: string; mode?: AiMode; effort?: string; text?: string; error?: string;
   preview?: AiPreview; createdAt?: number | string; prompt?: string; scope?: AiScope; usage?: AiUsage; cost?: AiCost | null;

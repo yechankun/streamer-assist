@@ -17,4 +17,7 @@ module.exports={limits:{
   pictures:12,        // sheets and sound graphs in one reply
   listen:300,         // seconds of the broadcast that may be listened to before concepts are offered
   still:10,           // seconds between pictures in the overview of the source
+  handle:2,           // spare seconds kept on both sides of a clip handed to an editor
+  stretch:600,        // seconds of the recording one such clip may span
+  tracks:6,           // tracks of overlapping clips in the project handed over
 }};

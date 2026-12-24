@@ -60,8 +60,8 @@ class Stage{
     win.on("closed",()=>this.close("작업실 창이 닫혔습니다."));
     page.ipc.on("studio-answer",(_event,id,answer)=>this.answer(id,answer));
     page.ipc.on("studio-progress",(_event,value)=>{for(const row of this.asked.values()){row.timer.refresh();row.progress?.(value);}});
-    page.ipc.handle("studio-write",async(_event,position,data)=>{
-      const file=this.output;
+    page.ipc.handle("studio-write",async(_event,position,data,name)=>{
+      const file=name===undefined?this.output:await this.part(name);
       if(!file||!Number.isSafeInteger(position)||position<0||!(data instanceof ArrayBuffer))throw Error("No file is open.");
       const bytes=new Uint8Array(data);
       for(let done=0;done<bytes.length;)done+=(await file.write(bytes,done,bytes.length-done,position+done)).bytesWritten;
@@ -118,6 +118,21 @@ class Stage{
       await this.output?.close().catch(()=>{});
       this.output=undefined;
       await fs.promises.rm(part,{force:true}).catch(()=>{});
+    }
+  }
+  // Several files at once, named by the page but only ever new and in this folder.
+  part(name){
+    if(!this.folder||!/^[a-z]+(-[a-z0-9]+)?\.(mp4|mov|png|wav)$/.test(name))throw Error("No folder is open.");
+    let file=this.files.get(name);
+    if(!file)this.files.set(name,file=fs.promises.open(path.join(this.folder,name),"wx",0o600));
+    return file;
+  }
+  async collect(folder,name,payload,progress){
+    this.folder=folder;this.files=new Map();
+    try{return await this.ask(name,payload,{progress,quiet:300000});}
+    finally{
+      this.folder=undefined;
+      for(const file of this.files.values())await (await file.catch(()=>{}))?.close().catch(()=>{});
     }
   }
   close(reason="작업실을 닫았습니다."){

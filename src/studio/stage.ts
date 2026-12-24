@@ -3,13 +3,14 @@ import {contact,type Box} from "./sheets";
 import {graph,measure,mono16,type Mark} from "./sound";
 import {Projector,type Material} from "./film";
 import {motion} from "./motion";
+import {cut,split} from "./parts";
 import type {SoundFont} from "./instruments";
 
 // The page of a hidden window. It has no network and no access to the app; the
 // host asks for one thing at a time and receives pictures, samples or a film.
 type Host={
   serve:(handler:(name:string,payload:unknown)=>Promise<unknown>)=>void;
-  write:(position:number,data:ArrayBuffer)=>Promise<void>;
+  write:(position:number,data:ArrayBuffer,name?:string)=>Promise<void>;
   progress:(value:number)=>void;
 };
 declare global{interface Window{studio:Host}}
@@ -54,7 +55,10 @@ const actions:Record<string,(payload:never)=>Promise<unknown>>={
   // Which stretches of the source are heard, to point out words cut in half.
   async heard(){await film().sound();return film().kit.heard;},
   async instruments(){return film().kit.instruments();},
-  async render(){return film().render(window.studio.write,window.studio.progress);},
+  async render(){return film().render((position,data)=>window.studio.write(position,data),window.studio.progress);},
+  // Several named files at once, all inside the one folder the host has opened.
+  async split({code}:{code:string}){return split(code,source(),material,bank,name=>(position,data)=>window.studio.write(position,data,name),window.studio.progress);},
+  async cut({name,from,to}:{name:string;from:number;to:number}){return cut(source(),from,to,(position,data)=>window.studio.write(position,data,name));},
 };
 window.studio.serve(async(name,payload)=>{
   if(!Object.hasOwn(actions,name))throw Error("Unknown stage action.");

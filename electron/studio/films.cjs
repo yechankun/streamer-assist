@@ -11,6 +11,7 @@ const {SoundNames}=require("./sounds.cjs");
 const {Studio}=require("./studio.cjs");
 const {limits}=require("./limits.cjs");
 const {Library,latest}=require("./library.cjs");
+const {pack}=require("./handoff.cjs");
 
 const fail=message=>{throw Error(message);};
 const moved=()=>fail("영상 작업이 변경되었습니다. 다시 시도해 주세요.");
@@ -39,7 +40,7 @@ function options(payload){
 
 class Films{
   constructor({root,projects,storage,speech}){
-    Object.assign(this,{projects,storage,speech,materials:new Materials(root),tickets:new WeakMap(),links:new Map(),working:""});
+    Object.assign(this,{projects,storage,speech,materials:new Materials(root),tickets:new WeakMap(),links:new Map(),handed:new Map(),working:""});
     this.library=new Library(this.sealed(path.join(root,"editing-trends.enc")));
   }
   folder(clipId){
@@ -90,7 +91,7 @@ class Films{
     // Versions of a film still being made are shown with the work itself.
     return (clip.films||[]).filter(film=>!film.draft||film.draft!==this.working).flatMap(({text,pitch,conceptId,draft,...film})=>{
       const url=this.link(clip.id,path.join(folder,film.id+".mp4"));
-      return url?[{...film,about:pitch||gist(text),url,draft:!!draft}]:[];
+      return url?[{...film,about:pitch||gist(text),url,draft:!!draft,handed:this.handed.has(film.id)}]:[];
     });
   }
   remove(clipId,films){
@@ -147,7 +148,37 @@ class Films{
       catch(error){fail(error.code==="EEXIST"?"같은 이름의 파일이 있습니다. 다른 이름으로 저장해 주세요.":"저장할 공간과 폴더 권한을 확인해 주세요.");}
       return {saved:true};
     }
+    if(action==="video-films-folder"){
+      const folder=this.handed.get(film.id);
+      if(!folder||!fs.existsSync(folder)){this.handed.delete(film.id);fail("저장한 폴더를 찾을 수 없습니다. 편집 재료를 다시 저장해 주세요.");}
+      await shell.openPath(folder);
+      return {opened:true};
+    }
+    if(action==="video-films-parts")return this.parts({clip,film,caller,dialog,check,service});
     fail("지원하지 않는 영상 요청입니다.");
+  }
+  // Hands a finished film over to an editor. Nothing leaves this PC, so no AI
+  // connection is needed and films made earlier work just as well.
+  async parts({clip,film,caller,dialog,check,service}){
+    if(service.currentJob())fail("다른 작업이 진행 중입니다. 끝난 뒤 다시 눌러 주세요.");
+    const {canceled,filePaths}=await dialog.showOpenDialog(caller,{title:"편집 재료를 저장할 폴더",buttonLabel:"여기에 저장",properties:["openDirectory","createDirectory"]});
+    const parent=filePaths?.[0];
+    if(canceled||!parent)return {canceled:true};
+    check();
+    const own=this.folder(clip.id),finished=path.join(own,film.id+".mp4"),need=3*(await fs.promises.stat(finished)).size+1e9;
+    const {bavail,bsize}=await fs.promises.statfs(parent).catch(()=>({bavail:Infinity,bsize:1}));
+    if(bavail*bsize<need)fail("저장할 공간이 부족합니다. "+Math.ceil(need/1e9)+"GB 이상 비어 있는 곳을 골라 주세요.");
+    const stat=await fs.promises.stat(clip.file).catch(()=>{});
+    if(!stat||stat.size!==clip.size||Math.round(stat.mtimeMs)!==clip.modified)fail("원본 영상을 찾을 수 없거나 바뀌었습니다. 다시 연결해 주세요.");
+    return service.startLocal({videoId:clip.id,work:async({signal,report})=>{
+      const tell=progress=>report({stage:"parts",progress,filmId:film.id,films:[]});
+      tell(0);
+      await this.materials.fetch(signal);
+      const {code}=await this.sealed(path.join(own,film.id+".enc")).read();
+      const {folder}=await pack({film:{title:film.title,about:film.pitch||gist(film.text)},code,finished,source:clip.file,parent,signal,report:tell,materials:this.materials,projects:this.projects})
+        .catch(error=>{throw /ENOSPC/.test(error.message)?Error("저장할 공간이 부족해 멈췄습니다. 만들던 파일은 지웠습니다."):/EACCES|EPERM|EROFS/.test(error.message)?Error("이 폴더에 저장할 수 없습니다. 다른 폴더를 골라 주세요."):error;});
+      this.handed.set(film.id,folder);
+    }});
   }
   request(){return {functionId:"broadcast.video"};}
   // Everything the user has to know is asked once, before hours of work.

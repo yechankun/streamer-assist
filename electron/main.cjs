@@ -20,6 +20,8 @@ let videoProjects, videoFilms;
 // Electron main isolate already exists, while renderers start later. Keep
 // custom renderer flags intact and never impose a fixed heap limit.
 require("node:v8").setFlagsFromString("--optimize-for-size");
+// Taking a film apart draws it several times side by side, each with its shaders.
+app.commandLine.appendSwitch("max-active-webgl-contexts", "64");
 if (!app.commandLine.hasSwitch("js-flags")) {
   app.commandLine.appendSwitch("js-flags", "--optimize-for-size");
 }

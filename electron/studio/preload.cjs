@@ -10,6 +10,6 @@ contextBridge.exposeInMainWorld("studio",{
     });
     ipcRenderer.send("studio-ready");
   },
-  write:(position,data)=>ipcRenderer.invoke("studio-write",position,data),
+  write:(position,data,name)=>ipcRenderer.invoke("studio-write",position,data,name),
   progress:value=>ipcRenderer.send("studio-progress",value),
 });

@@ -1504,6 +1504,33 @@ class CommonAiService {
     return { id: job.id };
   }
 
+  // Work on this PC alone. It shares the one place where work is shown and
+  // stopped, so it cannot fight a film being made for the graphics card.
+  startLocal({ videoId, work }) {
+    const job = this.startJob({ providerId: "", providerName: "", mode: "local", model: "", videoId, usage: null, work: {}, text: "", error: "" });
+    job.status = "running";
+    job.completion = (async () => {
+      const { signal } = job.controller;
+      try {
+        await work({ signal, job, report: value => { if (!signal.aborted) { job.work = value; this.emit(); } } });
+        signal.throwIfAborted();
+        job.status = "completed";
+        job.progress = 1;
+      } catch (error) {
+        if (job.status !== "canceled") {
+          job.status = signal.aborted ? "canceled" : "failed";
+          job.error = safeError(error, []);
+        }
+      } finally {
+        job.finishedAt = new Date().toISOString();
+        job.controller = null;
+        this.trimJobs();
+        this.emit();
+      }
+    })();
+    return { id: job.id };
+  }
+
   async executeWork(job, provider, key, work) {
     const { controller } = job, { signal } = controller;
     let pin, nativeId = "", directory = "";
@@ -1703,7 +1730,7 @@ class CommonAiService {
   }
 
   async quiesceAnalysis() {
-    const jobs=[...this.jobs.values()].filter(job=>['api','cli'].includes(job.mode)&&job.controller);
+    const jobs=[...this.jobs.values()].filter(job=>['api','cli','local'].includes(job.mode)&&job.controller);
     for(const job of jobs)this.cancel(job.id);
     await Promise.allSettled(jobs.map(job=>job.completion));
   }

@@ -3,6 +3,8 @@ import {Media,RATE} from "./media";
 import {measure} from "./sound";
 import {Sheet,layout,type Box} from "./sheets";
 import {SoundFont,type Part} from "./instruments";
+import {shown} from "./ink";
+import {hushed,stems,taken} from "./stems";
 
 // A film is code. Whatever canvas, WebGL and Web Audio can do to the footage is
 // available; the module says what the picture is at a moment and what the sound is.
@@ -15,6 +17,7 @@ export type Film={
 };
 export type Material={fonts:{family:string;url:string;weight?:string}[];instruments?:string};
 type Input=Exclude<TexImageSource,VideoFrame>;
+export type Write=(position:number,data:ArrayBuffer)=>Promise<void>;
 const limits={side:3840,fps:60,seconds:7200};
 
 export class Kit{
@@ -48,6 +51,7 @@ export class Kit{
     const g=canvas.getContext("2d")!;
     g.reset();
     await this.media.draw(time,sample=>sample.draw(g,0,0,w,h));
+    shown(canvas,time);
     return canvas;
   }
   // The source picture at a time. The canvas is recycled after this frame.
@@ -73,7 +77,8 @@ export class Kit{
   async sound(from:number,to:number){
     if(!(to>from))throw Error("kit.sound의 구간이 올바르지 않습니다: "+from+"–"+to);
     this.heard.push([from,to]);
-    return this.media.sound(from,to);
+    if(hushed())return new AudioBuffer({numberOfChannels:2,sampleRate:RATE,length:Math.max(1,Math.round((to-from)*RATE))});
+    return taken(await this.media.sound(from,to),from,to);
   }
   // Integrated loudness in LUFS, to match clips recorded at different levels.
   loudness(buffer:AudioBuffer){return measure(buffer).lufs;}
@@ -136,6 +141,7 @@ export class Kit{
       types.set(info.name.replace("[0]",""),info.type);
     }
     return (inputs:Record<string,Input>={},values:Record<string,number|number[]>={},size:{width?:number;height?:number}={})=>{
+      if(gl.isContextLost())throw Error("그래픽 장치가 멈춰 셰이더를 그릴 수 없습니다.");
       const width=Math.max(1,Math.round(size.width||this.width)),height=Math.max(1,Math.round(size.height||this.height));
       if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
       gl.viewport(0,0,width,height);gl.useProgram(program);
@@ -173,10 +179,11 @@ export class Kit{
   }
 }
 
-// Keeps peaks below the ceiling without changing anything that already fits.
+// The gain at every sample that keeps peaks below the ceiling without changing
+// anything that already fits.
 function limit(buffer:AudioBuffer,gain:number,ceiling=.89){
   const data=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i)),ahead=Math.round(RATE*.004);
-  const need=new Float32Array(buffer.length+ahead).fill(1);
+  const need=new Float32Array(buffer.length+ahead).fill(1),gains=new Float32Array(buffer.length);
   for(let i=0;i<buffer.length;i++){
     let peak=0;
     for(const c of data)peak=Math.max(peak,Math.abs(c[i]*gain));
@@ -194,7 +201,14 @@ function limit(buffer:AudioBuffer,gain:number,ceiling=.89){
     if(at<0)continue;
     const want=need[queue[head]];
     now=want<now?want:now+(want-now)*release;
-    for(const c of data)c[at]*=gain*now;
+    gains[at]=gain*now;
+  }
+  return gains;
+}
+function scale(buffer:AudioBuffer,gains?:Float32Array){
+  if(gains)for(let c=0;c<buffer.numberOfChannels;c++){
+    const data=buffer.getChannelData(c);
+    for(let i=0;i<data.length;i++)data[i]*=gains[i];
   }
   return buffer;
 }
@@ -221,6 +235,7 @@ export class Projector{
   private canvas:OffscreenCanvas;
   private ctx:Draw;
   private track?:Promise<AudioBuffer>;
+  private gains?:Float32Array;
   private constructor(readonly film:Film,readonly kit:Kit,private url:string){
     this.canvas=new OffscreenCanvas(film.width,film.height);
     this.ctx=this.canvas.getContext("2d",{alpha:false})!;
@@ -284,10 +299,19 @@ export class Projector{
       const target=this.film.loudness===undefined?-14:this.film.loudness;
       // Cap automatic boost at +24 dB so near-silent tracks do not turn into static.
       const gain=target===null||lufs<=-70?1:Math.min(10**(24/20),10**((target-lufs)/20));
-      return gain!==1||peakDb>-1?limit(buffer,gain):buffer;
+      return scale(buffer,this.gains=gain!==1||peakDb>-1?limit(buffer,gain):undefined);
     })();
   }
-  async render(write:(position:number,data:ArrayBuffer)=>Promise<void>,progress:(value:number)=>void){
+  // What each kind of sound adds to the finished track.
+  async stems(){
+    const {sound,duration}=this.film;
+    if(!sound)return {heard:[],parts:[]};
+    await this.sound();
+    const found=await stems(audio=>sound.call(this.film,audio,this.kit),duration);
+    for(const {buffer} of found.parts)scale(buffer,this.gains);
+    return found;
+  }
+  async render(write:Write,progress:(value:number)=>void,draw=(_frame:number,at:number)=>this.draw(at)){
     const {width,height,fps,duration}=this.film,frames=Math.max(1,Math.round(duration*fps));
     const sound=this.film.sound?await this.sound():undefined;
     const output=new Output({
@@ -309,7 +333,7 @@ export class Projector{
           for(const c of [0,1])part.copyToChannel(sound.getChannelData(c).subarray(from,from+part.length),c);
           await audio.add(part);heard++;
         }
-        const sample=new VideoSample(await this.draw(at),{timestamp:at,duration:1/fps});
+        const sample=new VideoSample(await draw(i,at),{timestamp:at,duration:1/fps});
         await video.add(sample);sample.close();
         if(i%15===0)progress(i/frames);
       }
