@@ -153,7 +153,21 @@ app.once("browser-window-created",(_e,win)=>{
         await new Promise(resolve=>setTimeout(resolve,350));
         fs.writeFileSync(path.join("release",name+".png"),(await win.webContents.capturePage()).toPNG());
       };
-      await shot("video-ask");
+      // Reading a narrow column must never need sideways scrolling, however long the words are.
+      const sizes=[[1280,800,1],[900,650,1],[900,650,1.5]];
+      const fits=async(name,at=sizes)=>{
+        for(const [width,height,text] of at){
+          win.setContentSize(width,height);await js(text=>{document.documentElement.style.fontSize=text===1?"":text*100+"%";},text);await settleUI(win);
+          const wide=await js(()=>{
+            const panel=document.querySelector(".video-right"),edge=panel.getBoundingClientRect().right+1;
+            return [panel,...panel.querySelectorAll("*")].filter(el=>el.checkVisibility()&&(el.getBoundingClientRect().right>edge||/auto|scroll/.test(getComputedStyle(el).overflowX)&&el.scrollWidth>el.clientWidth+1))
+              .map(el=>el.tagName+"."+el.className+" "+Math.round(el.scrollWidth)+">"+el.clientWidth).slice(0,6);
+          });
+          assert.deepEqual(wide,[],name+" is wider than its panel at "+[width,height,text]);
+        }
+        win.setContentSize(1280,800);await js(()=>{document.documentElement.style.fontSize="";});await settleUI(win);
+      };
+      await fits("asking");await shot("video-ask");
       await click(".vs-offer");
       await waitFor(()=>dialogs.length===1,"consent");
       await until(".vs-offer");
@@ -172,7 +186,7 @@ app.once("browser-window-created",(_e,win)=>{
       const player=()=>js(()=>[...document.querySelectorAll(".video-monitor video")].filter(v=>v.offsetParent).map(v=>({at:v.currentTime,film:v.controls,url:v.src})));
       await js(()=>document.querySelectorAll(".vs-strip button")[1].click());
       phase="scene";await waitFor(async()=>(await player())[0].at>0,"a proposed scene opens in the player");
-      await shot("video-concepts");
+      await fits("concepts");await shot("video-concepts");
 
       const pick=i=>js(i=>document.querySelectorAll(".vs-concepts input")[i].click(),i);
       await pick(0);await pick(1);await pick(2);
@@ -180,6 +194,7 @@ app.once("browser-window-created",(_e,win)=>{
       await pick(2);await until(".vs-go .v-primary");
       assert.match(await js(()=>document.querySelector(".vs-go .v-primary").textContent),/2편 만들기/);
       await click(".vs-go .v-primary");
+      await until(".vs-work-row .vs-watch",60000);await fits("films being made",[[1280,800,1]]);await shot("video-work");
       phase="two films";await waitFor(async()=>await films()===2&&await js(()=>!document.querySelector(".vs-work")),"two films",120000);
       assert.equal(await js(()=>document.querySelector(".video-warning")?.textContent||""),"");
       assert.equal(dialogs.filter(d=>/맡길까요|제안받을까요/.test(d.message)).length,2,"choosing does not ask for the same consent again");
@@ -195,7 +210,7 @@ app.once("browser-window-created",(_e,win)=>{
       assert.deepEqual(played,[320,180,6]);
       await click(".vs-films .vs-watch");
       phase="watch";await waitFor(async()=>{const now=await player();return now.length===1&&now[0].film&&now[0].at>0;},"a film plays in the large player");
-      await js(()=>document.querySelector(".vs-films").scrollIntoView());await shot("video-films");
+      await js(()=>document.querySelector(".vs-films").scrollIntoView());await fits("finished films");await shot("video-films");
       await js(()=>document.querySelector(".vs-strip button").click());
       await waitFor(async()=>{const now=await player();return now.length===1&&!now[0].film;},"a scene brings the recording back");
       await press("파일로 저장");phase="export";
@@ -239,7 +254,8 @@ app.once("browser-window-created",(_e,win)=>{
       assert.deepEqual((await rows()).map(r=>r[0]),["같은 자리 두 번 보기"]);
       await js(()=>document.querySelector(".vt-shelf li input").click());
       await set(".vt-shelf input[type=search]","");await settleUI(win);
-      await js(()=>document.querySelector(".vt-shelf details").open=true);await shot("video-trends");
+      await fits("trends");
+      await js(()=>document.querySelector(".vt-shelf details").open=true);await fits("an opened trend");await shot("video-trends");
       await js(()=>document.querySelector(".vt-shelf details").open=false);
       await click(".vt-shelf .v-primary");assert.equal(await origin(),"chosen");
       await shot("video-ask-chosen");

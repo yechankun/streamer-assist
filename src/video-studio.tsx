@@ -139,8 +139,7 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
       {rows.length ? <ul>{rows.map((row,i)=><li key={i}>
         <div className="vs-work-row">
           {row.url && row.stage!=="done" && row.stage!=="failed" && watch(row.title+" 초안",row.url)}
-          <div><strong>{row.title}</strong><small>{row.stage==="failed" ? row.error : row.about}</small></div>
-          <span>{progressText(row)}</span>
+          <div><strong>{row.title}</strong><span>{progressText(row)}</span><small>{row.stage==="failed" ? row.error : row.about}</small></div>
         </div>
       </li>)}</ul> : <progress aria-label="진행" value={["materials","survey"].includes(current.work!.stage||"") ? current.work!.progress||0 : undefined}/>}
       <small>다른 작업을 하셔도 됩니다. 앱을 켜 두면 계속 만듭니다.</small>
