@@ -56,7 +56,7 @@ class Stage{
     page.setAudioMuted(true);
     page.setWindowOpenHandler(()=>({action:"deny"}));
     page.on("will-navigate",event=>event.preventDefault());
-    page.on("render-process-gone",(_event,{reason})=>this.close("작업실 창이 멈췄습니다 ("+reason+")."));
+    page.on("render-process-gone",(_event,{reason})=>this.close(reason==="oom"?"PC의 메모리가 부족해 영상 작업 창이 멈췄습니다. 메모리를 많이 쓰는 다른 프로그램을 닫고 다시 시도해 주세요.":"영상 작업 창이 멈췄습니다 ("+reason+")."));
     win.on("closed",()=>this.close("작업실 창이 닫혔습니다."));
     page.ipc.on("studio-answer",(_event,id,answer)=>this.answer(id,answer));
     page.ipc.on("studio-progress",(_event,value)=>{for(const row of this.asked.values()){row.timer.refresh();row.progress?.(value);}});

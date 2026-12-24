@@ -15,8 +15,8 @@ const trends=require("./trends.cjs");
 class Studio{
   // `talk(role,system)` opens a conversation; `parts` are the local tools.
   // `keep` reads and writes what was learned about the recording.
-  constructor({file,directory,talk,parts,signal,report,record,keep}){
-    Object.assign(this,{file,directory,talk,parts,signal,report:report||(()=>{}),record,keep,spoken:{words:[],heard:[]}});
+  constructor({file,directory,talk,parts,signal,report,record,keep,rest=20000}){
+    Object.assign(this,{file,directory,talk,parts,signal,rest,report:report||(()=>{}),record,keep,spoken:{words:[],heard:[]}});
     fs.mkdirSync(directory,{recursive:true});
   }
   table(file){return new Table({...this.parts,signal:this.signal,file,...(file===this.file?{spoken:this.spoken}:{language:this.spoken.language})});}
@@ -84,8 +84,19 @@ class Studio{
       return [];
     }
   }
+  // Looking at a film may fail for a passing reason, such as a PC short of memory.
+  async twice(work){
+    try{return await work();}
+    catch{
+      this.signal?.throwIfAborted();
+      await new Promise(done=>setTimeout(done,this.rest));
+      this.signal?.throwIfAborted();
+      return work();
+    }
+  }
   // With `code` and `wish` an earlier film is changed the way its owner asked.
-  async make(concept,{name="film",rounds=limits.rounds,code="",wish=""}={}){
+  // Every version is handed to `finished` before anything else can go wrong.
+  async make(concept,{name="film",rounds=limits.rounds,code="",wish="",finished}={}){
     const report=value=>this.report({film:name,...value});
     report({stage:"make",round:1});
     const table=this.table(this.file),talk=await this.begin(name);
@@ -108,14 +119,15 @@ class Studio{
             return calls.at(-1).body;
           }});
           const version={file,code:table.code,said,...table.film};
-          report({stage:"watch",round:round+1,progress:0});
-          version.verdict=await this.judge(file,name+"-judge-"+(round+1),progress=>report({stage:"watch",round:round+1,progress}));
           versions.push(version);
-          report({stage:"version",round:round+1,version});
+          await finished?.(version,versions);
+          report({stage:"watch",round:round+1,progress:0,version});
+          version.verdict=await this.twice(()=>this.judge(file,name+"-judge-"+(round+1),progress=>report({stage:"watch",round:round+1,progress})));
+          report({stage:"version",round:round+1});
           if(round>=rounds)break;
           message={text:editor.again(judge.notes(version.verdict))};
         }catch(error){
-          // A failed later revision must not discard an already finished and judged film.
+          // Whatever fails later must not discard an already finished film.
           if(this.signal?.aborted||!versions.length)throw error;
           break;
         }
@@ -129,7 +141,8 @@ class Studio{
     for(let i=1;i<versions.length;i++){
       this.report({film:name,stage:"compare"});
       const flip=i%2===1,rows=flip?[versions[i],versions[kept]]:[versions[kept],versions[i]];
-      const {better}=await this.compare(rows[0].file,rows[1].file,name+"-compare-"+i);
+      // Nobody could compare them: the newer one at least answers the notes.
+      const {better}=await this.twice(()=>this.compare(rows[0].file,rows[1].file,name+"-compare-"+i)).catch(()=>{this.signal?.throwIfAborted();return {better:"same"};});
       if(better==="A"&&flip||better==="B"&&!flip||better==="same")kept=i;
     }
     return kept;

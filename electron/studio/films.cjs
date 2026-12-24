@@ -39,7 +39,7 @@ function options(payload){
 
 class Films{
   constructor({root,projects,storage,speech}){
-    Object.assign(this,{projects,storage,speech,materials:new Materials(root),tickets:new WeakMap(),links:new Map()});
+    Object.assign(this,{projects,storage,speech,materials:new Materials(root),tickets:new WeakMap(),links:new Map(),working:""});
     this.library=new Library(this.sealed(path.join(root,"editing-trends.enc")));
   }
   folder(clipId){
@@ -87,9 +87,10 @@ class Films{
   }
   list(clip){
     const folder=this.folder(clip.id);
-    return (clip.films||[]).flatMap(({text,pitch,conceptId,...film})=>{
+    // Versions of a film still being made are shown with the work itself.
+    return (clip.films||[]).filter(film=>!film.draft||film.draft!==this.working).flatMap(({text,pitch,conceptId,draft,...film})=>{
       const url=this.link(clip.id,path.join(folder,film.id+".mp4"));
-      return url?[{...film,about:pitch||gist(text),url}]:[];
+      return url?[{...film,about:pitch||gist(text),url,draft:!!draft}]:[];
     });
   }
   remove(clipId,films){
@@ -195,8 +196,11 @@ class Films{
     const studying=wanted.study!==undefined,state={stage:studying?"trends":"materials",progress:0,films:[]},tell=change=>report(Object.assign(state,change));
     const folder=this.folder(clip.id),desk=path.join(folder,"work-"+job.id);
     let sounds,bench;
+    this.working=job.id;
     try{
       tell({});
+      // What a sudden shutdown left behind; finished versions are kept elsewhere.
+      for(const name of await fs.promises.readdir(folder))if(name.startsWith("work-")&&name!==path.basename(desk))await fs.promises.rm(path.join(folder,name),{recursive:true,force:true}).catch(()=>{});
       if(studying){
         const studio=new Studio({directory:desk,talk,signal,report:tell}),known=(await this.library.read()).map(latest);
         await this.library.learn(await studio.study(wanted.study?"이것을 알고 싶습니다.\n"+wanted.study:"인터넷 방송을 편집한 영상 전반에서 지금 통하는 편집을 알고 싶습니다.",known));
@@ -231,8 +235,10 @@ class Films{
       const one=async()=>{
         for(let i;(i=waiting.shift())!==undefined;){
           try{
-            const made=await studio.make(concepts[i],{name:i,...change});
-            await this.keep({made,clip,session,valid,job,row:state.films[i],folder});
+            const put=(version,versions,draft)=>this.keep({concept:concepts[i],version,versions,draft,clip,session,valid,job,row:state.films[i],folder});
+            const {versions,best}=await studio.make(concepts[i],{name:i,...change,finished:(version,versions)=>put(version,versions,true)});
+            await put(versions[best],versions);
+            state.films[i].stage="done";
           }catch(error){
             signal.throwIfAborted();
             errors.push(error);
@@ -244,6 +250,7 @@ class Films{
       await Promise.all(Array.from({length:Math.min(limits.together,concepts.length)},one));
       if(errors.length===concepts.length)throw errors[0];
     }finally{
+      this.working="";
       sounds?.close();
       await (await bench?.catch(()=>{}))?.close();
       for(const file of this.links.keys())if(file.startsWith(desk+path.sep)){this.projects.streams.delete(this.links.get(file));this.links.delete(file);}
@@ -259,17 +266,22 @@ class Films{
     const createdAt=new Date().toISOString(),missed=search&&!found.length;
     await shelf.write({concepts:[...concepts.map(c=>({...c,id:randomUUID(),createdAt,missed,signature})),...kept.concepts].slice(0,limits.offered)});
   }
-  // The window may have been closed meanwhile; the finished film is still kept.
-  async keep({made,clip,session,valid,job,row,folder}){
+  // Each version takes the place of the one before as soon as it is finished, so
+  // a crash, a cancelled job or a power cut never costs more than the last step.
+  // The window may have been closed meanwhile; the film is still kept.
+  async keep({concept,version,versions,draft,clip,session,valid,job,row,folder}){
     valid();
-    const {file,code,said,duration,width,height,fps}=made.versions[made.best],id=randomUUID();
+    const {file,code,said,duration,width,height,fps}=version,id=randomUUID();
     await fs.promises.copyFile(file,path.join(folder,id+".mp4"),fs.constants.COPYFILE_EXCL);
-    await this.sealed(path.join(folder,id+".enc")).write({code,verdicts:made.versions.map(v=>v.verdict)});
+    await this.sealed(path.join(folder,id+".enc")).write({code,verdicts:versions.map(v=>v.verdict)});
     const project=this.projects.read(session),current=this.projects.clip(project,clip.id);
-    const {id:conceptId,title,pitch,text,seconds}=made.concept;
-    (current.films??=[]).unshift({id,...(conceptId?{conceptId}:{}),title,...(pitch?{pitch}:{}),text,seconds,said,duration,width,height,fps,versions:made.versions.length,model:job.model,createdAt:new Date().toISOString()});
+    const {id:conceptId,title,pitch,text,seconds}=concept,films=current.films??=[],before=films.findIndex(f=>f.id===row.id);
+    const made={id,...(conceptId?{conceptId}:{}),title,...(pitch?{pitch}:{}),text,seconds,said,duration,width,height,fps,versions:versions.length,model:job.model,createdAt:new Date().toISOString(),...(draft?{draft:job.id}:{})};
+    const old=before<0?[]:films.splice(before,1);
+    films.splice(Math.max(0,before),0,made);
     this.projects.save(session,project);
-    Object.assign(row,{stage:"done",id,url:this.link(clip.id,path.join(folder,id+".mp4"))});
+    Object.assign(row,{id,url:this.link(clip.id,path.join(folder,id+".mp4"))});
+    try{this.remove(clip.id,old);}catch{/* still being played; it is no longer listed */}
   }
 }
 // The whole folder holds only what this app made from the recording.

@@ -6,7 +6,7 @@ import { TrendShelf, type Trend } from "./video-trends";
 import type { AiFilmWork } from "./ai-types";
 import "./video-studio.css";
 
-type Film = {id:string;title:string;about:string;duration:number;model:string;createdAt:string;url:string};
+type Film = {id:string;title:string;about:string;duration:number;model:string;createdAt:string;url:string;draft:boolean};
 type Concept = {
   id:string;title:string;pitch:string;style:string;fit:string;strip:string;at:number[];seconds:[number,number];
   trends:{title:string;source:string;date:string}[];missed:boolean;made:boolean;createdAt:string;
@@ -171,7 +171,7 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
     {!!shelf?.films.length && <ul className="vs-films" aria-label="완성한 영상" style={filmsFirst ? {order:1} : undefined}>{shelf.films.map(film=><li key={film.id}>
       <div className="vs-film">
         {watch(film.title,film.url)}
-        <div><strong>{film.title}</strong><small>{clock(film.duration*1000)} · {new Date(film.createdAt).toLocaleString("ko-KR",{dateStyle:"short",timeStyle:"short"})}<br/>{film.model}</small></div>
+        <div><strong>{film.title}{film.draft && <em title="작업이 중간에 멈춰, 그때까지 완성된 판을 저장했습니다.">중간 저장</em>}</strong><small>{clock(film.duration*1000)} · {new Date(film.createdAt).toLocaleString("ko-KR",{dateStyle:"short",timeStyle:"short"})}<br/>{film.model}</small></div>
       </div>
       <p>{film.about}</p>
       {fixing===film.id ? <form onSubmit={e=>{e.preventDefault();void start({filmId:film.id,brief:wish},()=>{setFixing("");setWish("");});}}>

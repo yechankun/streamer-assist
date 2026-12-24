@@ -464,7 +464,7 @@ The AI looks through scenes from the whole broadcast, works out what happened an
 5. Pick up to three concepts at a time and press **만들기**. The AI builds the story, order, picture, lettering and music. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
 6. Select a finished film to play it in the large view on the left, or save it with **파일로 저장**. **원본으로 돌아가기** brings the recording back. **고치기** makes a revised copy from your note and keeps the earlier film.
 
-Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
+Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. Each version is saved as soon as it is finished, so after cancelling or a sudden shutdown the last finished one remains, marked **중간 저장**. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
 
 ### Editing trends
 

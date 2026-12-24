@@ -231,6 +231,21 @@ test("a failed later revision keeps the already judged version instead of discar
   assert.equal(made.best,0);
   assert.equal(made.versions[0].said,"첫 판");
 });
+test("a version is handed over before anyone looks at it, and a crash afterwards costs nothing",async t=>{
+  const work=new Studio({file:"source.mp4",directory:folder(t),rest:0,parts:{materials:{fonts:()=>[]}},
+    talk:async()=>({async send({text}){return /원본 방송입니다/.test(text)?"봤습니다":"<done>끝</done>";},async close(){}})});
+  work.seen={images:[],duration:30,width:2,height:2,sound:false,every:5,cells:6,step:5};
+  work.table=()=>({code:"c",film:{duration:3},async answer(){return {text:"",images:[]};},async build(){},async stage(){return {async render(file){fs.writeFileSync(file,"mp4");}};},close(){}});
+  const seen=[];let looks=0;
+  work.judge=async()=>{looks++;throw Error("창이 멈췄습니다");};
+  const made=await work.make({title:"t",text:"body",seconds:[10,20]},{code:"c",finished:async v=>{seen.push([v.code,looks]);}});
+  assert.deepEqual(seen,[["c",0]]);assert.equal(looks,2,"a passing failure is tried once more");
+  assert.deepEqual([made.versions.length,made.best],[1,0]);
+  work.compare=async()=>{throw Error("창이 멈췄습니다");};
+  assert.equal(await work.best([{file:"1"},{file:"2"},{file:"3"}],"f"),2,"without a comparison the version that answered the notes stays");
+  work.signal=AbortSignal.abort(Error("취소"));
+  await assert.rejects(work.best([{file:"1"},{file:"2"}],"f"),/취소/);
+});
 const offer=(title,extra="")=>'<concept title="'+title+'" at="3,9,20" '+extra+'><pitch>누가 무엇을 기다린다</pitch><style>조용한 화면</style><fit>이 방송에만 있는 일</fit>\n'+"처음부터 끝까지의 계획. ".repeat(12)+"</concept>";
 test("a trend counts only when its address came from the search or is a real video",async t=>{
   const row=url=>({title:"느린 도입",url,source:"",date:"2026-11",body:"말하기 전에 화면부터 보여 준다."}),seen=new Set(["https://real.example/a","http://plain.example/b"]);
@@ -340,12 +355,13 @@ function shelf(t){
   const films=new Films({root,projects,storage,speech:{missing(){},fetch:async()=>{},bench:async()=>{}}});
   const made=path.join(root,"made.mp4");
   fs.writeFileSync(made,"film");
-  const film={concept:{title:"제목",text:"**무엇인가.** 산타를 기다리는 네 사람의 **그림책**입니다.",seconds:[60,120]},best:0,versions:[{file:made,code:"비밀 코드",said:"끝",duration:70,width:2,height:2,fps:30,verdict:{}}]};
+  const version={file:made,code:"비밀 코드",said:"끝",duration:70,width:2,height:2,fps:30,verdict:{}};
+  const film={concept:{title:"제목",text:"**무엇인가.** 산타를 기다리는 네 사람의 **그림책**입니다.",seconds:[60,120]},version,versions:[version]};
   return {root,projects,films,id,source,film,clip:()=>projects.read(null).clips[0]};
 }
 test("a finished film is kept beside the project, sealed, and never by path",async t=>{
   const {projects,films,id,source,film,clip}=shelf(t),row={};
-  await films.keep({made:film,clip:clip(),session:null,valid(){},job:{model:"m"},row,folder:films.folder(id)});
+  await films.keep({...film,clip:clip(),session:null,valid(){},job:{model:"m"},row,folder:films.folder(id)});
   const {films:list}=await films.handle("video-films",{projects,session:null,payload:{clipId:id}});
   assert.equal(list.length,1);assert.equal(list[0].about,"산타를 기다리는 네 사람의 그림책입니다.");assert.equal(list[0].url,row.url);
   assert.ok(!JSON.stringify(list).includes(path.basename(path.dirname(source))));
@@ -364,6 +380,30 @@ test("a finished film is kept beside the project, sealed, and never by path",asy
   assert.ok(!fs.existsSync(path.join(projects.directory,"films",id)));
   forget(projects,"..");
   assert.equal(fs.readFileSync(source,"utf8"),"original");
+});
+test("work that stops halfway leaves the last finished version, and finished work leaves only the best",async t=>{
+  const {projects,films,id,clip,film}=shelf(t),row=()=>projects.read(null).clips[0].films||[];
+  films.materials.fetch=async()=>{};films.materials.path=()=>"";films.speech.bench=async()=>{};
+  await films.offers(clip()).write({concepts:[{...idea("하나"),id:"c"}]});
+  const stale=path.join(films.folder(id),"work-gone");fs.mkdirSync(stale);fs.writeFileSync(path.join(stale,"0-1.mp4"),"x");
+  const versions=["첫 판 코드","둘째 판 코드"].map(code=>({...film.version,code})),shown=[];
+  let end;
+  t.mock.method(Studio.prototype,"make",async(_concept,{finished})=>{
+    for(let i=0;i<2;i++){await finished(versions[i],versions.slice(0,i+1));shown.push(films.list(clip()).length);}
+    return end();
+  });
+  const run=signal=>films.work({signal,talk:null,report(){},job:{id:"j"+shown.length,model:"m"},clip:clip(),session:null,valid(){},wanted:options({picks:["c"]}),signature:"s"});
+  const files=()=>fs.readdirSync(films.folder(id)).filter(f=>f.endsWith(".mp4")).length;
+  const code=async()=>(await films.sealed(path.join(films.folder(id),row()[0].id+".enc")).read()).code;
+  end=()=>{throw Error("메모리가 부족합니다");};
+  await assert.rejects(run(new AbortController().signal),/메모리/);
+  assert.deepEqual(shown,[0,0],"a version still being worked on is not listed as a finished film");
+  assert.deepEqual([row().length,files(),films.list(clip())[0].draft,await code()],[1,1,true,"둘째 판 코드"]);
+  const stop=new AbortController();end=()=>{stop.abort(Error("취소"));stop.signal.throwIfAborted();};
+  await assert.rejects(run(stop.signal),/취소/);assert.equal(row().length,2);
+  end=()=>({versions,best:0});await run(new AbortController().signal);
+  assert.deepEqual([row().length,files(),films.list(clip())[0].draft,await code()],[3,3,false,"첫 판 코드"]);
+  assert.ok(!fs.readdirSync(films.folder(id)).some(f=>f.startsWith("work-")),"leftovers of a sudden shutdown are cleared");
 });
 const idea=(title,extra={})=>({title,pitch:title+" 소개",style:"느낌",fit:"이유",at:[1,2,3],seconds:[60,120],strip:"eA==",trends:[{title:"흐름",url:"https://real.example/a",source:"s",date:""}],text:"비밀 계획",...extra});
 const found=[{title:"흐름",url:"https://real.example/a",source:"s",date:"",text:"설명"}];
@@ -442,7 +482,7 @@ test("a source opens only from what was found, and choosing asks again only for 
   await assert.rejects(call("video-films-ask",{picks:["없는 것"]}),/변경/);
   // The film remembers which concept it came from.
   const offered=(await films.offers(clip()).read()).concepts[0];
-  await films.keep({made:{...film,concept:offered},clip:clip(),session:null,valid(){},job:{model:"m"},row:{},folder:films.folder(id)});
+  await films.keep({...film,concept:offered,clip:clip(),session:null,valid(){},job:{model:"m"},row:{},folder:films.folder(id)});
   const shown=await call("video-films");
   assert.deepEqual(shown.concepts.map(c=>c.made),[true,false]);assert.equal(shown.films[0].about,"하나 소개");
 });

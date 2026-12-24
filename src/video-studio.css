@@ -52,6 +52,7 @@
 .vs-films {gap:20px;}
 .vs-film {display:flex;gap:12px;align-items:center;}
 .vs-film div {display:grid;gap:4px;min-width:0;}
+.vs-film em {margin-left:8px;font-style:normal;font-weight:500;font-size:.82rem;color:var(--accent-ink);white-space:nowrap;}
 .vs-films li {align-content:start;gap:8px;}
 .vs-films p {color:var(--muted);font-size:.94rem;}
 .vt-shelf {gap:14px;}
