@@ -208,7 +208,8 @@ function startElectron() {
       cwd: root,
       env: environment,
       stdio: ["ignore", "inherit", "inherit", "ipc"],
-      windowsHide: true,
+      // Hiding this process would also hide the app window on every restart.
+      windowsHide: false,
     },
   );
   const running = child;
