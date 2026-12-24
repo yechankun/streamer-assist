@@ -1,0 +1,207 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+const {EventEmitter}=require("node:events"),{PassThrough}=require("node:stream");
+const {parse,change,moments,Table}=require("../electron/studio/table.cjs");
+const {converse}=require("../electron/studio/converse.cjs");
+const {ClaudeTalk,RepeatedTalk,supports}=require("../electron/studio/talk.cjs");
+const {Studio}=require("../electron/studio/studio.cjs");
+const {Films,options,spoken,forget}=require("../electron/studio/films.cjs");
+const judge=require("../electron/studio/judge.cjs");
+const {CommonAiService}=require("../electron/ai-service.cjs");
+
+const folder=t=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),"studio-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;};
+const claude={provider:{id:"anthropic",cliId:"claude"}};
+
+test("an answer's requests are read in order, code untouched",()=>{
+  const calls=parse('보겠습니다.\n<look of="source" at="1,2.5"/>\n<film>\nexport default {frame(ctx,t){if(t<2&&t>1)ctx.fillText("<b>",0,0);}}\n</film><done>끝</done>');
+  assert.deepEqual(calls.map(c=>c.name),["look","film","done"]);
+  assert.equal(calls[0].at,"1,2.5");
+  assert.match(calls[1].body,/t<2&&t>1\)ctx\.fillText\("<b>"/);
+});
+test("an edit replaces one exact passage and refuses to guess",()=>{
+  const pair=(a,b)=>"<find>"+a+"</find><with>"+b+"</with>";
+  assert.equal(change("a=1;b=1;",pair("a=1","a=$&2")),"a=$&2;b=1;");
+  assert.throws(()=>change("a=1;b=1;",pair("=1","=2")),/2곳/);
+  assert.throws(()=>change("a=1;",pair("c","d")),/없습니다/);
+  assert.throws(()=>change("a=1;","c"),/<find>/);
+});
+test("moments cover a range, and the range stays inside the film",()=>{
+  assert.deepEqual(moments({from:"0",to:"99",count:"3"},10),[0,5,10]);
+  assert.deepEqual(moments({at:"1, 2.5"},10),[1,2.5]);
+  assert.equal(moments({every:"0.001"},10).length,64);
+});
+test("a broken film is reported instead of ending the work",async()=>{
+  const asked=[],table=new Table({});
+  table.check=async()=>{asked.push(table.code);throw Error("x is not defined");};
+  const first=await table.answer(parse("<film>x</film>"));
+  assert.ok(first.failed);assert.match(first.text,/x is not defined/);
+  let renders=0;
+  const talk={said:["<film>x</film><done>끝</done>","<edit><find>x</find><with>y</with></edit><done>끝</done>"],send(){return this.said.shift();}};
+  table.check=async()=>{if(table.code.includes("x"))throw Error("x is not defined");return "ok";};
+  await converse(talk,{text:""},{until:"done",answer:calls=>table.answer(calls),accept:()=>{renders++;}});
+  assert.equal(renders,1);assert.equal(table.code,"y\n");
+});
+test("an answer that leads nowhere is met with what is expected",async()=>{
+  const got=[],said=["<done>끝</done>","음","<concept title=\"a\">b</concept>"],talk={send(message){got.push(message.text);return said.shift();}};
+  await converse(talk,{text:"구상"},{until:"concept",answer:calls=>new Table({}).answer(calls)});
+  assert.equal(got.length,3);assert.match(got[1],/<concept>/);assert.match(got[2],/<concept>/);
+});
+test("without a recogniser the sound can still be examined",async()=>{
+  const table=new Table({sounds:{read:async()=>[]}});
+  table.info={duration:20};
+  table.stage=async()=>({ask:async name=>name==="levels"?{lufs:-20,peakDb:-3,step:.5,curve:[-20]}:new ArrayBuffer(8)});
+  assert.match((await table.hear({from:"0",to:"5"})).text,/받아쓸 수 없음/);
+});
+
+function child(answer){
+  const process=Object.assign(new EventEmitter(),{pid:1,stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),killed:false,
+    kill(){this.killed=true;this.emit("close");}});
+  process.stdin.on("data",chunk=>answer(JSON.parse(chunk),rows=>process.stdout.write(rows.map(r=>JSON.stringify(r)+"\n").join(""))));
+  process.stdin.on("finish",()=>process.emit("close"));
+  return process;
+}
+test("one Claude process carries the whole conversation",async()=>{
+  const seen=[],usage=[];let started=0,args,env;
+  const fake=child((message,reply)=>{seen.push(message);reply([
+    {type:"assistant",message:{content:[{type:"text",text:"답"+seen.length}]}},{type:"result",subtype:"success",result:"",usage:{input_tokens:1}}]);});
+  const talk=new ClaudeTalk({executable:"claude",env:{CLAUDECODE:"1",CLAUDE_CONFIG_DIR:"kept"},system:"s",spawnImpl:(_exe,a,o)=>{started++;args=a;env=o.env;return fake;},onUsage:u=>usage.push(u)});
+  assert.equal(await talk.send({text:"하나",images:["QUJD"]}),"답1");
+  assert.equal(await talk.send({text:"둘"}),"답2");
+  assert.equal(started,1);assert.equal(usage.length,2);
+  assert.equal(seen[0].message.content[0].source.data,"QUJD");
+  assert.deepEqual(env,{CLAUDE_CONFIG_DIR:"kept"});
+  assert.equal(args[args.indexOf("--tools")+1],"");
+  await talk.close();
+  await assert.rejects(talk.send({text:"셋"}),/끝났습니다/);
+});
+test("cancelling stops the process and the waiting answer",async()=>{
+  const controller=new AbortController(),fake=child(()=>{});
+  const talk=new ClaudeTalk({env:{},system:"",signal:controller.signal,spawnImpl:()=>fake});
+  const waiting=talk.send({text:"하나"});
+  controller.abort();
+  await assert.rejects(waiting,/취소/);assert.ok(fake.killed);
+});
+test("a connection without memory is given the exchange again, overview first",async()=>{
+  const asked=[],talk=new RepeatedTalk({system:"s",images:4,ask:async q=>{asked.push(q);return "답";}});
+  await talk.send({text:"전체",images:["a","b"]});
+  await talk.send({text:"더",images:["c","d"]});
+  await talk.send({text:"또",images:["e","f"]});
+  assert.deepEqual(asked[2].images,["a","b","e","f"]);
+  assert.match(asked[2].user,/전체[\s\S]*답[\s\S]*또/);
+});
+test("only connections that can keep looking are offered",()=>{
+  assert.ok(supports(claude,"cli"));
+  assert.ok(!supports(claude,"api"));assert.ok(!supports({provider:{id:"google",cliId:"agy"}},"cli"));assert.ok(!supports(undefined,"cli"));
+});
+
+test("a verdict is about the film alone",()=>{
+  const verdict=judge.readVerdict('말\n{"about":"a","stop":3,"professional":20,"against":"b","problems":[{"at":[1,2],"weight":"큼","what":"c","why":"d"}],"keep":["e"]}');
+  assert.match(judge.notes(verdict),/1–2초, 큼\] c → d/);
+  assert.throws(()=>judge.readVerdict('{"professional":120,"problems":[]}'));
+});
+function studio(t,choice){
+  const work=Object.create(Studio.prototype);
+  Object.assign(work,{report(){},compared:[]});
+  work.compare=async(a,b)=>{work.compared.push([a,b]);return {better:choice(a,b)};};
+  return work;
+}
+test("a revision replaces the film only when a viewer prefers it",async t=>{
+  const files=[{file:"1"},{file:"2"},{file:"3"}];
+  assert.equal(await studio(t,(a,b)=>a==="1"?"A":b==="1"?"B":"same").best(files,"f"),0);
+  assert.equal(await studio(t,(a,b)=>a==="2"?"A":b==="2"?"B":"same").best(files,"f"),1);
+  const work=studio(t,()=>"A");
+  await work.best(files,"f");
+  assert.notEqual(work.compared[0][0],"1","the newer film is not always shown second");
+});
+
+test("a request is bounded and speech keeps only usable lines",()=>{
+  assert.deepEqual(options({}).seconds,[60,120]);
+  assert.throws(()=>options({count:9}));assert.throws(()=>options({seconds:[90,30]}));assert.throws(()=>options({seconds:[60,99999]}));
+  assert.throws(()=>options({brief:"가".repeat(2001)}));
+  assert.deepEqual(spoken([[0,1500," 안녕 ",2],[5,2,"x"],[1000,2000,""],[0,9e9,"x"]],10000),[{from:0,to:1.5,text:"안녕",voice:2}]);
+  assert.equal(spoken(undefined,1),undefined);
+});
+const storage={isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from("sealed:"+Buffer.from(s).toString("base64")),decryptString:b=>Buffer.from(String(b).slice(7),"base64").toString()};
+function shelf(t){
+  const root=folder(t),{VideoProjects}=require("../electron/video-projects.cjs"),projects=new VideoProjects(root,storage);
+  const source=path.join(root,"방송.mp4");
+  fs.writeFileSync(source,"original");
+  const id="11111111-1111-4111-8111-111111111111";
+  projects.save(null,{clips:[{id,file:source,size:8,modified:1,duration:60000,notes:[],ideas:[]}],active:id,revision:0});
+  const films=new Films({root,projects,storage,speech(){}});
+  const made=path.join(root,"made.mp4");
+  fs.writeFileSync(made,"film");
+  const film={concept:{title:"제목",text:"**무엇인가**\n산타를 기다리는 네 사람의 **그림책**입니다.",seconds:[60,120]},best:0,versions:[{file:made,code:"비밀 코드",said:"끝",duration:70,width:2,height:2,fps:30,verdict:{}}]};
+  return {root,projects,films,id,source,film,clip:()=>projects.read(null).clips[0]};
+}
+test("a finished film is kept beside the project, sealed, and never by path",async t=>{
+  const {projects,films,id,source,film,clip}=shelf(t),row={};
+  await films.keep({made:film,clip:clip(),session:null,valid(){},job:{model:"m"},row,folder:films.folder(id)});
+  const {films:list,known}=await films.handle("video-films",{projects,session:null,payload:{clipId:id}});
+  assert.equal(known,false);assert.equal(list.length,1);assert.equal(list[0].about,"산타를 기다리는 네 사람의 그림책입니다.");assert.equal(list[0].url,row.url);
+  assert.ok(!JSON.stringify(list).includes(path.basename(path.dirname(source))));
+  assert.equal(await (await projects.stream(new Request(list[0].url))).text(),"film");
+  assert.ok(!("films" in projects.view(null,projects.read(null)).current));
+  assert.notEqual(projects.view(null,projects.read(null)).current.url,list[0].url);
+  assert.ok(!fs.readFileSync(path.join(films.folder(id),list[0].id+".enc"),"utf8").includes("비밀"));
+  const saved=path.join(path.dirname(source),"out.mp4"),dialog={showSaveDialog:async()=>({filePath:saved}),showMessageBox:async()=>({response:1})};
+  const call=action=>films.handle(action,{projects,session:null,payload:{clipId:id,filmId:list[0].id},dialog,check(){}});
+  await call("video-films-export");
+  assert.equal(fs.readFileSync(saved,"utf8"),"film");
+  await assert.rejects(call("video-films-export"),/같은 이름/);
+  assert.deepEqual((await call("video-films-remove")).films,[]);
+  assert.equal((await projects.stream(new Request(list[0].url))).status,404);
+  forget(projects,id);
+  assert.ok(!fs.existsSync(path.join(projects.directory,"films",id)));
+  forget(projects,"..");
+  assert.equal(fs.readFileSync(source,"utf8"),"original");
+});
+test("nothing is sent before consent, and consent covers one connection",async t=>{
+  const {projects,films,id}=shelf(t),caller={webContents:{}},messages=[];
+  films.materials.missing=async()=>["x"];
+  let response=0,model="m",started=0;
+  const service={currentJob:()=>null,connection:()=>({provider:{id:"anthropic",name:"Claude"},config:{mode:"cli",model,effort:"default"}}),startWork:()=>{started++;return {id:"job"};}};
+  const call=(action,payload={})=>films.handle(action,{projects,session:null,caller,check(){},valid(){},service,payload:{clipId:id,...payload},
+    dialog:{showMessageBox:async(_w,box)=>{messages.push(box);return {response};}}});
+  assert.deepEqual(await call("video-films-ask"),{canceled:true});
+  await assert.rejects(call("video-films-run",{ticket:"x"}),/변경/);
+  response=1;
+  let {ticket}=await call("video-films-ask");
+  assert.match(messages[1].detail,/장면[\s\S]*대사[\s\S]*개인정보[\s\S]*음성[\s\S]*내려받습니다/);
+  model="other";
+  await assert.rejects(call("video-films-run",{ticket}),/연결이 변경/);
+  model="m";
+  ({ticket}=await call("video-films-ask"));
+  assert.deepEqual(await call("video-films-run",{ticket}),{id:"job"});
+  await assert.rejects(call("video-films-run",{ticket}),/변경/);
+  assert.equal(started,1);
+});
+
+function service(t,extra={}){
+  const jobsDirectory=folder(t),released=[],value=Object.create(CommonAiService.prototype);
+  Object.assign(value,{jobs:new Map(),jobsDirectory,released,emit(){},trimJobs(){},redact:s=>s,envFor:()=>({}),
+    connection:()=>({selection:{functionId:"broadcast.video"},provider:{id:"anthropic",name:"Claude"},binding:{componentId:"anthropic"},descriptor:claude,mode:"cli",model:"m",effort:"default"}),
+    components:{pin:async()=>({version:"1",adapter:{...claude,api:{normalizeUsage:()=>null}}}),release:()=>released.push("adapter")},
+    runtime:{pin:async()=>"claude",release:()=>released.push("cli")},
+    removeJobDirectory:dir=>fs.rmSync(dir,{recursive:true}),
+    spawnImpl:()=>child((_m,reply)=>reply([{type:"assistant",message:{content:[{type:"text",text:"답"}]}},{type:"result",subtype:"success"}])),...extra});
+  return value;
+}
+test("long work borrows the chosen connection and gives everything back",async t=>{
+  const value=service(t);let said;
+  const {id}=value.startWork({},{videoId:"v",work:async({talk,report})=>{said=await talk("editor","s").send({text:"하나"});report({stage:"films"});}});
+  const job=value.jobs.get(id);
+  await job.completion;
+  assert.equal(said,"답");assert.equal(job.status,"completed");assert.equal(job.work.stage,"films");
+  assert.deepEqual(value.released.sort(),["adapter","cli"]);
+  assert.deepEqual(fs.readdirSync(value.jobsDirectory),[]);
+});
+test("failed work says why and still cleans up",async t=>{
+  const value=service(t),{id}=value.startWork({},{work:async()=>{throw Error("글꼴을 받지 못했습니다.");}});
+  await value.jobs.get(id).completion;
+  assert.equal(value.jobs.get(id).status,"failed");assert.match(value.jobs.get(id).error,/글꼴/);
+  assert.equal(value.released.length,2);
+  value.connection=()=>({descriptor:claude,mode:"api"});
+  assert.throws(()=>value.startWork({},{}),/CLI 연결/);
+});

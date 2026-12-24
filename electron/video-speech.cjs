@@ -128,6 +128,27 @@ function spokenSpan(tokens,a,b,limit){
     words.some((w,i)=>i&&w.t_dtw<words[i-1].t_dtw))return;
   return {first,last};
 }
+// Every word with its place in seconds and how sure the recogniser was. A token
+// that starts with a space starts a word; its DTW mark sits near the onset.
+function spokenWords(raw){
+  let rows;
+  try{rows=JSON.parse(raw).transcription;}catch{}
+  if(!Array.isArray(rows))throw Error("대사 인식 결과를 읽을 수 없습니다.");
+  const words=[];
+  for(const row of rows){
+    let fresh=true;
+    for(const token of row.tokens||[]){
+      if(typeof token.text!=="string"||token.text.startsWith("[_"))continue;
+      const at=token.t_dtw>=0?token.t_dtw/100:(token.offsets?.from??0)/1000;
+      if(fresh||token.text.startsWith(" ")||!words.length)words.push({at,text:"",sure:1});
+      fresh=false;
+      const word=words.at(-1);
+      word.text+=token.text;word.last=at;
+      if(/[\p{L}\p{N}]/u.test(token.text))word.sure=Math.min(word.sure,token.p??1);
+    }
+  }
+  return words.map(w=>({...w,text:w.text.trim()})).filter(w=>/[\p{L}\p{N}]/u.test(w.text));
+}
 // Noisy live feeds can trigger decoder loops lasting whole minutes. Keep
 // short genuine repetitions and never filter user-edited transcripts.
 function cleanRepeats(lines){
@@ -278,11 +299,42 @@ class VideoSpeech{
       if(result.response!==1)job.controller.abort();
     }
   }
-  decode(job,window,{filtered=false,focused=false,language="auto"}={}){
+  async unpack(job){
+    job.cwd=await fs.promises.mkdtemp(path.join(this.root,"run-"));
+    await invoke(path.join(process.env.SystemRoot,"System32","tar.exe"),
+      ["-xf","../"+(job.turbo?accelerated:files)[0].name,"--strip-components","1","Release/whisper-cli.exe","Release/whisper.dll","Release/ggml*.dll",
+        ...(job.turbo?["Release/cublas64_12.dll","Release/cublasLt64_12.dll","Release/cudart64_12.dll"]:[])],job.cwd,job.controller.signal);
+  }
+  // Word times for any short stretch, with whatever is already on this PC. The
+  // editor listens to a line again before it cuts into it.
+  async bench(signal){
+    const has=async list=>{for(const spec of list)if(!await verified(path.join(this.root,spec.name),spec,signal))return false;return true;};
+    const turbo=fs.existsSync(path.join(process.env.SystemRoot||"","System32","nvcuda.dll"))&&await has(accelerated);
+    if(!turbo&&!await has(files))return;
+    const job={turbo,controller:{signal}};
+    await this.unpack(job);
+    // Several films may ask at once; one recogniser at a time uses the PC best.
+    let last=Promise.resolve();
+    const queued=work=>last=last.catch(()=>{}).then(work);
+    const read=async(pcm,options)=>{
+      signal.throwIfAborted();
+      try{return await this.decode(job,{pcm},options);}
+      catch(error){
+        if(!job.turbo||job.cpu||signal.aborted)throw error;
+        job.cpu=true;
+        return this.decode(job,{pcm},options);
+      }
+    };
+    return {
+      words:(pcm,options={})=>queued(async()=>spokenWords(await read(pcm,{focused:true,threads:12,...options}))),
+      close:()=>fs.promises.rm(job.cwd,{force:true,recursive:true,maxRetries:8,retryDelay:200}).catch(()=>{}),
+    };
+  }
+  decode(job,window,{filtered=false,focused=false,language="auto",hint="",threads=6}={}){
     // Keep DTW on the take whose timestamps may reach the edit.
     const args=["-m","../"+(job.turbo?accelerated:files)[1].name,"-f","-","-of","-","-ojf",
       "-mc","0","-nf","-bs",focused&&!filtered&&!window.loop?"3":"1","-bo","1","-np",
-      "-t",String(Math.min(6,Math.max(1,os.availableParallelism()-2))),"-l",language,
+      "-t",String(Math.min(threads,Math.max(1,os.availableParallelism()-2))),"-l",language,...(hint?["--prompt",hint]:[]),
       ...(filtered?["-fa"]:["-nfa","-dtw",job.turbo?"large.v3.turbo":"small"]),...(job.cpu?["-ng"]:[])];
     return invoke(path.join(job.cwd,"whisper-cli.exe"),args,job.cwd,job.controller.signal,
       wave(filtered?speechBand(window.pcm):window.pcm));
@@ -333,10 +385,7 @@ class VideoSpeech{
           }
         }
         check();signal.throwIfAborted();
-        job.cwd=await fs.promises.mkdtemp(path.join(this.root,"run-"));
-        await invoke(path.join(process.env.SystemRoot,"System32","tar.exe"),
-          ["-xf","../"+(job.turbo?accelerated:files)[0].name,"--strip-components","1","Release/whisper-cli.exe","Release/whisper.dll","Release/ggml*.dll",
-            ...(job.turbo?["Release/cublas64_12.dll","Release/cublasLt64_12.dll","Release/cudart64_12.dll"]:[])],job.cwd,signal);
+        await this.unpack(job);
         check();signal.throwIfAborted();
         await this.prepareSpeakers(job,installed,check,caller,dialog,firstUse);
         check();signal.throwIfAborted();
@@ -466,4 +515,4 @@ class VideoSpeech{
     return accepted;
   }
 }
-module.exports={VideoSpeech,parseSpeech,wave,speechWindow,cleanRepeats};
+module.exports={VideoSpeech,verified,download,parseSpeech,wave,speechWindow,cleanRepeats};

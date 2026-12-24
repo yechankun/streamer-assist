@@ -15,7 +15,7 @@ const {
   protocol,
 } = require("electron");
 const videoScheme = require("./video-protocol.cjs");
-let videoProjects, videoSpeech;
+let videoProjects, videoSpeech, videoFilms;
 // Prefer smaller heaps for short-lived chat and checkpoint objects. The
 // Electron main isolate already exists, while renderers start later. Keep
 // custom renderer flags intact and never impose a fixed heap limit.
@@ -1452,15 +1452,20 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       const owner = engine;
       const session = payload.sessionId === "" ? null : findSession(payload.sessionId);
       const origin = session?.startedAt;
-      const check = () => {
-        if (owner !== engine || quitting || historyClearing || historyBusy || dateCleanup.pending || caller.isDestroyed() ||
+      const valid = () => {
+        if (owner !== engine || quitting || historyClearing || historyBusy || dateCleanup.pending ||
             (session && (session.id !== payload.sessionId || findSession(session.id).startedAt !== origin)))
           throw Error("방송 기록이 변경되었습니다. 영상을 다시 열어 주세요.");
       };
+      const check = () => {
+        valid();
+        if (caller.isDestroyed()) throw Error("영상 창이 닫혔습니다.");
+      };
       check();
       const options = {projects:videoProjects, session, payload, caller, dialog, check};
+      const recogniser = () => videoSpeech ??= new (require("./video-speech.cjs").VideoSpeech)(app.getPath("userData"));
       if (action.startsWith("video-speech-")) {
-        videoSpeech ??= new (require("./video-speech.cjs").VideoSpeech)(app.getPath("userData"));
+        recogniser();
         return {ok:true,data:await videoSpeech.handle(action,options)};
       }
       if (["video-directions-read","video-directions-close","video-reference-open"].includes(action)) {
@@ -1489,9 +1494,19 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
           return {ok:true, data};
         } finally { aiConsentPrompt = false; }
       }
+      if (action.startsWith("video-films")) {
+        videoFilms ??= new (require("./studio/films.cjs").Films)({root:app.getPath("userData"), projects:videoProjects, storage:videoProjects.storage, speech:recogniser});
+        if (action !== "video-films-ask") return {ok:true, data:await videoFilms.handle(action, {...options, valid, service:ensureAiService()})};
+        if (aiConsentPrompt) throw Error("전송 확인이 진행 중입니다.");
+        aiConsentPrompt = true;
+        try { return {ok:true, data:await videoFilms.handle(action, {...options, valid, service:ensureAiService()})}; }
+        finally { aiConsentPrompt = false; }
+      }
       if (["video-remove","video-relink"].includes(action) && aiService?.currentJob()?.videoId === payload.clipId)
         throw Error("이 영상의 분석을 먼저 취소해 주세요.");
-      return {ok:true, data:await videoProjects.handle(action, payload, session, options)};
+      const data = await videoProjects.handle(action, payload, session, options);
+      if (action === "video-remove" && !data.canceled) require("./studio/films.cjs").forget(videoProjects, payload.clipId);
+      return {ok:true, data};
     }
     if (isAiAction) ensureAiService();
     if (audienceStops.has("raffle") && ["raffle-start", "raffle-reset", "raffle-resume", "raffle-update", "raffle-configure", "raffle-toggle"].includes(action))

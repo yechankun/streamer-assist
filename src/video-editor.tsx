@@ -7,6 +7,7 @@ import type { TimelineSession } from "./timeline-types";
 import "./video-editor.css";
 import { useDialogueReview } from "./video-dialogue";
 import { DraftStudio } from "./video-draft";
+import { FilmStudio } from "./video-studio";
 
 type Props = {session?:TimelineSession; onSettings?:(id?:string)=>void};
 type Idea = {id:string; parentId?:string; start:number; end:number; question:string; model:string; createdAt:string; text:string; times:number[]; count:number};
@@ -76,7 +77,7 @@ export default function VideoEditor({session,onSettings,onProjects}:Props & {onP
         </select>
         <button onClick={open} disabled={busy}><Icon name="plus" size={15}/>영상 추가</button>
         <div className="vd-create">
-          <button className="v-primary v-auto-edit" title="이 회차에 추가한 영상 전체에서 하이라이트 찾기" disabled={busy||!clip.duration} onClick={()=>setAssembly("auto")}><Icon name="sparkles" size={15}/>자동 편집</button>
+          <button className="v-primary v-auto-edit" title="방송 전체를 보고 컨셉이 있는 영상 만들기" disabled={busy||!clip.duration} onClick={()=>setAssembly("auto")}><Icon name="sparkles" size={15}/>자동 편집</button>
           <button className="v-assemble" aria-label="편집할 영상과 구성 선택" title="편집할 영상과 구성 선택" disabled={busy||!clip.duration} onClick={()=>setAssembly("settings")}><Icon name="chevronDown" size={14}/></button>
         </div>
         <span className="v-spacer"/>
@@ -131,6 +132,7 @@ function Cut({clip,session,change,onSettings,active,assembly,leaveAssembly}:Prop
   const binding = state.resolvedFunctions?.["broadcast.video"];
   const provider = state.providers.find(row=>row.id===binding?.binding?.providerId);
   const canSend = binding?.available && binding.binding && provider?.imageModes?.includes(binding.binding.mode);
+  const films = assembly==="auto" && binding?.available && binding.binding && provider?.studioModes?.includes(binding.binding.mode);
   const hasVision=state.providers.some(p=>p.added && p.imageModes?.length);
   const settings = ()=>onSettings?.(hasVision ? "broadcast.video" : undefined);
   const duration=clip.duration;
@@ -255,7 +257,8 @@ function Cut({clip,session,change,onSettings,active,assembly,leaveAssembly}:Prop
   const idea=clip.ideas.find(row=>row.id===draftId);
   return <>
     {approval.dialog}
-    {(assembly || idea) && <DraftStudio key={assembly?"all":draftId} clipId={clip.id} sessionId={session?.id||""} itemId={assembly?"":draftId} auto={assembly==="auto"} canAnalyze={!!canSend} active={active} close={assembly?leaveAssembly:()=>setDraftId("")}/>}
+    {films && <FilmStudio key={clip.id} {...{clip,active,settings}} sessionId={session?.id||""} model={bindingName} close={leaveAssembly}/>}
+    {!films && (assembly || idea) && <DraftStudio key={assembly?"all":draftId} clipId={clip.id} sessionId={session?.id||""} itemId={assembly?"":draftId} auto={assembly==="auto"} canAnalyze={!!canSend} active={active} close={assembly?leaveAssembly:()=>setDraftId("")}/>}
     <div className="video-grid" hidden={!!assembly||!!idea}>
     <div className="video-left">
       <div className="video-monitor">

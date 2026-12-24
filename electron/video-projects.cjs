@@ -145,7 +145,7 @@ class VideoProjects {
     const clip = project.clips.find(c => c.id === requested) || project.clips.find(c => c.id === project.active) || project.clips[0];
     const clips = project.clips.map(c => ({id:c.id, name:path.basename(c.file), ideas:c.ideas.length}));
     if (!clip) return {clips, revision:project.revision};
-    const { file, size, modified, created, sample, ...details } = clip;
+    const { file, size, modified, created, sample, films, ...details } = clip;
     let token = [...this.streams].find(([,row]) => row.id === clip.id)?.[0];
     if (!token) {
       token = randomUUID();
@@ -190,7 +190,7 @@ class VideoProjects {
     const clip = this.clip(project, id);
     if (action === "video-remove") {
       const choice = await dialog.showMessageBox(caller, {type:"question", buttons:["취소","작업 삭제"], defaultId:0, cancelId:0,
-        message:"이 영상의 연결과 메모, 편집 아이디어를 삭제할까요?", detail:"PC의 원본 영상은 유지됩니다."});
+        message:"이 영상의 연결과 메모, 편집 아이디어"+(clip.films?.length?", 만든 영상 "+clip.films.length+"편을":"를")+" 삭제할까요?", detail:"PC의 원본 영상은 유지됩니다."});
       if (choice.response !== 1) return {canceled:true};
       check();
       if (project.revision !== this.read(session).revision) fail("작업이 변경되었습니다. 다시 확인해 주세요.");

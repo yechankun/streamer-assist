@@ -8,6 +8,7 @@ const { CredentialVault } = require("./oauth.cjs");
 const catalog = require("./ai-catalog.cjs");
 const { validUsage } = require("./ai-api.cjs");
 const assignments = require("./ai-assignments.cjs");
+const talks = require("./studio/talk.cjs");
 const { compareVersions } = require("./ai-components.cjs");
 const { buildAiContext, normalizeRequest, normalizeScope, selectAiSessions, API_CONTEXT_LIMIT, CLI_CONTEXT_LIMIT } = require("./ai-context.cjs");
 const { readCliQuota } = require("./ai-quota.cjs");
@@ -724,6 +725,7 @@ class CommonAiService {
       added: config.added,
       enabled: config.enabled,
       imageModes: ["api","cli"].filter(mode => adapter?.[mode]?.imageInput === "jpeg-v1"),
+      studioModes: ["cli"].filter(mode => talks.supports(adapter, mode)),
       mode: config.mode,
       model: this.redact(config.model),
       effort: config.effort,
@@ -746,6 +748,7 @@ class CommonAiService {
     const value = {
       id: job.id, status: job.status, providerId: job.providerId, providerName: this.resultProviderName(job),
       ...(job.videoId ? { videoId: job.videoId } : {}),
+      ...(job.work ? { work: redactObjectStrings(job.work, this.secretValues()) } : {}),
       mode: job.mode, model: this.redact(job.model), effort: job.effort,
       ...(job.functionId ? { functionId: job.functionId, assignmentSource: job.assignmentSource } : {}),
       ...(job.progress != null ? { progress: job.progress } : {}),
@@ -1321,8 +1324,8 @@ class CommonAiService {
     job.resultTruncated ||= bounded.truncated;
   }
 
-  startAnalysis(payload, context) {
-    if (payload.functionId === "broadcast.video" && !context.video) throw Error("영상 편집에서 분석할 장면을 선택하세요.");
+  // The connection a request will use, checked before anything starts.
+  connection(payload) {
     const selection = this.analysisSelection(payload);
     const { provider, config } = selection;
     if (this.loginAttempts.has(provider.id)) throw new Error("로그인 또는 로그아웃이 끝날 때까지 기다리세요.");
@@ -1335,12 +1338,18 @@ class CommonAiService {
     if (!model || !this.modelRows(provider, mode).some(row => row.id === model)) throw new Error("설정에서 현재 CLI/API 모드의 모델 목록을 조회한 뒤 모델을 선택하세요.");
     const effort = config.effort;
     if (!catalog.EFFORTS.includes(effort) || !this.effortsFor(provider, model, mode).includes(effort)) throw new Error("모델의 추론 단계를 확인하세요.");
-    const request = normalizeRequest(this.redact(payload.prompt),mode);
-    const scope = normalizeScope(payload.scope);
-    const budget = undefined;
     const key = this.getCredentials()[provider.id];
     if (mode === "api" && !key) throw new Error("API 키를 먼저 저장하세요.");
     if (mode === "cli" && descriptor.provider.cliApiKeyEnv && !key) throw new Error("이 CLI 연결에는 저장한 API 키가 필요합니다.");
+    return { selection, provider, config, binding, descriptor, mode, model, effort, key };
+  }
+
+  startAnalysis(payload, context) {
+    if (payload.functionId === "broadcast.video" && !context.video) throw Error("영상 편집에서 분석할 장면을 선택하세요.");
+    const { selection, provider, config, binding, descriptor, mode, model, effort, key } = this.connection(payload);
+    const request = normalizeRequest(this.redact(payload.prompt),mode);
+    const scope = normalizeScope(payload.scope);
+    const budget = undefined;
     const selectedSessions = typeof context.sessions === "function" ? selectAiSessions(context.sessions(scope.sessionId), scope) : [];
     const job = this.startJob({ providerId: provider.id, providerName: trimText(this.redact(provider.name),160), adapterComponentId: binding.componentId, customApiProvider: binding.apiProvider, mode, model, effort,
       ...(selection.functionId ? { functionId: selection.functionId, assignmentSource: selection.assignmentSource } : {}),
@@ -1498,7 +1507,68 @@ class CommonAiService {
     }
   }
 
-  runCli({ executable, args, cwd, env, prompt, adapter, signal, jobDirectory, onText, onUsage, onQuota, onTruncated }) {
+  // A long piece of work made of several conversations. `work` decides what is
+  // said and when; this only lends it the chosen connection and shows how far it is.
+  startWork(payload, { videoId, work }) {
+    const { selection, provider, binding, descriptor, mode, model, effort, key } = this.connection(payload);
+    if (!talks.supports(descriptor, mode)) throw new Error(talks.unsupported);
+    const job = this.startJob({ providerId: provider.id, providerName: trimText(this.redact(provider.name),160), adapterComponentId: binding.componentId, mode, model, effort,
+      functionId: selection.functionId, assignmentSource: selection.assignmentSource, videoId, usage: null, work: {}, text: "", error: "", runtimeId: descriptor.provider.cliId || "" });
+    job.completion = this.executeWork(job, provider, key, work);
+    return { id: job.id };
+  }
+
+  async executeWork(job, provider, key, work) {
+    const { controller } = job, { signal } = controller;
+    let pin, nativeId = "", directory = "";
+    const open = new Set();
+    try {
+      pin = await this.components.pin(job.adapterComponentId);
+      const { adapter } = pin || {};
+      if (!talks.supports(adapter, job.mode)) throw new Error(talks.unsupported);
+      const executable = await this.runtime?.pin(adapter.provider.cliId, { runtime: adapter.runtime });
+      if (!executable) throw new Error("CLI가 설치되지 않았습니다. 설정에서 런타임을 설치하세요.");
+      nativeId = adapter.provider.cliId;
+      signal.throwIfAborted();
+      directory = path.join(this.jobsDirectory, job.id);
+      fs.mkdirSync(directory, { recursive: false });
+      job.status = "running";
+      const talk = (role, system) => {
+        const value = talks.open({ service: this, adapter, provider, key, model: job.model, effort: job.effort, executable, directory, signal, system,
+          onUsage: raw => {
+            const usage = validUsage(raw) || validUsage(adapter.api.normalizeUsage({ raw, source: "cli" }));
+            if (usage) job.usage = Object.fromEntries(Object.entries(usage).map(([name, n]) => [name, Number.isFinite(n) ? n + (job.usage?.[name] || 0) : job.usage?.[name] ?? n]));
+          } });
+        open.add(value);
+        return value;
+      };
+      const report = value => {
+        if (signal.aborted) return;
+        job.work = value;
+        this.emit();
+      };
+      await work({ signal, talk, report, job });
+      signal.throwIfAborted();
+      job.status = "completed";
+      job.progress = 1;
+    } catch (error) {
+      if (job.status !== "canceled") {
+        job.status = signal.aborted ? "canceled" : "failed";
+        job.error = safeError(error, [key]);
+      }
+    } finally {
+      job.finishedAt = new Date().toISOString();
+      await Promise.all([...open].map(value => value.close()));
+      if (nativeId) this.runtime?.release?.(nativeId);
+      if (pin) this.components?.release?.(job.adapterComponentId, pin.version);
+      if (directory) try { this.removeJobDirectory(directory, job.id); } catch {}
+      job.controller = null;
+      this.trimJobs();
+      this.emit();
+    }
+  }
+
+  runCli({ executable, args, cwd, env, prompt, adapter, signal, jobDirectory, onText, onUsage, onQuota, onTruncated, minutes = MAX_JOB_MS / 60000 }) {
     return new Promise((resolve, reject) => {
       let child;
       let output = "";
@@ -1566,7 +1636,7 @@ class CommonAiService {
         child = this.spawnImpl(executable, args, { cwd, env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
       } catch (error) { return reject(new Error(error?.code === "ENOENT" ? "CLI 실행 파일을 찾을 수 없습니다." : "CLI를 시작하지 못했습니다.")); }
       signal?.addEventListener("abort", abort, { once: true });
-      timer = setTimeout(() => { terminate(); finishError(new Error("AI 요청이 10분 제한 시간을 초과했습니다.")); }, MAX_JOB_MS);
+      timer = setTimeout(() => { terminate(); finishError(new Error("AI 요청이 " + minutes + "분 제한 시간을 초과했습니다.")); }, minutes * 60000);
       timer.unref?.();
       child.stdout?.on("data", chunk => {
         if(completed||signal?.aborted)return;

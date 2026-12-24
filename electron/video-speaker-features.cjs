@@ -12,15 +12,18 @@ const reverse=Uint16Array.from({length:n},(_,i)=>{
 const cos=Float64Array.from({length:n/2},(_,i)=>Math.cos(2*Math.PI*i/n));
 const sin=Float64Array.from({length:n/2},(_,i)=>-Math.sin(2*Math.PI*i/n));
 const mel=hz=>1127*Math.log1p(hz/700);
-const spacing=(mel(8000)-mel(20))/(bins+1);
-const weights=Array.from({length:bins},(_,b)=>{
-  const row=[];
-  for(let i=1;i<n/2;i++){
-    const weight=1-Math.abs((mel(i*16000/n)-mel(20))/spacing-b-1);
-    if(weight>0)row.push(i,weight);
-  }
-  return row;
-});
+const filters=high=>{
+  const spacing=(mel(high)-mel(20))/(bins+1);
+  return Array.from({length:bins},(_,b)=>{
+    const row=[];
+    for(let i=1;i<n/2;i++){
+      const weight=1-Math.abs((mel(i*16000/n)-mel(20))/spacing-b-1);
+      if(weight>0)row.push(i,weight);
+    }
+    return row;
+  });
+};
+const weights=filters(8000);
 
 // In-place radix-2 FFT, with bit-reversed input. Reuse the real buffer
 // for the one-sided power spectrum.
@@ -69,6 +72,31 @@ function filterbank(pcm){
   return data;
 }
 
+// The sound recogniser's front end (Kaldi with snip_edges off): frames are
+// centred, edges mirrored, samples are unit floats, bands end at 7600 Hz.
+const wide=filters(7600);
+function centredFilterbank(pcm){
+  const frames=Math.floor((pcm.length+hop/2)/hop),data=new Float32Array(frames*bins);
+  const re=new Float64Array(n),im=new Float64Array(n),frame=new Float64Array(width);
+  for(let f=0;f<frames;f++){
+    let dc=0;
+    for(let i=0;i<width;i++){
+      let at=f*hop+hop/2-width/2+i;
+      while(at<0||at>=pcm.length)at=at<0?-at-1:2*pcm.length-1-at;
+      frame[i]=pcm[at]/32768;dc+=frame[i]/width;
+    }
+    re.fill(0);im.fill(0);
+    for(let i=0;i<width;i++)re[reverse[i]]=(frame[i]-dc-.97*(frame[Math.max(0,i-1)]-dc))*window[i];
+    power(re,im);
+    for(let b=0;b<bins;b++){
+      let sum=0;
+      for(let j=0;j<wide[b].length;j+=2)sum+=re[wide[b][j]]*wide[b][j+1];
+      data[f*bins+b]=Math.log(Math.max(2**-23,sum));
+    }
+  }
+  return data;
+}
+
 async function openEncoder(model){
   const ort=require("onnxruntime-node");
   const net=await ort.InferenceSession.create(model,{
@@ -91,4 +119,4 @@ async function openEncoder(model){
     close:()=>net.release(),
   };
 }
-module.exports={filterbank,openEncoder};
+module.exports={filterbank,centredFilterbank,openEncoder};

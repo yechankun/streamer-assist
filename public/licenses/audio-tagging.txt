@@ -1,0 +1,8 @@
+Optional sound classifier download
+
+sherpa-onnx zipformer small audio tagging (2024-04-15)
+k2-fsa / icefall contributors
+https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-small-audio-tagging-2024-04-15
+
+Licensed under the Apache License, Version 2.0.
+https://www.apache.org/licenses/LICENSE-2.0

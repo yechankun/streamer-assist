@@ -462,6 +462,17 @@ Older lists without source metadata appear under **목록 확인** during cleanu
 5. To analyze in the app, assign an image-capable model using a 0.2.0 or newer connector with a supported API or the OpenAI Codex CLI. Refresh model discovery after updating. Confirm to send up to 16 selected stills, timestamps, your prompt, any chosen previous answer excerpt and any approved transcript. Visible personal information stays in the images. The app keeps the original video and audio local.
 6. Click answer timestamps to seek, choose **이어 묻기** for a follow-up or **새 아이디어** for a fresh request. **편집안 복사** copies notes and ideas in time order. Each project stores its position, range, notes and answers encrypted on this PC. Use **다시 연결** to locate a moved original. **작업 삭제** preserves the original.
 
+### Make different films from one broadcast
+
+Assign a Claude or OpenAI Codex CLI connection to **영상 편집** and **자동 편집** opens this workspace. API connections and other CLIs use the story proposals described below.
+
+1. Open a recording and press **자동 편집**. Describe the film you want or leave the box empty. Choose up to three films and a length, then press **만들기**.
+2. After you confirm what is sent, the app transcribes speech on this PC and surveys the whole recording. The first run also downloads typefaces, instrument sounds and a sound classifier (about 130 MB). The survey is encrypted and reused for later films.
+3. For each film the AI decides on the story, order, picture, lettering and music, then builds it. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
+4. Play films in the app or save them with **파일로 저장**. **고치기** makes a revised copy from your note and keeps the earlier film.
+
+Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
+
 ### Finish a video and export editing assets
 
 - Use **영상 추가** to select several files and press **자동 편집**. The app considers the full recordings in this project. No brief is required. To choose a subset or specific ranges, use the arrow next to the button.
