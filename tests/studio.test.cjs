@@ -132,7 +132,7 @@ function shelf(t){
   const films=new Films({root,projects,storage,speech(){}});
   const made=path.join(root,"made.mp4");
   fs.writeFileSync(made,"film");
-  const film={concept:{title:"제목",text:"**무엇인가**\n산타를 기다리는 네 사람의 **그림책**입니다.",seconds:[60,120]},best:0,versions:[{file:made,code:"비밀 코드",said:"끝",duration:70,width:2,height:2,fps:30,verdict:{}}]};
+  const film={concept:{title:"제목",text:"**무엇인가.** 산타를 기다리는 네 사람의 **그림책**입니다.",seconds:[60,120]},best:0,versions:[{file:made,code:"비밀 코드",said:"끝",duration:70,width:2,height:2,fps:30,verdict:{}}]};
   return {root,projects,films,id,source,film,clip:()=>projects.read(null).clips[0]};
 }
 test("a finished film is kept beside the project, sealed, and never by path",async t=>{

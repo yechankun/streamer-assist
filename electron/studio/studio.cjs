@@ -46,8 +46,9 @@ class Studio{
     return talk;
   }
   async concepts({count=limits.films,seconds=limits.seconds,brief=""}={}){
+    const {lines}=await this.survey();
     this.report({stage:"concepts"});
-    const table=this.table(this.file,(await this.survey()).lines),talk=await this.begin("concepts");
+    const table=this.table(this.file,lines),talk=await this.begin("concepts");
     try{
       return await converse(talk,{text:editor.wish({count,seconds,brief})},{until:"concept",answer:calls=>table.answer(calls),signal:this.signal,
         onTurn:this.record?.("concepts"),accept:rows=>{

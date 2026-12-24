@@ -15,7 +15,7 @@ const fail=message=>{throw Error(message);};
 const moved=()=>fail("영상 작업이 변경되었습니다. 다시 시도해 주세요.");
 // The concept's opening sentence; short lines before it are headings.
 const gist=text=>{
-  const lines=text.split("\n").map(l=>l.replace(/[*#>`]/g,"").trim()).filter(Boolean);
+  const lines=text.split("\n").map(l=>l.replace(/^\s*\*\*[^*]{1,14}(?:[.:]\*\*|\*\*:)\s*(?=\S)/,"").replace(/[*#>`]/g,"").trim()).filter(Boolean);
   return lines.find(l=>l.length>14)||lines[0]||"";
 };
 const stamp=s=>[Math.floor(s/3600),Math.floor(s/60)%60,Math.floor(s%60)].map(n=>String(n).padStart(2,"0")).join(":");
