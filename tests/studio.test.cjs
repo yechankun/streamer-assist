@@ -2,7 +2,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {EventEmitter}=require("node:events"),{PassThrough}=require("node:stream");
-const {parse,change,moments,Table}=require("../electron/studio/table.cjs");
+const {parse,change,moments,Table,unknownFonts}=require("../electron/studio/table.cjs");
 const {converse}=require("../electron/studio/converse.cjs");
 const {ClaudeTalk,RepeatedTalk,supports}=require("../electron/studio/talk.cjs");
 const {Studio}=require("../electron/studio/studio.cjs");
@@ -14,9 +14,11 @@ const folder=t=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),"studio-"));t.af
 const claude={provider:{id:"anthropic",cliId:"claude"}};
 
 test("an answer's requests are read in order, code untouched",()=>{
-  const calls=parse('보겠습니다.\n<look of="source" at="1,2.5"/>\n<film>\nexport default {frame(ctx,t){if(t<2&&t>1)ctx.fillText("<b>",0,0);}}\n</film><done>끝</done>');
+  const calls=parse('보겠습니다.\n<look of=\'source\' at="1,2.5" count=4/>\n<film>\nexport default {frame(ctx,t){if(t<2&&t>1)ctx.fillText("<b>",0,0);}}\n</film><done>끝</done>');
   assert.deepEqual(calls.map(c=>c.name),["look","film","done"]);
+  assert.equal(calls[0].of,"source");
   assert.equal(calls[0].at,"1,2.5");
+  assert.equal(calls[0].count,"4");
   assert.match(calls[1].body,/t<2&&t>1\)ctx\.fillText\("<b>"/);
 });
 test("an edit replaces one exact passage and refuses to guess",()=>{
@@ -48,10 +50,39 @@ test("an answer that leads nowhere is met with what is expected",async()=>{
   assert.equal(got.length,3);assert.match(got[1],/<concept>/);assert.match(got[2],/<concept>/);
 });
 test("without a recogniser the sound can still be examined",async()=>{
-  const table=new Table({sounds:{read:async()=>[]}});
+  const seen={};
+  const table=new Table({sounds:{read:async(pcm,from,opts)=>{seen.pcm=pcm;seen.opts=opts;return [{at:from,to:from+4,sounds:[["Laughter",.8]]}];}}});
   table.info={duration:20};
-  table.stage=async()=>({ask:async name=>name==="levels"?{lufs:-20,peakDb:-3,step:.5,curve:[-20]}:new ArrayBuffer(8)});
-  assert.match((await table.hear({from:"0",to:"5"})).text,/받아쓸 수 없음/);
+  table.stage=async()=>({ask:async(name,payload)=>{
+    if(name==="pcm")return new Uint8Array(16);
+    if(name==="levels")return {lufs:-20,peakDb:-3,step:.5,curve:[-20]};
+    seen.graph=payload;
+    return new Uint8Array(4);
+  }});
+  const out=await table.hear({from:"1",to:"5"});
+  assert.ok(seen.pcm instanceof ArrayBuffer);
+  assert.deepEqual(seen.opts,{length:4,hop:2});
+  assert.match(out.text,/받아쓸 수 없음/);
+  assert.match(out.text,/1–5 Laughter/);
+});
+test("check flags blank frames, silent or clipped audio, loudness jumps, speech cuts, and unknown fonts",async()=>{
+  const table=new Table({materials:{fonts:()=>[{family:"Noto Sans KR"}]}});
+  table.lines=[{from:10,to:14,text:"안녕하세요 여러분 반갑습니다"}];
+  table.code='export default {frame(ctx){ctx.font="bold 40px \'Missing Font\', sans-serif";}, async sound(a){}}';
+  table.build=async()=>table.film={width:1920,height:1080,fps:30,duration:6};
+  table.stage=async()=>({ask:async name=>{
+    if(name==="probe")return {blank:12,total:12};
+    if(name==="heard")return [[12,15]];
+    if(name==="levels")return {lufs:-80,peakDb:0,clipped:80,step:1,curve:[-40,-20,-18,-18,-18,-18]};
+  }});
+  const report=await table.check();
+  assert.match(report,/모두 검은 화면/);
+  assert.match(report,/거의 무음/);
+  assert.match(report,/80표본 클리핑/);
+  assert.match(report,/1초\(-40→-20\)/);
+  assert.match(report,/Missing Font/);
+  assert.match(report,/대사 한가운데/);
+  assert.deepEqual(unknownFonts('ctx.font="24px \'Noto Sans KR\', sans-serif"',[{family:"Noto Sans KR"}]),[]);
 });
 
 function child(answer){
@@ -83,12 +114,14 @@ test("cancelling stops the process and the waiting answer",async()=>{
   await assert.rejects(waiting,/취소/);assert.ok(fake.killed);
 });
 test("a connection without memory is given the exchange again, overview first",async()=>{
-  const asked=[],talk=new RepeatedTalk({system:"s",images:4,ask:async q=>{asked.push(q);return "답";}});
+  const asked=[],replies=["<film>old-code</film>","<film>new-code</film>","답"];
+  const talk=new RepeatedTalk({system:"s",images:4,ask:async q=>{asked.push(q);return replies.shift();}});
   await talk.send({text:"전체",images:["a","b"]});
   await talk.send({text:"더",images:["c","d"]});
   await talk.send({text:"또",images:["e","f"]});
   assert.deepEqual(asked[2].images,["a","b","e","f"]);
-  assert.match(asked[2].user,/전체[\s\S]*답[\s\S]*또/);
+  assert.match(asked[2].user,/전체[\s\S]*이전 판 생략[\s\S]*new-code[\s\S]*또/);
+  assert.doesNotMatch(asked[2].user,/old-code/);
 });
 test("only connections that can keep looking are offered",()=>{
   assert.ok(supports(claude,"cli"));
@@ -96,9 +129,43 @@ test("only connections that can keep looking are offered",()=>{
 });
 
 test("a verdict is about the film alone",()=>{
-  const verdict=judge.readVerdict('말\n{"about":"a","stop":3,"fun":30,"slop":70,"professional":20,"against":"b","problems":[{"at":[1,2],"weight":"큼","what":"c","why":"d"}],"keep":["e"]}');
-  assert.match(judge.notes(verdict),/1–2초, 큼\] c → d/);
+  const verdict=judge.readVerdict('말\n{"about":"a","stop":3,"fun":30,"slop":70,"professional":20,"against":"b","problems":[{"at":[1,2],"weight":"큼","what":"c","why":"d"}],"keep":["e"],"unknown":["음성 믹스 세밀함"]}');
+  const note=judge.notes(verdict);
+  assert.match(note,/1–2초, 큼\] c → d/);
+  assert.match(note,/확인하지 못한 점[\s\S]*음성 믹스 세밀함/);
   assert.throws(()=>judge.readVerdict('{"fun":1,"slop":1,"professional":120,"problems":[]}'));
+  const text=judge.facts({duration:10,width:1920,height:1080,every:.5,sound:true,lufs:-14,peakDb:-1,step:1,curve:[-15,-60,-62,-61,-14,-32,-14],sounds:[],lines:[{from:1,to:3.5,text:"안녕"}]},{cuts:[2,5],still:[],black:[],flashes:[]});
+  assert.match(text,/소리가 거의 없는 구간\(2초 이상\): 1–4/);
+  assert.match(text,/소리 크기가 급격히 변하는 지점: 5초\(-14→-32\), 6초\(-32→-14\)/);
+  assert.match(text,/1–3\.5 안녕/);
+});
+test("a failed later revision keeps the already judged version instead of discarding it",async t=>{
+  const dir=folder(t);
+  let round=0;
+  const work=new Studio({
+    file:"src.mp4",lines:[],directory:dir,parts:{materials:{fonts:()=>[]}},
+    talk:async()=>({
+      async send(msg){
+        if(/원본 방송입니다/.test(msg.text))return "봤습니다";
+        if(round===0){round++;return "<film>ok</film><done>첫 판</done>";}
+        throw Error("CLI 일시 끊김");
+      },
+      async close(){},
+    }),
+  });
+  work.seen={images:[],duration:30,width:1280,height:720,sound:false,every:5,cells:16,step:5,lines:[]};
+  work.table=()=>({
+    code:"",film:{width:320,height:180,fps:30,duration:10},
+    async answer(){return {text:"ok",images:[],failed:false};},
+    async build(){return this.film;},
+    async stage(){return {async render(file){fs.writeFileSync(file,"mp4");}};},
+    close(){},
+  });
+  work.judge=async()=>({about:"첫 판",stop:null,fun:70,slop:20,professional:65,against:"",problems:[{at:"전체",weight:"작음",what:"x",why:"y"}],keep:[],unknown:[]});
+  const made=await work.make({title:"t",text:"body",seconds:[10,20]},{rounds:2});
+  assert.equal(made.versions.length,1);
+  assert.equal(made.best,0);
+  assert.equal(made.versions[0].said,"첫 판");
 });
 function studio(t,choice){
   const work=Object.create(Studio.prototype);

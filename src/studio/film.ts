@@ -23,6 +23,7 @@ export class Kit{
   private used=new Map<string,Promise<OffscreenCanvas>>();
   private taken=0;
   private kept=new Map<string,Promise<OffscreenCanvas>>();
+  private cleanups:(()=>void)[]=[];
   readonly heard:[number,number][]=[];
   constructor(private media:Media,private film:Film,private material:Material,private bank:{font?:Promise<SoundFont>}){}
   get width(){return this.film.width;}
@@ -31,9 +32,15 @@ export class Kit{
   get duration(){return this.film.duration;}
   get source(){return this.media.info;}
   next(){this.used.clear();this.taken=0;}
+  dispose(){
+    for(const clean of this.cleanups)try{clean();}catch{}
+    this.cleanups.length=0;
+    this.pool.length=0;
+    this.kept.clear();
+  }
   private size(width?:number){
-    const own=this.media.info,w=Math.round(Math.min(own.width,width||own.width));
-    return [w,Math.round(w*own.height/own.width)];
+    const own=this.media.info,w=Math.max(2,Math.round(Math.min(own.width,width&&width>0?width:own.width)));
+    return [w,Math.max(2,Math.round(w*own.height/Math.max(1,own.width)))];
   }
   private async take(time:number,canvas:OffscreenCanvas,[w,h]:number[]){
     if(!Number.isFinite(time))throw Error("kit.shot에 숫자가 아닌 시각이 들어왔습니다: "+time);
@@ -98,23 +105,38 @@ export class Kit{
     const gl=canvas.getContext("webgl2",{premultipliedAlpha:true,preserveDrawingBuffer:true});
     if(!gl)throw Error("이 PC에서 WebGL을 사용할 수 없습니다.");
     const program=gl.createProgram();
+    const attached:WebGLShader[]=[];
     const add=(type:number,text:string)=>{
       const shader=gl.createShader(type)!;
       gl.shaderSource(shader,text);gl.compileShader(shader);
-      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error("셰이더 오류: "+gl.getShaderInfoLog(shader));
-      gl.attachShader(program,shader);
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){
+        const log=gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw Error("셰이더 오류: "+log);
+      }
+      gl.attachShader(program,shader);attached.push(shader);
     };
-    add(gl.VERTEX_SHADER,"#version 300 es\nout vec2 uv;void main(){vec2 p=vec2(gl_VertexID%2,gl_VertexID/2)*2.;uv=p;gl_Position=vec4(p*2.-1.,0,1);}");
-    add(gl.FRAGMENT_SHADER,/^\s*#version/.test(fragment)?fragment:"#version 300 es\nprecision highp float;in vec2 uv;out vec4 color;uniform vec2 size;\n"+fragment);
-    gl.linkProgram(program);
-    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error("셰이더 오류: "+gl.getProgramInfoLog(program));
     const textures=new Map<string,WebGLTexture>(),types=new Map<string,number>();
+    const release=()=>{
+      for(const tex of textures.values())gl.deleteTexture(tex);
+      textures.clear();
+      for(const s of attached)gl.deleteShader(s);
+      gl.deleteProgram(program);
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    };
+    try{
+      add(gl.VERTEX_SHADER,"#version 300 es\nout vec2 uv;void main(){vec2 p=vec2(gl_VertexID%2,gl_VertexID/2)*2.;uv=p;gl_Position=vec4(p*2.-1.,0,1);}");
+      add(gl.FRAGMENT_SHADER,/^\s*#version/.test(fragment)?fragment:"#version 300 es\nprecision highp float;in vec2 uv;out vec4 color;uniform vec2 size;\n"+fragment);
+      gl.linkProgram(program);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error("셰이더 오류: "+gl.getProgramInfoLog(program));
+    }catch(error){release();throw error;}
+    this.cleanups.push(release);
     for(let i=0;i<gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);i++){
       const info=gl.getActiveUniform(program,i)!;
       types.set(info.name.replace("[0]",""),info.type);
     }
     return (inputs:Record<string,Input>={},values:Record<string,number|number[]>={},size:{width?:number;height?:number}={})=>{
-      const width=Math.round(size.width||this.width),height=Math.round(size.height||this.height);
+      const width=Math.max(1,Math.round(size.width||this.width)),height=Math.max(1,Math.round(size.height||this.height));
       if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
       gl.viewport(0,0,width,height);gl.useProgram(program);
       gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -133,10 +155,14 @@ export class Kit{
       for(const [name,value] of Object.entries(values)){
         const at=gl.getUniformLocation(program,name),type=types.get(name),list=[value].flat();
         if(!at)continue;
-        if(type===gl.INT||type===gl.BOOL)gl.uniform1i(at,list[0]);
+        if(type===gl.INT||type===gl.BOOL)gl.uniform1iv(at,list);
+        else if(type===gl.INT_VEC2||type===gl.BOOL_VEC2)gl.uniform2iv(at,list);
+        else if(type===gl.INT_VEC3||type===gl.BOOL_VEC3)gl.uniform3iv(at,list);
+        else if(type===gl.INT_VEC4||type===gl.BOOL_VEC4)gl.uniform4iv(at,list);
         else if(type===gl.FLOAT_VEC2)gl.uniform2fv(at,list);
         else if(type===gl.FLOAT_VEC3)gl.uniform3fv(at,list);
         else if(type===gl.FLOAT_VEC4)gl.uniform4fv(at,list);
+        else if(type===gl.FLOAT_MAT2)gl.uniformMatrix2fv(at,false,list);
         else if(type===gl.FLOAT_MAT3)gl.uniformMatrix3fv(at,false,list);
         else if(type===gl.FLOAT_MAT4)gl.uniformMatrix4fv(at,false,list);
         else gl.uniform1fv(at,list);
@@ -209,12 +235,13 @@ export class Projector{
       if(!(film[key]>0&&film[key]<=max))throw Error("film."+key+" 값을 확인하세요 (0 초과 "+max+" 이하).");
     if(film.width%2||film.height%2)throw Error("film.width와 film.height는 짝수여야 합니다.");
     // Every known typeface named in the code is ready before the first frame.
+    // Declaring 100-900 keeps Chromium from smearing bold single-weight faces with faux-bold.
     const loaded=new Set([...document.fonts].map(f=>f.family.replace(/"/g,"")+f.weight));
-    await Promise.all(material.fonts.filter(f=>code.includes(f.family)&&!loaded.has(f.family+(f.weight||"normal"))).map(async f=>{
-      document.fonts.add(await new FontFace(f.family,"url("+f.url+")",f.weight?{weight:f.weight}:{}).load());
+    await Promise.all(material.fonts.filter(f=>code.includes(f.family)&&!loaded.has(f.family+(f.weight||"100 900"))).map(async f=>{
+      document.fonts.add(await new FontFace(f.family,"url("+f.url+")",{weight:f.weight||"100 900"}).load());
     }));
     const kit=new Kit(media,film,material,bank),self=new Projector(film,kit,url);
-    try{await film.prepare?.(kit);}catch(error){throw Error("prepare: "+place(error,url));}
+    try{await film.prepare?.(kit);}catch(error){self.close();throw Error("prepare: "+place(error,url));}
     return self;
   }
   async draw(time:number){
@@ -234,6 +261,20 @@ export class Projector{
     }
     return sheet.done();
   }
+  async probe(times:number[]){
+    const w=64,h=Math.max(8,Math.round(64*this.film.height/this.film.width));
+    const small=new OffscreenCanvas(w,h),g=small.getContext("2d",{willReadFrequently:true})!;
+    let blank=0;
+    for(const t of times){
+      const picture=await this.draw(Math.min(Math.max(0,t),this.film.duration-1/this.film.fps));
+      g.drawImage(picture,0,0,w,h);
+      const {data}=g.getImageData(0,0,w,h);
+      let light=0;
+      for(let i=0;i<data.length;i+=4)light+=data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722;
+      if(light/(w*h)<4)blank++;
+    }
+    return {blank,total:times.length};
+  }
   sound(){
     return this.track??=(async()=>{
       const audio=new OfflineAudioContext(2,Math.ceil(this.film.duration*RATE),RATE);
@@ -241,7 +282,8 @@ export class Projector{
       try{await this.film.sound?.(audio,this.kit);}catch(error){throw Error("sound: "+place(error,this.url));}
       const buffer=await audio.startRendering(),{lufs,peakDb}=measure(buffer);
       const target=this.film.loudness===undefined?-14:this.film.loudness;
-      const gain=target===null||lufs<=-90?1:10**((target-lufs)/20);
+      // Cap automatic boost at +24 dB so near-silent tracks do not turn into static.
+      const gain=target===null||lufs<=-70?1:Math.min(10**(24/20),10**((target-lufs)/20));
       return gain!==1||peakDb>-1?limit(buffer,gain):buffer;
     })();
   }
@@ -280,5 +322,5 @@ export class Projector{
     }catch(error){await output.cancel().catch(()=>{});throw error;}
     return {width,height,fps,duration:frames/fps};
   }
-  close(){URL.revokeObjectURL(this.url);}
+  close(){this.kit.dispose();URL.revokeObjectURL(this.url);}
 }

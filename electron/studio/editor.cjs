@@ -75,6 +75,7 @@ kit.still(원본시각,{width})  영상 내내 두고 쓰는 정지 화면. awai
 kit.sound(시작,끝)           원본 소리 AudioBuffer (48kHz). await 필요. createBufferSource로 이어 붙이고 필터, 게인, 울림, 속도를 마음대로 바꿉니다. 표본을 직접 계산해도 됩니다. 이음매에는 수 밀리초라도 게인을 여닫아야 딸깍 소리가 나지 않습니다. 원본은 말과 게임 소리와 음악이 한 트랙에 섞여 있습니다.
 kit.loudness(버퍼)           LUFS. 크기가 다른 장면을 맞출 때 씁니다.
 kit.play(audio,{instrument,notes:[[시각,길이,음,세기],…],at,gain,pan,bank},연결할노드)   녹음된 악기로 연주합니다. await 필요. instrument는 General MIDI 번호(0–127)나 이름, 음은 "C4" 또는 MIDI 번호(소수 가능), 세기 0–1. 드럼은 instrument:0, bank:128이고 음이 북의 종류입니다 (36 킥, 38 스네어, 42 하이햇 …). 신시사이저와 효과음은 Web Audio로 직접 만드세요.
+kit.instruments()            사용 가능한 녹음 악기 목록 [{name,program,bank},…]. await 필요.
 kit.shader(조각셰이더)       prepare에서 만들고 frame에서 (그림들,숫자들,{width,height})로 부르면 캔버스를 돌려줍니다. 예: const s=kit.shader("uniform sampler2D a;uniform float t;void main(){color=texture(a,uv);}"); ctx.drawImage(s({a:shot},{t}),0,0). uv는 왼쪽 아래가 0, size는 픽셀 크기, 출력은 color(알파 곱한 값)입니다. 같은 셰이더의 결과는 다음 호출에 덮입니다.
 kit.canvas(너비,높이)        새 캔버스. 무거운 것은 prepare에서 만들어 두고 다시 쓰세요.
 kit.random(씨앗)             늘 같은 순서의 0–1 난수 함수

@@ -14,8 +14,13 @@ const stages:Record<string,string> = {
   make:"편집 중",render:"영상 파일 만드는 중",watch:"처음 보는 눈으로 검토 중",revise:"고치는 중",compare:"더 나은 판 고르는 중",
   version:"검토 결과 읽는 중",done:"완성",failed:"만들지 못했습니다",
 };
-const progressText = ({stage="",progress}:AiFilmWork) => (stages[stage]||"준비 중")+
-  (progress!=null && ["materials","survey","render"].includes(stage) ? " · "+Math.floor(progress*100)+"%" : "");
+const progressText = ({stage="",progress,round,turn}:AiFilmWork) => {
+  const parts=[stages[stage]||"준비 중"];
+  if (round && round>1 && ["make","revise","render","watch","version"].includes(stage)) parts.push(round+"판");
+  if (progress!=null && ["materials","survey","render","watch"].includes(stage)) parts.push(Math.floor(progress*100)+"%");
+  else if (turn && ["make","revise"].includes(stage)) parts.push(turn+"턴");
+  return parts.join(" · ");
+};
 const label = (error:unknown) => (error as Error).message || "영상을 만들지 못했습니다.";
 
 export function FilmStudio({sessionId,clip,model,active,settings,close}:Props) {
@@ -41,7 +46,12 @@ export function FilmStudio({sessionId,clip,model,active,settings,close}:Props) {
     return ()=>{canceled=true;};
   },[active,clip.id,current?.id,current?.status,done]);
   useEffect(()=>{
-    if (current?.id===job && current?.status==="failed") setError(current.error || "영상을 만들지 못했습니다.");
+    if (current?.id!==job) return;
+    if (current.status==="failed") setError(current.error || "영상을 만들지 못했습니다.");
+    else if (current.status==="completed") {
+      const failed=(current.work?.films||[]).filter(row=>row.stage==="failed");
+      if (failed.length) setError(failed.map(row=>row.title+": "+(row.error||"만들지 못했습니다.")).join(" / "));
+    }
   },[current?.id,current?.status,job]);
 
   const make = async(film?:Film) => {
@@ -90,8 +100,11 @@ export function FilmStudio({sessionId,clip,model,active,settings,close}:Props) {
           <button onClick={cancel}>취소</button>
         </div>
         {rows.length ? <ul>{rows.map((row,i)=><li key={i}>
-          <div><strong>{row.title}</strong><small>{row.stage==="failed" ? row.error : row.about}</small></div>
-          <span>{progressText(row)}</span>
+          <div className="vs-work-row">
+            <div><strong>{row.title}</strong><small>{row.stage==="failed" ? row.error : row.about}</small></div>
+            <span>{progressText(row)}</span>
+          </div>
+          {row.url && row.stage!=="done" && row.stage!=="failed" && <video className="vs-draft" controls preload="metadata" src={row.url} aria-label={row.title+" 초안"}/>}
         </li>)}</ul> : <progress aria-label="진행" value={["materials","survey"].includes(current.work!.stage||"") ? current.work!.progress||0 : undefined}/>}
         <small>다른 작업을 하셔도 됩니다. 앱을 켜 두면 계속 만듭니다.</small>
       </div> : <form className="vs-ask" onSubmit={e=>{e.preventDefault();void make();}}>

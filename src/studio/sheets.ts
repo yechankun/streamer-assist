@@ -35,7 +35,7 @@ export function layout(count:number,aspect:number,columns?:number,width?:number)
   columns=Math.min(count,columns||(count<=1?1:count<=4?2:count<=9?3:count<=16?4:count<=30?5:count<=48?6:8));
   // Tall pictures would otherwise make a sheet the model has to shrink again.
   const rows=Math.ceil(count/columns);
-  const cell=Math.floor(Math.min(width||Infinity,1536/columns,1900*aspect/rows));
+  const cell=Math.max(16,Math.floor(Math.min(width||Infinity,1536/columns,1900*aspect/rows)));
   return {columns,cell:{width:cell,height:Math.max(8,Math.round((cell-2)/aspect))}};
 }
 export async function contact(media:Media,times:number[],options:{columns?:number;width?:number;box?:Box;quality?:number}={}){

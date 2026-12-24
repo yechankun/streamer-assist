@@ -40,6 +40,7 @@ const actions:Record<string,(payload:never)=>Promise<unknown>>={
   async look({of,times,...options}:View){
     return of==="film"?film().look(times,options):contact(source(),times,options);
   },
+  async probe({times}:{times:number[]}){return film().probe(times);},
   async levels({step=.5,...span}:Span&{step?:number}){return measure(await sound(span),step);},
   async pcm(span:Span){return mono16(await sound(span));},
   async graph({marks,...span}:Span&{marks?:Mark[]}){return graph(await sound(span),span.from,marks);},

@@ -85,9 +85,19 @@ class RepeatedTalk{
     const all=this.turns.flatMap((turn,t)=>turn.images.map(data=>({t,data})));
     const drop=Math.max(0,all.length-this.most),head=Math.min(this.turns[0].images.length,Math.floor(this.most/2));
     const kept=[...all.slice(0,head),...all.slice(head+drop)];
+    let lastFilm=-1,lastCode=-1;
+    this.turns.forEach((turn,t)=>{
+      if(t%2&&/<film>[\s\S]*?<\/film>/.test(turn.text))lastFilm=t;
+      if(!(t%2)&&/(?:^|\n)1\t/.test(turn.text)&&/(?:^|\n)20\t/.test(turn.text))lastCode=t;
+    });
     const user=this.turns.map((turn,t)=>{
       const numbers=kept.flatMap((image,i)=>image.t===t?[i+1]:[]);
-      return "### "+(t%2?"내 답":"받은 것")+(numbers.length?" (첨부 그림 "+numbers[0]+"–"+numbers.at(-1)+")":"")+"\n"+turn.text;
+      const span=numbers.length===1?String(numbers[0]):numbers.length>1?numbers[0]+"–"+numbers.at(-1):"";
+      let body=turn.text;
+      if(t%2&&t<lastFilm)body=body.replace(/<film>[\s\S]*?<\/film>/g,"<film>/* 이전 판 생략 (현재 코드는 <code/>로 확인) */</film>");
+      if(!(t%2)&&t<Math.max(lastFilm,lastCode)&&/(?:^|\n)1\t/.test(body)&&/(?:^|\n)20\t/.test(body))
+        body=body.replace(/(?:^|\n)1\t[\s\S]*?(?=\n\n(?:film\.js|\[그림|<)|$)/,"\n(이전 film.js 코드 출력 생략)");
+      return "### "+(t%2?"내 답":"받은 것")+(span?" (첨부 그림 "+span+")":"")+"\n"+body;
     }).join("\n\n");
     const answer=await this.ask({system:this.system,user:this.turns.length>1?user+"\n\n### 이어서 답할 차례입니다.":text,images:kept.map(i=>i.data)});
     this.turns.push({text:answer,images:[]});
@@ -116,7 +126,7 @@ function open({service,adapter,provider,key,model,effort,executable,directory,si
       fs.writeFileSync(path.join(cwd,"frame-"+i+".jpg"),Buffer.from(data,"base64"),{mode:0o600});
       args.splice(-1,0,"--image","frame-"+i+".jpg");
     });
-    return service.runCli({executable,args,cwd,env,prompt,adapter,signal,jobDirectory:cwd,minutes,onUsage});
+    return service.runCli({executable,args,cwd,env,prompt:plan.promptMode==="stdin"?prompt:null,adapter,signal,jobDirectory:cwd,minutes,onUsage});
   };
   return new RepeatedTalk({system,ask});
 }

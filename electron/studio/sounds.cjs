@@ -5,7 +5,7 @@
 const fs=require("node:fs");
 const {Worker,isMainThread,parentPort,workerData}=require("node:worker_threads");
 
-const length=10,hop=5; // seconds
+const defaultLength=10,defaultHop=5; // seconds
 const speech=/speech|conversation|narration|^inside|^outside|^speak$/i;
 
 function labels(csv){
@@ -16,12 +16,13 @@ if(!isMainThread&&workerData?.studioSounds){
   const ort=require("onnxruntime-node");
   const {model,csv}=workerData.studioSounds,names=labels(fs.readFileSync(csv,"utf8"));
   const net=ort.InferenceSession.create(model,{executionProviders:["cpu"],intraOpNumThreads:4,interOpNumThreads:1});
-  parentPort.on("message",async({id,pcm,from})=>{
+  parentPort.on("message",async({id,pcm,from,length=defaultLength,hop=defaultHop})=>{
     try{
       const session=await net,samples=new Int16Array(pcm),found=[];
-      for(let at=0;at<samples.length;at+=hop*16000){
-        const part=samples.subarray(at,at+length*16000);
-        if(part.length<16000||at&&part.length<=(length-hop)*16000)break;
+      const win=Math.max(1,Math.round(length*16000)),step=Math.max(1,Math.round(hop*16000));
+      for(let at=0;at<samples.length;at+=step){
+        const part=samples.subarray(at,at+win);
+        if(part.length<8000||at&&part.length<=win-step)break;
         const data=centredFilterbank(part),frames=data.length/80;
         const out=await session.run({x:new ort.Tensor("float32",data,[1,frames,80]),x_lens:new ort.Tensor("int64",BigInt64Array.of(BigInt(frames)),[1])});
         const odds=Object.values(out)[0].data;
@@ -31,6 +32,12 @@ if(!isMainThread&&workerData?.studioSounds){
       parentPort.postMessage({id,found});
     }catch(error){parentPort.postMessage({id,error:String(error?.message||error)});}
   });
+}
+
+function toBuffer(pcm){
+  if(pcm instanceof ArrayBuffer)return pcm;
+  if(ArrayBuffer.isView(pcm))return pcm.buffer.slice(pcm.byteOffset,pcm.byteOffset+pcm.byteLength);
+  throw Error("소리 데이터가 올바르지 않습니다.");
 }
 
 class SoundNames{
@@ -49,11 +56,12 @@ class SoundNames{
     };
     this.worker.on("error",fail);this.worker.on("exit",fail);
   }
-  read(pcm,from){
+  read(pcm,from,{length=defaultLength,hop=defaultHop}={}){
     if(this.dead)return Promise.reject(Error("소리를 분류하지 못했습니다."));
+    const buffer=toBuffer(pcm);
     return new Promise((resolve,reject)=>{
       this.asked.set(++this.next,{resolve,reject});
-      this.worker.postMessage({id:this.next,pcm,from},[pcm]);
+      this.worker.postMessage({id:this.next,pcm:buffer,from,length,hop},[buffer]);
     });
   }
   close(){void this.worker.terminate();}

@@ -64,23 +64,42 @@ const second=`이제 편집자의 눈으로 다시 보세요. 이야기와 장�
 
 problems는 영상을 가장 크게 망치는 것부터 쓰세요. 컨셉이나 화면의 세계 자체가 문제라면 작은 흠보다 그것이 먼저입니다. 어떻게 고치라고 지시하지 말고 무엇이 왜 문제인지 쓰세요. 개수를 채우려고 사소한 것을 만들지 마세요.`;
 
+function quietRuns(curve,step){
+  const out=[];
+  let start=-1;
+  for(let i=0;i<=curve.length;i++){
+    const silent=i<curve.length&&curve[i]<=-55;
+    if(silent){if(start<0)start=i;}
+    else if(start>=0){
+      if((i-start)*step>=2)out.push([start*step,i*step]);
+      start=-1;
+    }
+  }
+  return out;
+}
 function facts(survey,motion){
   const {duration}=survey,cuts=motion.cuts.length,part=(rows,most=60)=>rows.slice(0,most).map(r=>Array.isArray(r)?time(r[0])+"–"+time(r[1]):time(r)).join(", ")+(rows.length>most?" …":"");
+  const silences=survey.sound?quietRuns(survey.curve,survey.step):[];
+  const jumps=[];
+  if(survey.sound)for(let i=1;i<survey.curve.length;i++){
+    const a=survey.curve[i-1],b=survey.curve[i];
+    if(a>-55&&b>-55&&Math.abs(b-a)>=15)jumps.push(time(i*survey.step)+"초("+a+"→"+b+")");
+  }
   return `길이 ${time(duration)}초, ${survey.width}×${survey.height}. 정지 화면은 ${time(survey.every)}초 간격입니다.
 
 화면 전환으로 보이는 순간 ${cuts}번${cuts?" (평균 "+time(duration/(cuts+1))+"초마다): "+part(motion.cuts,200):""}
 ${motion.still.length?"거의 멈춰 있는 구간: "+part(motion.still)+"\n":""}${motion.black.length?"검은 화면: "+part(motion.black)+"\n":""}${motion.flashes.length?"1초에 3번 넘게 번쩍이는 곳: "+part(motion.flashes)+"\n":""}
 ${survey.sound?`소리 전체 크기 ${survey.lufs??"?"} LUFS, 최고 ${survey.peakDb??"?"} dB. ${survey.step}초마다 크기(LUFS): ${survey.curve.join(" ")}
-들리는 소리 종류(기계 분류, 틀릴 수 있음): ${survey.sounds.map(s=>s.name+" "+time(s.from)+"–"+time(s.to)).join(", ")||"뚜렷한 것 없음"}
+${silences.length?"소리가 거의 없는 구간(2초 이상): "+part(silences)+"\n":""}${jumps.length?"소리 크기가 급격히 변하는 지점: "+jumps.slice(0,20).join(", ")+"\n":""}들리는 소리 종류(기계 분류, 틀릴 수 있음): ${survey.sounds.map(s=>s.name+" "+time(s.from)+"–"+time(s.to)).join(", ")||"뚜렷한 것 없음"}
 
 받아쓴 말:
-${survey.lines.map(l=>time(l.from)+" "+l.text).join("\n")||(survey.deaf?"(이 PC에서 받아쓰지 못했습니다)":"(없음)")}`:"소리가 없습니다."}`;
+${survey.lines.map(l=>time(l.from)+(l.to>l.from?"–"+time(l.to):"")+" "+l.text).join("\n")||(survey.deaf?"(이 PC에서 받아쓰지 못했습니다)":"(없음)")}`:"소리가 없습니다."}`;
 }
 // Dense enough that a two-minute film is seen twice a second.
 async function watch(table,progress){
   const probe=await table.source(),{duration}=table.info;
   const every=Math.max(.5,duration/400);
-  const survey=await table.survey({every,columns:4,cells:16,step:duration>300?2:1,transcribe:true,progress:p=>progress?.(p*.8)});
+  const survey=await table.survey({every,columns:4,cells:16,step:duration>300?2:1,transcribe:true,soundWindow:{length:4,hop:2},progress:p=>progress?.(p*.8)});
   const motion=await probe.ask("motion",{},{progress:p=>progress?.(.8+p*.2)});
   return {survey,motion,text:facts(survey,motion),images:survey.images};
 }
@@ -102,7 +121,7 @@ ${verdict.stop===null?"끝까지 봤다.":time(verdict.stop)+"초에 껐을 것�
 ${verdict.problems.map(p=>"- ["+where(p.at)+", "+p.weight+"] "+p.what+" → "+p.why).join("\n")}
 
 좋았던 점
-${verdict.keep.map(k=>"- "+k).join("\n")}`;
+${verdict.keep.map(k=>"- "+k).join("\n")}${verdict.unknown?.length?"\n\n확인하지 못한 점\n"+verdict.unknown.map(u=>"- "+u).join("\n"):""}`;
 }
 const pair=`두 완성 영상 A와 B를 봅니다. 같은 원본에서 나왔을 수 있지만 누가 언제 만들었는지는 알려지지 않았습니다.`;
 const choose=`A와 B를 모두 봤습니다. 필요한 곳은 도구로 확인하세요 (look과 hear에 film="A" 또는 film="B"를 함께 쓰세요).

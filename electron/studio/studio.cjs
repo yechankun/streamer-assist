@@ -60,7 +60,7 @@ class Studio{
   // With `code` and `wish` an earlier film is changed the way its owner asked.
   async make(concept,{name="film",rounds=limits.rounds,code="",wish=""}={}){
     const report=value=>this.report({film:name,...value});
-    report({stage:"make"});
+    report({stage:"make",round:1});
     const table=this.table(this.file,(await this.survey()).lines),talk=await this.begin(name);
     const versions=[];
     table.code=code;
@@ -68,24 +68,30 @@ class Studio{
       let message={text:code?editor.change(concept,wish):editor.make(concept)};
       for(let round=0;;round++){
         const file=path.join(this.directory,name+"-"+(round+1)+".mp4");
-        const said=await converse(talk,message,{until:"done",answer:calls=>table.answer(calls),signal:this.signal,onTurn:turn=>{
-          report({stage:round?"revise":"make",turn:turn.turn});
-          this.record?.(name)(turn);
-        },accept:async calls=>{
-          await table.build();
-          report({stage:"render",progress:0});
-          const stage=await table.stage("film");
-          await fs.promises.rm(file,{force:true});
-          await stage.render(file,progress=>report({stage:"render",progress}));
-          return calls.at(-1).body;
-        }});
-        const version={file,code:table.code,said,...table.film};
-        versions.push(version);
-        report({stage:"watch"});
-        version.verdict=await this.judge(file,name+"-judge-"+(round+1));
-        report({stage:"version",version});
-        if(round>=rounds)break;
-        message={text:editor.again(judge.notes(version.verdict))};
+        try{
+          const said=await converse(talk,message,{until:"done",answer:calls=>table.answer(calls),signal:this.signal,onTurn:turn=>{
+            report({stage:round?"revise":"make",round:round+1,turn:turn.turn});
+            this.record?.(name)(turn);
+          },accept:async calls=>{
+            await table.build();
+            report({stage:"render",round:round+1,progress:0});
+            const stage=await table.stage("film");
+            await fs.promises.rm(file,{force:true});
+            await stage.render(file,progress=>report({stage:"render",round:round+1,progress}));
+            return calls.at(-1).body;
+          }});
+          const version={file,code:table.code,said,...table.film};
+          report({stage:"watch",round:round+1,progress:0});
+          version.verdict=await this.judge(file,name+"-judge-"+(round+1),progress=>report({stage:"watch",round:round+1,progress}));
+          versions.push(version);
+          report({stage:"version",round:round+1,version});
+          if(round>=rounds)break;
+          message={text:editor.again(judge.notes(version.verdict))};
+        }catch(error){
+          // A failed later revision must not discard an already finished and judged film.
+          if(this.signal?.aborted||!versions.length)throw error;
+          break;
+        }
       }
     }finally{talk.close();table.close();}
     return {concept,versions,best:await this.best(versions,name)};
@@ -101,10 +107,10 @@ class Studio{
     }
     return kept;
   }
-  async judge(file,name="judge"){
+  async judge(file,name="judge",progress){
     const table=this.table(file),talk=await this.talk("judge",judge.system),onTurn=this.record?.(name);
     try{
-      const seen=await judge.watch(table),answer=calls=>table.answer(calls.map(c=>({...c,of:"source"}))),{signal}=this;
+      const seen=await judge.watch(table,progress),answer=calls=>table.answer(calls.map(c=>({...c,of:"source"}))),{signal}=this;
       // The first impression is written before anyone asks for a craft review.
       await converse(talk,{text:seen.text+"\n\n"+judge.first+"\n\n답은 <done>답</done>으로 감싸 주세요.",images:seen.images},{until:"done",answer,signal,onTurn,accept:c=>c.at(-1).body});
       return await converse(talk,{text:judge.second},{until:"verdict",answer,signal,onTurn,accept:c=>judge.readVerdict(c.at(-1).body)});

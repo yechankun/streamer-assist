@@ -38,7 +38,7 @@ export type AiScopeFilters = { platform: string; dateFrom: string; dateTo: strin
 export type AiAnalysisDraft = AiScopeFilters & { functionId: string; prompt: string; includeIdentity: boolean };
 export type AiResultAnchor = { id: string; offset: number; inset?: number };
 export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarkers?: number; sampledMarkers?: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
-export type AiFilmWork = { film?: number; stage?: string; progress?: number; title?: string; about?: string; turn?: number; url?: string; id?: string; error?: string };
+export type AiFilmWork = { film?: number; stage?: string; progress?: number; title?: string; about?: string; round?: number; turn?: number; url?: string; id?: string; error?: string };
 export type AiJob = {
   videoId?: string;
   work?: { stage?: string; progress?: number; films?: AiFilmWork[] };

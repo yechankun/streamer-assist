@@ -13,7 +13,24 @@ const shape=RegExp("<("+names.join("|")+")(\\s[^<>]*?)?(?:/>|>([\\s\\S]*?)</\\1>
 
 function parse(answer){
   return [...answer.matchAll(shape)].map(([,name,attributes="",body])=>({name,body:body?.trim(),
-    ...Object.fromEntries([...attributes.matchAll(/([a-z]+)\s*=\s*"([^"]*)"/g)].map(([,key,value])=>[key,value]))}));
+    ...Object.fromEntries([...attributes.matchAll(/([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)].map(([,key,a,b,c])=>[key,a??b??c]))}));
+}
+const pcmBuffer=raw=>raw instanceof ArrayBuffer?raw:ArrayBuffer.isView(raw)?raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength):raw;
+const genericFonts=new Set(["sans-serif","serif","monospace","cursive","fantasy","system-ui","ui-sans-serif","ui-serif","ui-monospace","emoji","math","fangsong"]);
+function unknownFonts(code,available){
+  if(!available?.length)return [];
+  const known=new Set(available.map(f=>f.family.toLowerCase()));
+  const missed=new Set();
+  for(const match of code.matchAll(/\.font\s*=\s*(?:"([^"\n;]+)"|'([^'\n;]+)'|`([^`\n;]+)`)/g)){
+    const expr=match[1]??match[2]??match[3];
+    const tail=expr.replace(/^[\s\S]*?\d+(?:\.\d+)?(?:px|pt|em|rem|%)(?:\/[\d.a-z%]+)?\s+/i,"");
+    for(const raw of tail.split(",")){
+      const name=raw.replace(/^\s*['"]?|['"]?\s*$/g,"").trim();
+      if(!name||/[${}]/.test(name)||genericFonts.has(name.toLowerCase()))continue;
+      if(!known.has(name.toLowerCase()))missed.add(name);
+    }
+  }
+  return [...missed];
 }
 const unfenced=code=>code.replace(/^```\w*\r?\n/,"").replace(/\r?\n```$/,"")+"\n";
 // Replaces one exact passage; ambiguity is an error the author has to resolve.
@@ -72,14 +89,15 @@ class Table{
     if(of==="film")await this.build();
     const end=of==="film"?this.film.duration:this.info.duration,from=Math.max(0,+(ask.from||0)),to=Math.min(end,+(ask.to||from+15));
     if(!(to-from>=.3&&to-from<=60))throw Error("hear는 한 번에 0.3–60초를 들을 수 있습니다.");
-    const span={of,from,to},pcm=await stage.ask("pcm",span),level=await stage.ask("levels",{...span,step:to-from>20?1:.5});
+    const span={of,from,to},pcm=pcmBuffer(await stage.ask("pcm",span)),level=await stage.ask("levels",{...span,step:to-from>20?1:.5});
     const words=await this.words(pcm.slice(0),from,ask.hint?{hint:ask.hint}:{});
-    const found=(await this.sounds.read(pcm,from)).flatMap(w=>w.sounds.filter(([,p])=>p>=.2).slice(0,4).map(([n,p])=>n+" "+p.toFixed(1)));
-    const picture=await stage.ask("graph",{...span,marks:words.map(w=>({at:w.at,text:w.text}))});
+    const rawSounds=await this.sounds.read(pcm,from,{length:4,hop:2});
+    const found=spans(rawSounds,.2).map(s=>time(s.from)+"–"+time(s.to)+" "+s.name+(s.p>.6?"":"?"));
+    const picture=await stage.ask("graph",{...span,marks:words.map(w=>({at:w.at,text:w.text,...(w.last>w.at?{to:w.last}:{})}))});
     return {images:[base64(picture)],text:of+" "+time(from)+"–"+time(to)+"초 소리. 받아쓴 단어(시작 시각, ?는 불확실): "+
       (words.map(w=>time(w.at)+" "+w.text+(w.sure<.45?"?":"")).join(" / ")||(this.bench?"없음":"이 PC에서 받아쓸 수 없음"))+
       "\n크기 "+level.lufs+" LUFS, 최고 "+level.peakDb+" dB, "+level.step+"초마다 "+level.curve.join(" ")+
-      "\n소리 종류: "+([...new Set(found)].join(", ")||"뚜렷한 것 없음")};
+      "\n소리 종류: "+(found.join(", ")||"뚜렷한 것 없음")};
   }
   async build(){
     const stage=await this.stage("film");
@@ -95,8 +113,22 @@ class Table{
   async check(){
     const film=await this.build(),stage=await this.stage("film");
     const tries=Array.from({length:12},(_,i)=>film.duration*(i+.5)/12);
-    await stage.ask("look",{of:"film",times:tries,width:64});
+    const probe=await stage.ask("probe",{times:tries});
     const notes=[],heard=await stage.ask("heard"),level=await stage.ask("levels",{of:"film",from:0,to:film.duration,step:1});
+    if(probe&&probe.total>0&&probe.blank===probe.total)
+      notes.push("샘플 "+probe.total+"장이 모두 검은 화면입니다. frame()에서 그리는 좌표와 불투명도를 확인하세요.");
+    if(/\bsound\s*(?:\(|:)/.test(this.code)&&level.lufs<=-70)
+      notes.push("sound()가 있지만 전체 소리가 거의 무음입니다 ("+level.lufs+" LUFS). audio.destination 연결과 게인을 확인하세요.");
+    if(level.clipped>50)
+      notes.push("소리가 찢어지는 구간이 있습니다 ("+level.clipped+"표본 클리핑).");
+    const jumps=[];
+    for(let i=1;i<level.curve.length;i++){
+      const a=level.curve[i-1],b=level.curve[i];
+      if(a>-55&&b>-55&&Math.abs(b-a)>=15)jumps.push(i+"초("+a+"→"+b+")");
+    }
+    if(jumps.length)notes.push("소리 크기가 급격히 뛰는 지점이 있습니다: "+jumps.slice(0,8).join(", "));
+    const missed=unknownFonts(this.code,this.materials?.fonts?.());
+    if(missed.length)notes.push("준비되지 않은 서체 이름이 쓰였습니다 (기본 글꼴로 대체될 수 있음): "+missed.join(", "));
     for(const [from,to] of heard)for(const [edge,label] of [[from,"시작"],[to,"끝"]]){
       const line=this.lines.find(l=>l.from+.25<edge&&l.to-.25>edge);
       if(line)notes.push("소리 "+time(from)+"–"+time(to)+"의 "+label+"이 대사 한가운데입니다: "+time(line.from)+"–"+time(line.to)+" “"+line.text.slice(0,60)+"”");
@@ -139,7 +171,7 @@ class Table{
     return {text:text.join("\n\n"),images,failed};
   }
   // Everything there is to see and hear, coarse enough to take in at once.
-  async survey({every,columns,cells,step,progress,transcribe}){
+  async survey({every,columns,cells,step,progress,transcribe,soundWindow}){
     const stage=await this.source(),{duration,width,height,sound}=this.info;
     const count=Math.max(1,Math.floor(duration/every)),times=Array.from({length:count},(_,i)=>(i+.5)*duration/count);
     const images=[],curve=[],windows=[];
@@ -154,15 +186,16 @@ class Table{
     let whole;
     if(sound)whole=duration<=1800?await stage.ask("levels",{of:"source",from:0,to:duration,step}):undefined;
     const lines=transcribe?[]:this.lines;
+    const overlap=soundWindow?.hop||5;
     for(let from=0;from<(sound?duration:0);from+=block){
       const to=Math.min(duration,from+block);
       if(to-from<1)break;
       if(!whole)curve.push(...(await stage.ask("levels",{of:"source",from,to,step})).curve);
-      // Five extra seconds keep the overlapping windows complete across blocks.
-      windows.push(...(await this.sounds.read(await stage.ask("pcm",{of:"source",from,to:Math.min(duration,to+5)}),from)));
+      // Extra overlap keeps the sliding windows complete across blocks.
+      windows.push(...(await this.sounds.read(pcmBuffer(await stage.ask("pcm",{of:"source",from,to:Math.min(duration,to+overlap)})),from,soundWindow)));
       progress?.(++done/all);
       if(transcribe&&this.bench){
-        const a=Math.max(0,from-1),words=(await this.words(await stage.ask("pcm",{of:"source",from:a,to:Math.min(duration,to+1)}),a)).filter(w=>w.at>=from&&w.at<to);
+        const a=Math.max(0,from-1),words=(await this.words(pcmBuffer(await stage.ask("pcm",{of:"source",from:a,to:Math.min(duration,to+1)})),a)).filter(w=>w.at>=from&&w.at<to);
         for(const w of words){
           const line=lines.at(-1);
           if(line&&w.at-line.to<.9&&line.text.length<70&&!/[.!?]$/.test(line.text)){line.text+=" "+w.text;line.to=w.last;}
@@ -176,4 +209,4 @@ class Table{
   }
   close(){for(const stage of Object.values(this.stages))void stage.then(s=>s.close(),()=>{});}
 }
-module.exports={Table,parse,change,moments,time};
+module.exports={Table,parse,change,moments,time,unknownFonts};

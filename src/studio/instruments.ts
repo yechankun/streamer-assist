@@ -9,9 +9,9 @@ export type Part={instrument:string|number;notes:Note[];at?:number;gain?:number;
 const names:{[name:string]:number}={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
 export function pitchOf(note:number|string){
   if(typeof note==="number")return note;
-  const m=/^([A-G])([#b♯♭]?)(-?\d)$/.exec(note.trim());
+  const m=/^([A-Ga-g])([#b♯♭]?)(-?\d)$/.exec(note.trim());
   if(!m)throw Error("음 이름을 읽을 수 없습니다: "+note+" (예: C4, F#3, Bb2 또는 MIDI 번호)");
-  return names[m[1]]+(m[2]==="#"||m[2]==="♯"?1:m[2]?-1:0)+(+m[3]+1)*12;
+  return names[m[1].toUpperCase()]+(m[2]==="#"||m[2]==="♯"?1:m[2]?-1:0)+(+m[3]+1)*12;
 }
 const cents=(v:number)=>2**(v/1200);
 export class SoundFont{
@@ -66,13 +66,18 @@ export class SoundFont{
       loopStart:view.getUint32(at+28,true),loopEnd:view.getUint32(at+32,true),rate:view.getUint32(at+36,true),
       root:view.getUint8(at+40),cents:view.getInt8(at+41),packed:!!(view.getUint16(at+44,true)&16)}));
   }
-  find(instrument:string|number,bank=0){
-    const key=String(instrument).toLowerCase();
+  find(instrument:string|number,bank?:number){
+    const key=String(instrument).toLowerCase(),wantedBank=bank??0;
     let i=typeof instrument==="number"
-      ?this.presets.findIndex(p=>p.program===instrument&&p.bank===bank)
-      :this.presets.findIndex(p=>p.name.toLowerCase()===key);
+      ?this.presets.findIndex(p=>p.program===instrument&&p.bank===wantedBank)
+      :this.presets.findIndex(p=>p.name.toLowerCase()===key&&(bank===undefined||p.bank===bank));
+    if(i<0&&typeof instrument==="string")i=this.presets.findIndex(p=>p.name.toLowerCase()===key);
+    if(i<0&&typeof instrument==="string")i=this.presets.findIndex(p=>p.name.toLowerCase().includes(key)&&(bank===undefined||p.bank===bank));
     if(i<0&&typeof instrument==="string")i=this.presets.findIndex(p=>p.name.toLowerCase().includes(key));
-    if(i<0)throw Error("악기를 찾을 수 없습니다: "+instrument);
+    if(i<0){
+      const sample=this.presets.filter(p=>bank===undefined||p.bank===bank).slice(0,8).map(p=>p.program+":"+p.name).join(", ");
+      throw Error("악기를 찾을 수 없습니다: "+instrument+(sample?" (예: "+sample+" … 또는 await kit.instruments()로 목록 확인)":""));
+    }
     return i;
   }
   private sample(id:number){

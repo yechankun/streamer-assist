@@ -19,11 +19,34 @@ require("../electron/video-speech.cjs").VideoSpeech.prototype.bench=async()=>und
 const film=(title,color)=>`<film>
 export default {
   width:320,height:180,fps:10,duration:6,
+  async prepare(kit){
+    // Real decoding: going backwards must show the same moments as going forwards.
+    const pixels=c=>c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+    const far=(a,b)=>{let sum=0;for(let i=0;i<a.length;i+=4)sum+=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1]);return sum;};
+    const times=Array.from({length:16},(_,i)=>12.05+i/10),ahead=[];
+    for(const at of times)ahead.push(pixels(await kit.still(at,{width:320})).slice());
+    for(let i=times.length-1;i>=0;i--){
+      const back=pixels(await kit.shot(times[i],{width:320})),gaps=ahead.map(p=>far(p,back));
+      if(gaps.indexOf(Math.min(...gaps))!==i)throw Error("reverse playback showed another moment at "+times[i]);
+    }
+    kit.state.tint=kit.shader("uniform sampler2D a;uniform vec3 mixColor;void main(){vec4 c=texture(a,uv);color=vec4(mix(c.rgb,mixColor,.12),c.a);}");
+  },
   async frame(ctx,t,kit){
-    ctx.drawImage(await kit.shot(8+t,{width:320}),0,0,320,180);
+    // Exercise both forward and backward source playback through a WebGL2 shader.
+    const src=t<4?8+t:16-t;
+    const shot=await kit.shot(src,{width:320});
+    ctx.drawImage(kit.state.tint({a:shot},{mixColor:[.1,.2,.4]}),0,0,320,180);
     ctx.fillStyle=${JSON.stringify(color)};ctx.fillRect(0,150,320*t/6,30);
   },
-  async sound(audio){
+  async sound(audio,kit){
+    // Rewriting received samples must not change what the source sounds like next time.
+    const spoiled=(await kit.sound(2,3)).getChannelData(0),heard=spoiled.slice();
+    if(!heard.some(v=>Math.abs(v)>.01))throw Error("the source is silent");
+    spoiled.fill(0);
+    const again=(await kit.sound(2,3)).getChannelData(0);
+    if(heard.some((v,i)=>v!==again[i]))throw Error("a film changed the source sound");
+    const clip=await kit.sound(-0.2,1.5);
+    const src=audio.createBufferSource();src.buffer=clip;src.connect(audio.destination);src.start(0);
     const tone=audio.createOscillator(),gain=audio.createGain();
     gain.gain.value=.1;tone.frequency.value=330;tone.connect(gain).connect(audio.destination);tone.start();
   },
