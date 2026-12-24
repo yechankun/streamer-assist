@@ -99,7 +99,7 @@ ${survey.lines.map(l=>time(l.from)+(l.to>l.from?"–"+time(l.to):"")+" "+l.text)
 async function watch(table,progress){
   const probe=await table.source(),{duration}=table.info;
   const every=Math.max(.5,duration/400);
-  const survey=await table.survey({every,columns:4,cells:16,step:duration>300?2:1,transcribe:true,soundWindow:{length:4,hop:2},progress:p=>progress?.(p*.8)});
+  const survey=await table.survey({every,columns:4,cells:16,step:duration>300?2:1,transcribe:true,length:4,hop:2,progress:p=>progress?.(p*.8)});
   const motion=await probe.ask("motion",{},{progress:p=>progress?.(.8+p*.2)});
   return {survey,motion,text:facts(survey,motion),images:survey.images};
 }

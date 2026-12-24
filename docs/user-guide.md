@@ -455,18 +455,27 @@ Older lists without source metadata appear under **목록 확인** during cleanu
 
 ## Automatic video editing
 
-The AI watches the whole broadcast, researches how recent YouTube videos like it are edited and proposes concepts that suit it. It then edits the concepts you pick into finished films.
+The AI looks through scenes from the whole broadcast, works out what happened and proposes concepts that suit it. It then edits the concepts you pick into finished films.
 
 1. Open **방송 타임라인 → 영상 편집**, choose a broadcast or **방송 기록 없이 열기** for a standalone project, and select a local file. A ▶ marks broadcasts with saved projects. MP4, MOV, WebM and MKV playback depends on codec support.
 2. Sign in to Claude or OpenAI Codex under **설정 → AI 연결** and assign it to **영상 편집**. API key connections and other AIs cannot make films.
-3. Describe what you want if you like, choose a length and press **컨셉 제안받기**. After you confirm what is sent, the app transcribes speech on this PC and surveys the whole recording. The first run also downloads the speech tools, typefaces, instrument sounds and a sound classifier (about 130 MB). The survey is encrypted and reused.
-4. Proposals appear in the **영상 만들기** panel beside the recording. Each shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select a scene to move the recording there, or an entry under **참고한 흐름** to open the YouTube video or article the AI found by web search. The AI cannot play the videos. It works from titles, descriptions, chapters and related articles. If nothing appeals, press **다른 컨셉 제안받기** for different ones.
+3. Describe what you want if you like, choose a length and which trends to use, and press **컨셉 제안받기**. After you confirm what is sent, the app goes through the scenes and sound levels of the whole recording. It does not transcribe the broadcast from start to end. When the AI chooses a part to listen to, this PC writes down only that part. The first run downloads typefaces, instrument sounds and a sound classifier (about 130 MB) and a transcription tool (about 200 MB). With an NVIDIA graphics card you can choose a faster, more accurate one (about 1.3 GB). The survey is encrypted and reused.
+4. Proposals appear in the **영상 만들기** panel beside the recording. Each shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select a scene to move the recording there, or an entry under **참고한 트렌드** to open the YouTube video or article behind it. If nothing appeals, press **다른 컨셉 제안받기** for different ones.
 5. Pick up to three concepts at a time and press **만들기**. The AI builds the story, order, picture, lettering and music. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
 6. Select a finished film to play it in the large view on the left, or save it with **파일로 저장**. **원본으로 돌아가기** brings the recording back. **고치기** makes a revised copy from your note and keeps the earlier film.
 
 Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
 
-The connected AI does the research with its own web search. The search is told only what kind of broadcast it is and receives no stills or dialogue. If it fails, the app says so and the AI proposes from what it knows. Findings are reused for the same recording for a week.
+### Editing trends
+
+The **트렌드** tab collects editing trends the AI finds on YouTube. Once collected, they can be used for any broadcast.
+
+- **트렌드 조사하기** looks for editing that works now and takes about two minutes. Type a question to look for something specific, including an earlier time such as talk editing popular in 2023.
+- Searching again also checks how earlier finds are doing and adds a dated record. A trend that faded and returned shows it, for example "질려 함 → 다시 뜨는 중". With records from several months, choose a month to see trends as they stood then.
+- Select trends and press **고른 N개로 컨셉 받기**. Every concept then uses at least one of them.
+- When asking for concepts, the **트렌드** list offers a new search, the collected trends, the ones you selected, or none. Once something is collected, the default is not to search again.
+
+The connected AI does the research with its own web search. The search is told only what you typed or what kind of broadcast it is, and receives no stills or dialogue. The AI cannot play the videos. It works from titles, descriptions, chapters and related articles and can be wrong, so expand a trend and open its source. Records are encrypted on this PC and stay when a broadcast's work is deleted. Expand a trend and press **삭제** to remove it.
 
 ### Source and notes
 

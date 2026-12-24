@@ -12,8 +12,9 @@ module.exports={limits:{
   turns:80,           // exchanges in one conversation before it is stopped
   together:3,         // films made at the same time
   searches:16,        // web searches for how such videos are edited now
-  fresh:7,            // days those findings are reused for the same recording
+  shown:30,           // kept trends described in full to the AI; the rest by name
   frames:64,          // pictures on one contact sheet
   pictures:12,        // sheets and sound graphs in one reply
+  listen:300,         // seconds of the broadcast that may be listened to before concepts are offered
   still:10,           // seconds between pictures in the overview of the source
 }};

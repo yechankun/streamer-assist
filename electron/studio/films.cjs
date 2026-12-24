@@ -10,6 +10,7 @@ const {Materials,megabytes}=require("./materials.cjs");
 const {SoundNames}=require("./sounds.cjs");
 const {Studio}=require("./studio.cjs");
 const {limits}=require("./limits.cjs");
+const {Library,latest}=require("./library.cjs");
 
 const fail=message=>{throw Error(message);};
 const moved=()=>fail("영상 작업이 변경되었습니다. 다시 시도해 주세요.");
@@ -20,29 +21,26 @@ const gist=text=>{
 };
 const stamp=s=>[Math.floor(s/3600),Math.floor(s/60)%60,Math.floor(s%60)].map(n=>String(n).padStart(2,"0")).join(":");
 
-// One request is one of three things: offer concepts, make chosen ones, or
-// change a finished film.
+// One request is one of four things: look up editing trends, offer concepts,
+// make chosen ones, or change a finished film. Offers take their trends from a
+// new `search`, the whole `library`, the listed entries, or `none`.
 function options(payload){
   const picks=[...new Set(payload.picks||[])].map(String),seconds=payload.seconds??limits.seconds,brief=String(payload.brief||"").trim();
   if(picks.length>limits.films)fail("한 번에 "+limits.films+"편까지 만들 수 있습니다.");
   if(!Array.isArray(seconds)||seconds.length!==2||seconds.some(n=>!Number.isInteger(n)||n<5||n>limits.longest)||seconds[0]>seconds[1])fail("영상 길이를 확인해 주세요.");
   if(brief.length>2000)fail("요청은 2,000자 이내로 입력해 주세요.");
-  return {picks,seconds,brief,filmId:payload.filmId?String(payload.filmId):""};
-}
-function spoken(rows,duration){
-  if(rows===undefined)return;
-  if(!Array.isArray(rows)||rows.length>50000)fail("받아쓴 대사를 확인해 주세요.");
-  return rows.flatMap(row=>{
-    const [from,to,text,voice]=Array.isArray(row)?row:[];
-    if(!(from>=0&&to>from&&to<=duration+5000)||typeof text!=="string"||!text.trim())return [];
-    return [{from:from/1000,to:to/1000,text:text.trim().slice(0,1000),...(Number.isInteger(voice)&&voice>0?{voice}:{})}];
-  });
+  let {trends="library",study}=payload;
+  if(Array.isArray(trends))trends=[...new Set(trends)].map(String);
+  if(Array.isArray(trends)?!trends.length||trends.length>limits.shown:!["search","library","none"].includes(trends))fail("참고할 트렌드를 1–"+limits.shown+"개 골라 주세요.");
+  if(study!==undefined)study=String(study).trim();
+  if(study?.length>500)fail("조사할 내용은 500자 이내로 입력해 주세요.");
+  return {picks,seconds,brief,trends,study,filmId:payload.filmId?String(payload.filmId):""};
 }
 
 class Films{
-  // `speech()` is the recogniser the rest of the editor already uses.
   constructor({root,projects,storage,speech}){
     Object.assign(this,{projects,storage,speech,materials:new Materials(root),tickets:new WeakMap(),links:new Map()});
+    this.library=new Library(this.sealed(path.join(root,"editing-trends.enc")));
   }
   folder(clipId){
     const root=path.join(this.projects.directory,"films");
@@ -66,7 +64,7 @@ class Films{
   overview(clip){
     return this.sealed(path.join(this.folder(clip.id),"overview-"+clip.size+"-"+clip.modified+".enc"));
   }
-  // Concepts offered for this exact file, newest first, with what was found on the web.
+  // Concepts offered for this exact file, newest first.
   offers(clip){
     const {read,write}=this.sealed(path.join(this.folder(clip.id),"concepts-"+clip.size+"-"+clip.modified+".enc"));
     return {write,read:async()=>{
@@ -106,17 +104,26 @@ class Films{
   async handle(action,{projects,session,payload,caller,dialog,check,valid,service,shell}){
     const clip=projects.clip(projects.read(session),payload.clipId);
     if(action==="video-films"){
-      let known=false;
-      try{await fs.promises.access(path.join(this.folder(clip.id),"overview-"+clip.size+"-"+clip.modified+".enc"));known=true;}catch{}
-      return {films:this.list(clip),concepts:await this.choices(clip),known,most:limits.films};
+      let trends=[],trouble="";
+      try{trends=(await this.library.read()).map(({seen,...trend})=>({...trend,seen:seen.map(({url,...record})=>record)}));}catch(error){trouble=error.message;}
+      return {films:this.list(clip),concepts:await this.choices(clip),most:limits.films,trends,trouble};
     }
     if(action==="video-films-ask")return this.ask({clip,session,payload,caller,dialog,check,service});
     if(action==="video-films-run")return this.run({clip,session,payload,caller,valid,service});
     if(action==="video-films-source"){
-      const concept=(await this.offers(clip).read()).concepts.find(c=>c.id===payload.conceptId),url=concept?.trends[payload.index]?.url||moved();
+      const records=payload.trendId?(await this.library.read()).find(t=>t.id===payload.trendId)?.seen:(await this.offers(clip).read()).concepts.find(c=>c.id===payload.conceptId)?.trends;
+      const url=records?.[payload.index]?.url||moved();
       if(new URL(url).protocol!=="https:")moved();
       await shell.openExternal(url);
       return {opened:true};
+    }
+    if(action==="video-films-forget"){
+      const trend=(await this.library.read()).find(t=>t.id===payload.trendId)||moved();
+      const {response}=await dialog.showMessageBox(caller,{type:"question",buttons:["취소","삭제"],defaultId:0,cancelId:0,
+        message:"“"+trend.title+"” 기록을 삭제할까요?",detail:"언제 어떤 상태였는지 쌓인 기록이 모두 지워집니다. 제안받은 컨셉과 영상은 유지됩니다."});
+      if(response!==1)return {canceled:true};
+      await this.library.remove(trend.id);
+      return {removed:true};
     }
     const film=clip.films?.find(f=>f.id===payload.filmId)||moved();
     if(action==="video-films-remove"){
@@ -145,28 +152,32 @@ class Films{
   // Everything the user has to know is asked once, before hours of work.
   async ask({clip,session,payload,caller,dialog,check,service}){
     if(service.currentJob())fail("다른 AI 작업이 진행 중입니다.");
-    if(!clip.duration)fail("영상 길이를 먼저 확인해 주세요.");
-    const wanted=options(payload),film=wanted.filmId&&(clip.films?.find(f=>f.id===wanted.filmId)||moved());
+    const wanted=options(payload),studying=wanted.study!==undefined;
+    if(!clip.duration&&!studying)fail("영상 길이를 먼저 확인해 주세요.");
+    const film=wanted.filmId&&(clip.films?.find(f=>f.id===wanted.filmId)||moved());
     if(film&&!wanted.brief)fail("어떻게 고칠지 적어 주세요.");
     const {provider,config}=service.connection(this.request()),signature=JSON.stringify([provider.id,config.mode,config.model,config.effort]);
     const chosen=wanted.picks.length?(await this.offers(clip).read()).concepts.filter(c=>wanted.picks.includes(c.id)):[];
     if(chosen.length!==wanted.picks.length)moved();
     // Agreeing to be offered concepts already covered making the chosen ones
     // with the same connection; asking again would only be another click.
-    if(!chosen.length||chosen.some(c=>c.signature!==signature)){
-      const missing=(await this.materials.missing()).length,who=provider.name+" · "+config.model;
-      const {response}=await dialog.showMessageBox(caller,{type:"question",title:"영상 만들기",buttons:["취소",film||chosen.length?"만들기":"제안받기"],defaultId:0,cancelId:0,
+    // Looking up trends sends nothing of the recording, only what was typed.
+    if(!studying&&(!chosen.length||chosen.some(c=>c.signature!==signature))){
+      const missing=(await this.materials.missing()).length?megabytes:0,ears=this.speech.missing(),who=provider.name+" · "+config.model;
+      const {response,checkboxChecked}=await dialog.showMessageBox(caller,{type:"question",title:"영상 만들기",buttons:["취소",film||chosen.length?"만들기":"제안받기"],defaultId:0,cancelId:0,
+        ...(ears?.faster?{checkboxLabel:"말을 더 정확하고 빠르게 받아쓰기 (NVIDIA 그래픽카드 사용, "+ears.faster+"MB)",checkboxChecked:false}:{}),
         message:film?who+"에게 “"+film.title+"” 수정을 맡길까요?":chosen.length?who+"에게 고른 영상 "+chosen.length+"편의 편집을 맡길까요?":
           who+"에게 방송을 보여 주고 컨셉을 제안받을까요?",
         detail:[
-          "방송 전체("+stamp(clip.duration/1000)+")를 고르게 뽑은 장면과 이 PC에서 받아쓴 대사, 소리 크기와 종류를 보냅니다. AI가 필요한 장면을 여러 번 더 보고, 고른 컨셉을 만드는 동안에는 완성 영상의 화면도 봅니다.",
+          "방송 전체("+stamp(clip.duration/1000)+")를 고르게 뽑은 장면과 소리 크기, 종류를 보냅니다. AI가 더 볼 장면과 들을 곳을 고르면 그 장면과, 이 PC에서 받아쓴 그 부분의 말을 보냅니다. 고른 컨셉을 만드는 동안에는 완성 영상의 화면도 보냅니다.",
           "화면에 보이는 채팅과 개인정보도 함께 보입니다. 원본 파일, 음성, 파일 경로와 이름은 보내지 않습니다.",
-          film||chosen.length?"":"요즘 유튜브에서 어떤 편집이 통하는지는 AI가 웹 검색으로 찾아봅니다. 검색하는 쪽에는 어떤 종류의 방송인지만 알려 줍니다.",
+          film||chosen.length||wanted.trends!=="search"?"":"요즘 유튜브에서 어떤 편집이 통하는지는 AI가 웹 검색으로 찾아봅니다. 검색하는 쪽에는 어떤 종류의 방송인지만 알려 줍니다.",
           "영상 한 편에 대화가 수십 번 오가 사용량이 많습니다. 제공자 요금과 보관 정책이 적용됩니다.",
-          missing?"글꼴, 악기 소리, 소리 분류 모델을 처음 한 번 내려받습니다 (최대 "+megabytes+"MB).":"",
+          missing||ears?"필요한 도구를 처음 한 번 내려받습니다: "+[missing&&"글꼴, 악기 소리, 소리 분류 모델 (최대 "+missing+"MB)",ears&&"받아쓰기 ("+ears.megabytes+"MB)"].filter(Boolean).join(", ")+".":"",
         ].filter(Boolean).join("\n\n")});
       if(response!==1)return {canceled:true};
       check();
+      wanted.faster=!!checkboxChecked;
     }
     const ticket=randomUUID();
     this.tickets.set(caller.webContents,{ticket,wanted,signature,clipId:clip.id,sessionId:session?.id||""});
@@ -178,19 +189,25 @@ class Films{
     if(!given||given.ticket!==payload.ticket||given.clipId!==clip.id||given.sessionId!==(session?.id||""))moved();
     const {provider,config}=service.connection(this.request());
     if(JSON.stringify([provider.id,config.mode,config.model,config.effort])!==given.signature)fail("AI 연결이 변경되었습니다. 다시 확인해 주세요.");
-    const lines=spoken(payload.dialogue,clip.duration);
-    return service.startWork(this.request(),{videoId:clip.id,work:job=>this.work({...job,clip,session,valid,lines,wanted:given.wanted,signature:given.signature})});
+    return service.startWork(this.request(),{videoId:clip.id,work:job=>this.work({...job,clip,session,valid,wanted:given.wanted,signature:given.signature})});
   }
-  async work({signal,talk,report,job,clip,session,valid,lines,wanted,signature}){
-    const state={stage:"materials",progress:0,films:[]},tell=change=>report(Object.assign(state,change));
+  async work({signal,talk,report,job,clip,session,valid,wanted,signature}){
+    const studying=wanted.study!==undefined,state={stage:studying?"trends":"materials",progress:0,films:[]},tell=change=>report(Object.assign(state,change));
     const folder=this.folder(clip.id),desk=path.join(folder,"work-"+job.id);
     let sounds,bench;
     try{
       tell({});
+      if(studying){
+        const studio=new Studio({directory:desk,talk,signal,report:tell}),known=(await this.library.read()).map(latest);
+        await this.library.learn(await studio.study(wanted.study?"이것을 알고 싶습니다.\n"+wanted.study:"인터넷 방송을 편집한 영상 전반에서 지금 통하는 편집을 알고 싶습니다.",known));
+        return;
+      }
       await this.materials.fetch(signal,progress=>tell({progress}));
+      await this.speech.fetch(signal,wanted.faster);
       sounds=new SoundNames(this.materials.path("tagger"),this.materials.path("labels"));
-      bench=await this.speech().bench(signal);
-      const studio=new Studio({file:clip.file,lines,directory:desk,talk,signal,keep:this.overview(clip),
+      // Unpacked while the pictures are read; nobody listens before that.
+      bench=this.speech.bench(signal);bench.catch(()=>{});
+      const studio=new Studio({file:clip.file,directory:desk,talk,signal,keep:this.overview(clip),
         parts:{projects:this.projects,materials:this.materials,sounds,bench},
         report:({film,version,...value})=>{
           if(film===undefined)return tell(value);
@@ -228,19 +245,19 @@ class Films{
       if(errors.length===concepts.length)throw errors[0];
     }finally{
       sounds?.close();
-      await bench?.close();
+      await (await bench?.catch(()=>{}))?.close();
       for(const file of this.links.keys())if(file.startsWith(desk+path.sep)){this.projects.streams.delete(this.links.get(file));this.links.delete(file);}
       await fs.promises.rm(desk,{recursive:true,force:true,maxRetries:5,retryDelay:300}).catch(()=>{});
     }
   }
   async offer({studio,clip,valid,wanted,signature}){
-    const shelf=this.offers(clip),kept=await shelf.read().catch(()=>({concepts:[]})),now=Date.now();
-    const known=kept.trends?.length&&now-Date.parse(kept.searchedAt)<limits.fresh*86400000?kept.trends:undefined;
-    const {trends,concepts}=await studio.propose({...wanted,known,earlier:kept.concepts});
+    const shelf=this.offers(clip),kept=await shelf.read().catch(()=>({concepts:[]})),{trends:from}=wanted;
+    const chose=Array.isArray(from),search=from==="search",all=from==="none"?[]:(await this.library.read()).map(latest);
+    const {found,concepts}=await studio.propose({...wanted,search,chose,earlier:kept.concepts,
+      trends:chose?from.map(id=>all.find(t=>t.id===id)||moved()):all,learn:async rows=>(await this.library.learn(rows)).map(latest)});
     valid();
-    const at=new Date(now).toISOString();
-    await shelf.write({trends,searchedAt:known?kept.searchedAt:at,
-      concepts:[...concepts.map(c=>({...c,id:randomUUID(),createdAt:at,searched:trends.length>0,signature})),...kept.concepts].slice(0,limits.offered)});
+    const createdAt=new Date().toISOString(),missed=search&&!found.length;
+    await shelf.write({concepts:[...concepts.map(c=>({...c,id:randomUUID(),createdAt,missed,signature})),...kept.concepts].slice(0,limits.offered)});
   }
   // The window may have been closed meanwhile; the finished film is still kept.
   async keep({made,clip,session,valid,job,row,folder}){
@@ -261,4 +278,4 @@ function forget(projects,clipId){
   projects.forget("film:"+clipId);
   try{fs.rmSync(path.join(projects.directory,"films",clipId),{recursive:true,force:true,maxRetries:3});}catch{}
 }
-module.exports={Films,forget,options,spoken};
+module.exports={Films,forget,options};

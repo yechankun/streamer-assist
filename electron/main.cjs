@@ -15,7 +15,7 @@ const {
   protocol,
 } = require("electron");
 const videoScheme = require("./video-protocol.cjs");
-let videoProjects, videoSpeech, videoFilms;
+let videoProjects, videoFilms;
 // Prefer smaller heaps for short-lived chat and checkpoint objects. The
 // Electron main isolate already exists, while renderers start later. Keep
 // custom renderer flags intact and never impose a fixed heap limit.
@@ -757,7 +757,6 @@ async function clearHistory(){
         // now be removed; new captures/results always use canonical paths.
         engine=cleared;platforms.engine=cleared;
         if(replay){replay.engine=cleared;replay.jobs.clear();replay.unreadable=false;replay.loadError='';replay.scheduleError='';}
-        videoSpeech?.close();
         videoProjects.streams.clear();
         ai.clearResults({removeFile:false});speech.close();
         savedRevision=cleared.revision;savedAt=Date.now();persistenceRetryAt=0;recordStoreReady=true;
@@ -1463,11 +1462,6 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       };
       check();
       const options = {projects:videoProjects, session, payload, caller, dialog, check};
-      const recogniser = () => videoSpeech ??= new (require("./video-speech.cjs").VideoSpeech)(app.getPath("userData"));
-      if (action.startsWith("video-speech-")) {
-        recogniser();
-        return {ok:true,data:await videoSpeech.handle(action,options)};
-      }
       if (action === "video-index") {
         return {ok:true, data:videoProjects.saved([null,...(engine.current ? [engine.current] : []),...engine.sessions])};
       }
@@ -1477,7 +1471,8 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
         return {ok:true,data:true};
       }
       if (action.startsWith("video-films")) {
-        videoFilms ??= new (require("./studio/films.cjs").Films)({root:app.getPath("userData"), projects:videoProjects, storage:videoProjects.storage, speech:recogniser});
+        videoFilms ??= new (require("./studio/films.cjs").Films)({root:app.getPath("userData"), projects:videoProjects, storage:videoProjects.storage,
+          speech:new (require("./video-speech.cjs").VideoSpeech)(app.getPath("userData"))});
         if (action !== "video-films-ask") return {ok:true, data:await videoFilms.handle(action, {...options, valid, shell, service:ensureAiService()})};
         if (aiConsentPrompt) throw Error("전송 확인이 진행 중입니다.");
         aiConsentPrompt = true;
@@ -2264,4 +2259,4 @@ app.on("before-quit", event => {
   aiService?.shutdown();
   persist();
 });
-app.on("will-quit", () => {videoSpeech?.close();preferences?.close();speech.close();markerShortcuts?.unregisterAll();globalShortcut.unregisterAll();});
+app.on("will-quit", () => {preferences?.close();speech.close();markerShortcuts?.unregisterAll();globalShortcut.unregisterAll();});

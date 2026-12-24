@@ -15,28 +15,22 @@ const trends=require("./trends.cjs");
 class Studio{
   // `talk(role,system)` opens a conversation; `parts` are the local tools.
   // `keep` reads and writes what was learned about the recording.
-  constructor({file,lines,directory,talk,parts,signal,report,record,keep}){
-    Object.assign(this,{file,lines,directory,talk,parts,signal,report:report||(()=>{}),record,keep});
+  constructor({file,directory,talk,parts,signal,report,record,keep}){
+    Object.assign(this,{file,directory,talk,parts,signal,report:report||(()=>{}),record,keep,spoken:{words:[],heard:[]}});
     fs.mkdirSync(directory,{recursive:true});
   }
-  table(file,lines){return new Table({...this.parts,signal:this.signal,file,lines,language:this.language});}
+  table(file){return new Table({...this.parts,signal:this.signal,file,...(file===this.file?{spoken:this.spoken}:{language:this.spoken.language})});}
   async survey(){
     if(this.seen)return this.seen;
-    const table=this.table(this.file,this.lines);
-    this.language=table.language;
     // Another film from the same recording should not start by reading it again.
     const kept=await this.keep?.read().catch(()=>{});
-    if(kept){
-      table.close();
-      this.lines=kept.lines;
-      return this.seen=kept;
-    }
+    if(kept)return this.seen=kept;
+    const table=this.table(this.file);
     try{
       await table.source();
       const {duration}=table.info,every=Math.min(limits.still,Math.max(1,duration/300));
-      this.seen=await table.survey({every,columns:6,cells:42,step:5,transcribe:!this.lines,
+      this.seen=await table.survey({every,columns:6,cells:42,step:5,hop:10,
         progress:p=>this.report({stage:"survey",progress:p})});
-      this.lines=this.seen.lines;
       await this.keep?.write(this.seen);
       return this.seen;
     }finally{table.close();}
@@ -47,45 +41,54 @@ class Studio{
     await converse(talk,message,{signal:this.signal,onTurn:this.record?.(name)});
     return talk;
   }
-  // Offers to choose from. `known` are earlier findings that are still fresh.
-  async propose({count=limits.choices,seconds=limits.seconds,brief="",earlier=[],known}={}){
-    const {lines}=await this.survey(),{signal}=this;
-    const table=this.table(this.file,lines),talk=await this.begin("concepts"),onTurn=this.record?.("concepts");
+  // Offers to choose from. `trends` may be used, or must be when the user
+  // `chose` them; `search` looks for newer ones first and `learn` keeps those.
+  async propose({count=limits.choices,seconds=limits.seconds,brief="",earlier=[],trends:kept=[],chose=false,search=false,learn}={}){
+    await this.survey();
+    const {signal}=this,table=this.table(this.file),talk=await this.begin("concepts"),onTurn=this.record?.("concepts");
+    table.quota=limits.listen;
     try{
-      const found=known||await this.research(talk);
+      const found=search?await this.research(talk,kept):[],given=found.length?await learn(found):kept;
       this.report({stage:"concepts"});
       const stage=await table.source(),{duration}=table.info;
-      const concepts=await converse(talk,{text:editor.wish({count,seconds,brief,trends:found,earlier})},{until:"concept",answer:calls=>table.answer(calls),signal,onTurn,
-        accept:rows=>editor.offers(rows,{count,seconds,duration,trends:found})});
+      const concepts=await converse(talk,{text:editor.wish({count,seconds,brief,trends:given,chose,search,earlier})},{until:"concept",answer:calls=>table.answer(calls),signal,onTurn,
+        accept:rows=>editor.offers(rows,{count,seconds,duration,trends:given,chose})});
       for(const concept of concepts){
         const [strip]=[await stage.ask("look",{of:"source",times:concept.at,columns:3,width:400,clock:true})].flat();
         concept.strip=Buffer.from(strip).toString("base64");
       }
-      return {trends:found,concepts};
+      return {found,concepts};
     }finally{talk.close();table.close();}
+  }
+  // Looks up how videos are edited, knowing nothing of any recording but `about`.
+  async study(about,known=[]){
+    const {signal}=this,scout=await this.talk("scout",trends.system(new Date().toISOString().slice(0,10)),{web:true});
+    try{
+      if(!scout.web)throw Error("이 연결에서는 웹을 검색할 수 없습니다.");
+      return await converse(scout,{text:trends.ask(about,known)},{until:"trend",answer:()=>({text:"",images:[]}),signal,turns:6,
+        onTurn:this.record?.("trends"),accept:rows=>trends.read(rows,scout.seen,signal,known)});
+    }finally{scout.close();}
   }
   // Someone else searches, told only what kind of recording this is. Without the
   // web the offers still come, and say so instead of passing old habits off as new.
-  async research(editorTalk){
+  async research(editorTalk,known){
     this.report({stage:"trends"});
-    const {signal}=this,scout=await this.talk("scout",trends.system(new Date().toISOString().slice(0,10)),{web:true});
+    const {signal}=this;
     try{
-      if(!scout.web)return [];
       const about=await converse(editorTalk,{text:trends.kind},{until:"kind",answer:()=>({text:"지금은 도구를 쓰지 말고 <kind>만 써 주세요.",images:[]}),signal,
         onTurn:this.record?.("concepts"),accept:c=>c.at(-1).body||Promise.reject(Error("어떤 방송인지 써 주세요."))});
-      return await converse(scout,{text:trends.ask(about)},{until:"trend",answer:()=>({text:"",images:[]}),signal,turns:6,
-        onTurn:this.record?.("trends"),accept:rows=>trends.read(rows,scout.seen,signal)});
+      return await this.study("이런 방송을 편집하려고 합니다.\n"+about,known);
     }catch(error){
       signal?.throwIfAborted();
       if(editorTalk.dead)throw error;
       return [];
-    }finally{scout.close();}
+    }
   }
   // With `code` and `wish` an earlier film is changed the way its owner asked.
   async make(concept,{name="film",rounds=limits.rounds,code="",wish=""}={}){
     const report=value=>this.report({film:name,...value});
     report({stage:"make",round:1});
-    const table=this.table(this.file,(await this.survey()).lines),talk=await this.begin(name);
+    const table=this.table(this.file),talk=await this.begin(name);
     const versions=[];
     table.code=code;
     try{

@@ -14,8 +14,13 @@ require("../electron/oauth.cjs").AuthManager.prototype.monitoringChannels=()=>[]
 const {Materials}=require("../electron/studio/materials.cjs"),{SoundNames}=require("../electron/studio/sounds.cjs");
 Materials.prototype.missing=async()=>[];Materials.prototype.path=()=>"";
 SoundNames.prototype.read=async()=>[];
-require("../electron/video-speech.cjs").VideoSpeech.prototype.bench=async()=>undefined;
+const {VideoSpeech}=require("../electron/video-speech.cjs");
+VideoSpeech.prototype.missing=()=>undefined;VideoSpeech.prototype.fetch=async()=>{};VideoSpeech.prototype.bench=async()=>undefined;
 
+// Two searches, months apart.
+const {Library}=require("../electron/studio/library.cjs"),{learn}=Library.prototype;
+let today=new Date("2026-08-14T03:00:00Z");
+Library.prototype.learn=function(found){return learn.call(this,found,today);};
 const film=(title,color)=>`<film>
 export default {
   width:320,height:180,fps:10,duration:6,
@@ -68,14 +73,20 @@ ClaudeTalk.prototype.send=async function({text,images=[]}){
   if(/찾은 흐름을 하나씩/.test(text)){
     assert.ok(this.web,"only the one who searches is asked for trends");
     this.seen.add("https://real.example/slow");
-    return '<trend title="느린 도입" url="https://real.example/slow" source="편집자 블로그" date="2026-11">말하기 전에 풍경부터 보여 준다.</trend><trend title="지어낸 것" url="https://made.example/up" source="없음" date="">근거 없음</trend>';
+    if(/2023년/.test(text)){
+      assert.match(text,/1\. 느린 도입 \(2023년쯤 유행, 질려 함, 2026-08-14 확인\)/);
+      return '<trend title="천천히 여는 화면" again="1" url="https://real.example/slow" source="해 질 녘 비행 일기" date="2026-12" when="2023년쯤 유행하고 지금 다시" state="다시 뜨는 중">말하기 전에 풍경부터 보여 준다. 첫 5초에 자막도 목소리도 없이 장소만 두고, 소리가 먼저 말을 건다. 빠른 컷에 지친 시청자가 숨을 고르게 해서 다시 쓰인다.</trend>'+
+        '<trend title="같은 자리 두 번 보기" url="https://real.example/slow" source="낮과 밤 사이" date="2026-11" when="2026년 하반기" state="떠오르는 중">결말을 먼저 짧게 보여 주고, 그 자리로 돌아왔을 때 다른 뜻이 되게 한다.</trend>'+
+        '<trend title="모든 말에 효과음" url="https://real.example/slow" source="요즘 편집 이야기" date="2026-10" when="2024–2025년" state="질려 함">문장이 끝날 때마다 효과음을 붙인다. 웃을 자리를 정해 주는 것처럼 느껴진다는 반응이 많다.</trend>';
+    }
+    return '<trend title="느린 도입" url="https://real.example/slow" source="편집자 블로그" date="2026-07" when="2023년쯤 유행" state="질려 함">말하기 전에 풍경부터 보여 준다.</trend><trend title="지어낸 것" url="https://made.example/up" source="없음" date="">근거 없음</trend>';
   }
   assert.ok(!this.web,"the one who searches never sees the recording");
   if(/<kind>서너 문장/.test(text))return "<kind>열기구를 타는 풍경 영상</kind>";
   if(/컨셉 4가지를 제안해/.test(text))return '<look of="source" at="8,12"/>';
   if(/source 8–12초/.test(text)){
     const batch=++offered;
-    return ideas.map(([title,pitch,style,fit,at],i)=>'<concept title="'+title+(batch>1?" "+batch:"")+'" at="'+at+'"'+(i?"":' trend="1"')+'>\n<pitch>'+pitch+'</pitch><style>'+style+'</style><fit>'+fit+'</fit>\n'+"해 질 녘에서 시작해 산을 넘고 밤으로 끝난다. ".repeat(6)+'</concept>').join("\n");
+    return ideas.map(([title,pitch,style,fit,at],i)=>'<concept title="'+title+(batch>1?" "+batch:"")+'" at="'+at+'"'+(i&&batch<3?"":' trend="1"')+'>\n<pitch>'+pitch+'</pitch><style>'+style+'</style><fit>'+fit+'</fit>\n'+"해 질 녘에서 시작해 산을 넘고 밤으로 끝난다. ".repeat(6)+'</concept>').join("\n");
   }
   if(/이 컨셉으로 영상을 만들어/.test(text))return film("a","#ff7357");
   if(/film.js가 열립니다/.test(text))return this.checked?"<done>마쳤습니다.</done>":(this.checked=true,'<look of="film" count="4"/><hear of="film" from="0" to="5"/>');
@@ -199,20 +210,49 @@ app.once("browser-window-created",(_e,win)=>{
       await click(".vs-films .vs-watch");
       phase="remove";await press("삭제");
       await waitFor(async()=>await films()===2&&!(await player())[0].film,"remove");
+      const wishes=()=>asked.filter(a=>/가지를 제안해/.test(a.text)),origin=()=>js(()=>document.querySelectorAll(".vs-ask select")[1].value);
       const searches=()=>asked.filter(a=>/찾은 흐름을 하나씩/.test(a.text)).length;
-      assert.equal(searches(),1);
+      assert.equal(searches(),1);assert.equal(await origin(),"library","once something is kept, searching again is a choice");
       phase="more concepts";await click(".vs-offer");
       await waitFor(async()=>(await cards()).length===8&&await idle(),"more concepts",40000);
-      assert.equal(searches(),1,"findings from today are used again");
+      assert.equal(searches(),1,"kept trends are used without searching");
+      assert.match(wishes().at(-1).text,/1\. 느린 도입/);
       assert.ok(asked.some(a=>/이미 제안한 것입니다[\s\S]*해보다 먼저/.test(a.text)),"new offers avoid the earlier ones");
       assert.deepEqual((await cards()).slice(0,1).map(c=>c.title),["해보다 먼저 2"]);
       await js(()=>document.querySelector(".vs-choices details").open=true);
+
+      phase="trends";await js(()=>[...document.querySelectorAll(".video-tabs button")].find(b=>b.textContent==="트렌드").click());
+      await until(".vt-shelf");
+      const rows=()=>js(()=>[...document.querySelectorAll(".vt-shelf>ul>li")].map(el=>[el.querySelector("strong").textContent,el.querySelector("b")?.textContent,el.querySelectorAll("details li").length]));
+      assert.deepEqual(await rows(),[["느린 도입","질려 함",1]]);
+      const consents=dialogs.length;today=new Date("2026-12-20T03:00:00Z");
+      await set(".vs-ask textarea","2023년에 유행한 풍경 영상");await click(".vs-ask button");
+      await waitFor(async()=>(await rows()).length===3&&await idle(),"a search of its own",20000);
+      assert.equal(dialogs.length,consents,"nothing of the recording is sent");
+      assert.deepEqual((await rows())[0],["느린 도입","질려 함 → 다시 뜨는 중",2],"a comeback joins its earlier record");
+      await set(".vt-shelf select","2026년 8월");await settleUI(win);
+      assert.deepEqual(await rows(),[["느린 도입","질려 함",1]],"a month shows trends as they stood then");
+      await js(()=>document.querySelector(".vt-shelf details button").click());
+      await waitFor(()=>opened.length===2,"trend source");
+      await set(".vt-shelf select","");await settleUI(win);
+      await set(".vt-shelf input[type=search]","떠오르는");await settleUI(win);
+      assert.deepEqual((await rows()).map(r=>r[0]),["같은 자리 두 번 보기"]);
+      await js(()=>document.querySelector(".vt-shelf li input").click());
+      await set(".vt-shelf input[type=search]","");await settleUI(win);
+      await js(()=>document.querySelector(".vt-shelf details").open=true);await shot("video-trends");
+      await js(()=>document.querySelector(".vt-shelf details").open=false);
+      await click(".vt-shelf .v-primary");assert.equal(await origin(),"chosen");
+      await shot("video-ask-chosen");
+      await click(".vs-offer");phase="concepts from a chosen trend";
+      await waitFor(async()=>/ 3$/.test((await cards())[0].title)&&await idle(),"concepts from a chosen trend",40000);
+      assert.match(wishes().at(-1).text,/1\. 같은 자리 두 번 보기[\s\S]*사용자가 직접 고른 것/);assert.ok(!/모든 말에 효과음/.test(wishes().at(-1).text));
+      assert.deepEqual((await cards())[0].trends,["같은 자리 두 번 보기"]);assert.equal(searches(),2);
       const kept=fs.readdirSync(path.join(profile,"video-projects","films"));
       const files=fs.readdirSync(path.join(profile,"video-projects","films",kept[0]));
       assert.equal(files.filter(f=>f.endsWith(".mp4")).length,2);
       assert.ok(!files.some(f=>f.startsWith("work-")),"working files are cleaned up");
       assert.deepEqual(fs.readFileSync(source),original,"the recording is untouched");
-      console.log("PASS: consent, trends, offered concepts, two chosen films from one recording, blind notes, playback, export, revision, removal and cleanup.");
+      console.log("PASS: consent, trends and their history, offered concepts, two chosen films from one recording, blind notes, playback, export, revision, removal and cleanup.");
       clearTimeout(watchdog);app.exit(0);
     }catch(error){
       console.error(phase,error,JSON.stringify(asked.slice(-3)).slice(0,1500));

@@ -12,7 +12,7 @@ function labels(csv){
   return csv.trim().split(/\r?\n/).slice(1).map(line=>/^\d+,[^,]+,"?(.*?)"?$/.exec(line)?.[1]||"");
 }
 if(!isMainThread&&workerData?.studioSounds){
-  const {centredFilterbank}=require("../video-speaker-features.cjs");
+  const {filterbank}=require("./filterbank.cjs");
   const ort=require("onnxruntime-node");
   const {model,csv}=workerData.studioSounds,names=labels(fs.readFileSync(csv,"utf8"));
   const net=ort.InferenceSession.create(model,{executionProviders:["cpu"],intraOpNumThreads:4,interOpNumThreads:1});
@@ -23,7 +23,7 @@ if(!isMainThread&&workerData?.studioSounds){
       for(let at=0;at<samples.length;at+=step){
         const part=samples.subarray(at,at+win);
         if(part.length<8000||at&&part.length<=win-step)break;
-        const data=centredFilterbank(part),frames=data.length/80;
+        const data=filterbank(part),frames=data.length/80;
         const out=await session.run({x:new ort.Tensor("float32",data,[1,frames,80]),x_lens:new ort.Tensor("int64",BigInt64Array.of(BigInt(frames)),[1])});
         const odds=Object.values(out)[0].data;
         found.push({at:from+at/16000,to:from+(at+part.length)/16000,

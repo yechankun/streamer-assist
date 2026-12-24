@@ -75,7 +75,7 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},6000
         await until(".v-film img");
         const boxes=await js(()=>[".video-monitor video",".vs-studio"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,width:r.width};}));
         assert.ok(boxes[0].width>500&&boxes[1].width>300&&boxes[0].right<=boxes[1].left,"films are made in the panel beside the recording");
-        const notes=()=>click(".video-tabs button:nth-of-type(2)"),studio=()=>click(".video-tabs button:nth-of-type(1)");
+        const panel=async name=>{await js(name=>[...document.querySelectorAll(".video-tabs button")].find(b=>b.textContent.startsWith(name)).click(),name);await settleUI(win);},notes=()=>panel("메모"),studio=()=>panel("영상 만들기");
         assert.equal(await js(()=>document.querySelectorAll(".v-film img").length),12);
         const strip=await js(()=>{const r=document.querySelector(".v-film").getBoundingClientRect();return {x:r.x,y:Math.round(r.y+r.height/2),width:r.width};});
         const mouse=(type,part,pressed)=>win.webContents.sendInputEvent({type,x:Math.round(strip.x+strip.width*part),y:strip.y,button:"left",clickCount:1,modifiers:pressed?["leftButtonDown"]:[]});

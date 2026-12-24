@@ -5,7 +5,7 @@ import { usePageActive } from "./activity";
 import { clamp, clock, extractShots, readClock, type Shot } from "./video-frames";
 import type { TimelineSession } from "./timeline-types";
 import "./video-editor.css";
-import { FilmStudio, type View } from "./video-studio";
+import { FilmStudio, type Tab, type View } from "./video-studio";
 
 type Props = {session?:TimelineSession; onSettings?:(id?:string)=>void};
 type Clip = {
@@ -83,7 +83,7 @@ function Workspace({clip,session,change,active,...studio}:{clip:Clip;session?:Ti
   const [film,setFilm]=useState<Shot[]>([]), [zoom,setZoom]=useState(false);
   const [sync,setSync]=useState(""), [syncOpen,setSyncOpen]=useState(false);
   const [note,setNote]=useState(""), [copied,setCopied]=useState(false);
-  const [panel,setPanel]=useState<"films"|"notes">("films"), [view,setView]=useState<View>();
+  const [panel,setPanel]=useState<Tab>("films"), [view,setView]=useState<View>();
   const duration=clip.duration;
   const saveCursor = useRef(clip.cursor), lastTime=useRef(clip.cursor);
   const seek = (value:number) => {
@@ -176,11 +176,12 @@ function Workspace({clip,session,change,active,...studio}:{clip:Clip;session?:Ti
     <aside className="video-right">
       <div className="video-tabs">
         <button aria-pressed={panel==="films"} onClick={()=>setPanel("films")}>영상 만들기</button>
+        <button aria-pressed={panel==="trends"} onClick={()=>setPanel("trends")}>트렌드</button>
         <button aria-pressed={panel==="notes"} onClick={()=>setPanel("notes")}>메모{clip.notes.length ? " "+clip.notes.length : ""}</button>
         <span className="v-spacer"/>
         {panel==="notes" && (clip.notes.length>0 || clip.ideas.length>0) && <button className="v-quiet" title={clip.ideas.length ? "메모와 전에 받은 편집 아이디어를 영상 시각 순으로 복사" : "메모를 영상 시각 순으로 복사"} onClick={copy}><Icon name="copy" size={14}/>{copied?"복사됨":clip.ideas.length ? "메모와 아이디어 복사" : "복사"}</button>}
       </div>
-      <FilmStudio {...{clip,active,seek,view}} {...studio} sessionId={session?.id||""} hidden={panel!=="films"} show={setView}/>
+      <FilmStudio {...{clip,active,seek,view}} {...studio} sessionId={session?.id||""} tab={panel} open={setPanel} show={setView}/>
       <div className="v-scroll" hidden={panel!=="notes"}>
         {error && <div className="video-warning" role="alert">{error}</div>}
         <form className="v-note" onSubmit={e=>{e.preventDefault();void addNote();}}>

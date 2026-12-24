@@ -50,12 +50,22 @@ function moments(ask,duration){
   const count=Math.round(Math.max(1,Math.min(limits.frames,ask.every?(to-from)/+ask.every+1:+(ask.count||16))));
   return Array.from({length:count},(_,i)=>count===1?from:from+(to-from)*i/(count-1));
 }
-const mostly=lines=>lines.filter(l=>/[가-힣]/.test(l.text)).length>lines.length/2;
+// Words close together read as one line of speech.
+function sentences(words){
+  const lines=[];
+  for(const w of words){
+    const line=lines.at(-1);
+    if(line&&w.at-line.to<.9&&line.text.length<70&&!/[.!?]$/.test(line.text)){line.text+=" "+w.text;line.to=w.last;}
+    else lines.push({from:w.at,to:w.last,text:w.text});
+  }
+  return lines;
+}
 
 class Table{
-  constructor({projects,materials,sounds,bench,signal,file,lines,language}){
-    Object.assign(this,{projects,materials,sounds,bench,signal,file,lines:lines||[],code:""});
-    this.language=language||(this.lines.length&&mostly(this.lines)?"ko":"auto");
+  // `bench` may still be getting ready. `spoken` holds the words heard in this
+  // file so far; tables on the same recording share it.
+  constructor({projects,materials,sounds,bench,signal,file,spoken,language}){
+    Object.assign(this,{projects,materials,sounds,bench,signal,file,code:"",quota:Infinity,spoken:spoken||{words:[],heard:[],language}});
     this.stages={};
   }
   // Reading the source and running generated code never share a window.
@@ -70,9 +80,37 @@ class Table{
   }
   async source(){return this.stage("source");}
   async words(pcm,from,options){
-    if(!this.bench)return [];
-    const words=await this.bench.words(pcm,{language:this.language,...options});
+    const bench=await this.bench;
+    if(!bench)return [];
+    const words=await bench.words(pcm,{...(this.spoken.language?{language:this.spoken.language}:{}),...options});
     return words.map(w=>({...w,at:w.at+from,last:w.last+from}));
+  }
+  // Writes down one stretch of the source. Blocks begin and end a second outside
+  // it, so no word is cut in half, and the language is settled once it is clear.
+  async listen(from,to,options){
+    const stage=await this.source(),{duration}=this.info,{spoken}=this,words=[];
+    for(let at=from;at<to;at+=120){
+      const end=Math.min(to,at+120),a=Math.max(0,at-1);
+      const pcm=pcmBuffer(await stage.ask("pcm",{of:"source",from:a,to:Math.min(duration,end+1)}));
+      words.push(...(await this.words(pcm,a,options)).filter(w=>w.at>=at&&w.at<end));
+    }
+    if(await this.bench)spoken.heard.push([from,to]);
+    spoken.words=[...spoken.words.filter(w=>w.at<from||w.at>=to),...words].sort((a,b)=>a.at-b.at);
+    if(!spoken.language&&spoken.words.length>=20&&spoken.words.filter(w=>/[가-힣]/.test(w.text)).length>spoken.words.length/2)spoken.language="ko";
+    return words;
+  }
+  // Lines around the given moments, listening only where nobody has yet.
+  async around(moments){
+    if(!await this.bench)return [];
+    await this.source();
+    const {duration}=this.info,{spoken}=this,spans=[];
+    const known=t=>spoken.heard.some(([a,b])=>a<=Math.max(0,t-1)&&b>=Math.min(duration,t+1));
+    for(const t of moments.filter(t=>!known(t)).sort((a,b)=>a-b)){
+      const from=Math.max(0,t-4),to=Math.min(duration,t+4),last=spans.at(-1);
+      if(last&&from<=last[1])last[1]=to;else spans.push([from,to]);
+    }
+    for(const [from,to] of spans)await this.listen(from,to);
+    return sentences(spoken.words);
   }
   async look(ask){
     const of=ask.of==="film"?"film":"source",stage=await this.stage(of);
@@ -89,17 +127,24 @@ class Table{
     if(of==="film")await this.build();
     const end=of==="film"?this.film.duration:this.info.duration,from=Math.max(0,+(ask.from||0)),to=Math.min(end,+(ask.to||from+15));
     if(!(to-from>=.3&&to-from<=60))throw Error("hear는 한 번에 0.3–60초를 들을 수 있습니다.");
+    // Listening is slow, so there may be only so much of it.
+    if(of==="source"&&(this.quota-=to-from)<0){
+      this.quota+=to-from;
+      throw Error("지금은 "+time(this.quota)+"초만 더 들을 수 있습니다. 나머지는 보고 들은 것으로 정하세요.");
+    }
+    const options=ask.hint?{hint:ask.hint}:{};
     const span={of,from,to},pcm=pcmBuffer(await stage.ask("pcm",span)),level=await stage.ask("levels",{...span,step:to-from>20?1:.5});
-    const words=await this.words(pcm.slice(0),from,ask.hint?{hint:ask.hint}:{});
+    const words=of==="source"?await this.listen(from,to,options):await this.words(pcm.slice(0),from,options);
     const rawSounds=await this.sounds.read(pcm,from,{length:4,hop:2});
     const found=spans(rawSounds,.2).map(s=>time(s.from)+"–"+time(s.to)+" "+s.name+(s.p>.6?"":"?"));
     const picture=await stage.ask("graph",{...span,marks:words.map(w=>({at:w.at,text:w.text,...(w.last>w.at?{to:w.last}:{})}))});
     return {images:[base64(picture)],text:of+" "+time(from)+"–"+time(to)+"초 소리. 받아쓴 단어(시작 시각, ?는 불확실): "+
-      (words.map(w=>time(w.at)+" "+w.text+(w.sure<.45?"?":"")).join(" / ")||(this.bench?"없음":"이 PC에서 받아쓸 수 없음"))+
+      (words.map(w=>time(w.at)+" "+w.text+(w.sure<.45?"?":"")).join(" / ")||(await this.bench?"없음":"이 PC에서 받아쓸 수 없음"))+
       "\n크기 "+level.lufs+" LUFS, 최고 "+level.peakDb+" dB, "+level.step+"초마다 "+level.curve.join(" ")+
       "\n소리 종류: "+(found.join(", ")||"뚜렷한 것 없음")};
   }
-  async build(){
+  build(){return this.building=(this.building||Promise.resolve()).catch(()=>{}).then(()=>this.load());}
+  async load(){
     const stage=await this.stage("film");
     if(!this.code)throw Error("film.js가 아직 없습니다.");
     if(this.built!==this.code||this.on!==stage){
@@ -129,8 +174,11 @@ class Table{
     if(jumps.length)notes.push("소리 크기가 급격히 뛰는 지점이 있습니다: "+jumps.slice(0,8).join(", "));
     const missed=unknownFonts(this.code,this.materials?.fonts?.());
     if(missed.length)notes.push("준비되지 않은 서체 이름이 쓰였습니다 (기본 글꼴로 대체될 수 있음): "+missed.join(", "));
+    let lines=[];
+    try{lines=await this.around(heard.flat());}
+    catch(error){this.signal?.throwIfAborted();notes.push("대사가 잘리는지 확인하지 못했습니다: "+error.message);}
     for(const [from,to] of heard)for(const [edge,label] of [[from,"시작"],[to,"끝"]]){
-      const line=this.lines.find(l=>l.from+.25<edge&&l.to-.25>edge);
+      const line=lines.find(l=>l.from+.25<edge&&l.to-.25>edge);
       if(line)notes.push("소리 "+time(from)+"–"+time(to)+"의 "+label+"이 대사 한가운데입니다: "+time(line.from)+"–"+time(line.to)+" “"+line.text.slice(0,60)+"”");
     }
     return "film.js가 열립니다: "+film.width+"×"+film.height+", "+film.fps+"fps, "+time(film.duration)+"초. 1초마다 소리 크기(LUFS): "+level.curve.join(" ")+
@@ -144,69 +192,78 @@ class Table{
     if(ask.name==="edit")this.code=change(this.code,ask.body||"");
     return {text:""};
   }
-  // Runs everything in one answer in order and gathers one reply.
+  // Runs everything in one answer and gathers one reply in the order asked. The
+  // recording may be looked at and listened to in several places at once; a film
+  // draws one moment at a time, and changes to it are made in order.
   async answer(asks){
-    const text=[],images=[];
-    let changed=false,failed=false;
+    const text=[],images=[],writes=ask=>ask.name==="film"||ask.name==="edit";
+    let changed=false,failed=false,pictures=0;
+    const wrong=(name,error)=>{this.signal?.throwIfAborted();failed=true;text.push((name?"<"+name+">":"film.js")+" 오류: "+error.message);};
     const test=async()=>{
       if(!changed)return;
       changed=false;
-      try{text.push(await this.check());}catch(error){this.signal?.throwIfAborted();failed=true;text.push("film.js 오류: "+error.message);}
+      try{text.push(await this.check());}catch(error){wrong("",error);}
     };
-    for(const ask of asks){
-      const writing=ask.name==="film"||ask.name==="edit";
-      if(!writing)await test();
-      try{
-        if(images.length>=limits.pictures&&(ask.name==="look"||ask.name==="hear"))throw Error("한 번에 받을 수 있는 그림을 넘었습니다. 다음 차례에 다시 요청하세요.");
-        const got=await this.run(ask);
-        for(const image of got.images||[])images.push(image);
-        if(got.text)text.push((got.images?"[그림 "+images.length+"] ":"")+got.text);
-        changed||=writing;
-      }catch(error){
-        this.signal?.throwIfAborted();
-        failed=true;text.push("<"+ask.name+"> 오류: "+error.message);
+    for(let i=0;i<asks.length;){
+      if(writes(asks[i])){
+        try{await this.run(asks[i]);changed=true;}catch(error){wrong(asks[i].name,error);}
+        i++;continue;
       }
+      await test();
+      const rows=[],got=[];
+      while(i<asks.length&&!writes(asks[i]))rows.push(asks[i++]);
+      let next=0;
+      const hand=async()=>{
+        for(let k;(k=next++)<rows.length;){
+          const {name}=rows[k];
+          try{
+            if((name==="look"||name==="hear")&&++pictures>limits.pictures)throw Error("한 번에 받을 수 있는 그림을 넘었습니다. 다음 차례에 다시 요청하세요.");
+            got[k]=await this.run(rows[k]);
+          }catch(error){got[k]={error};}
+        }
+      };
+      await Promise.all(Array.from({length:rows.some(r=>r.of==="film")?1:3},hand));
+      got.forEach((one,k)=>{
+        if(one.error)return wrong(rows[k].name,one.error);
+        images.push(...one.images||[]);
+        if(one.text)text.push((one.images?"[그림 "+images.length+"] ":"")+one.text);
+      });
     }
     await test();
     return {text:text.join("\n\n"),images,failed};
   }
-  // Everything there is to see and hear, coarse enough to take in at once.
-  async survey({every,columns,cells,step,progress,transcribe,soundWindow}){
+  // Everything there is to see and hear, coarse enough to take in at once. The
+  // pictures and the sound are read side by side. Speech is written down only
+  // when asked: a long broadcast is understood from its scenes first.
+  async survey({every,columns,cells,step,progress,transcribe,length=10,hop=5}){
     const stage=await this.source(),{duration,width,height,sound}=this.info;
     const count=Math.max(1,Math.floor(duration/every)),times=Array.from({length:count},(_,i)=>(i+.5)*duration/count);
-    const images=[],curve=[],windows=[];
-    const sheets=[];
+    const images=[],sheets=[],parts=[],block=60; // short enough for the page to decode it once for both answers
     for(let i=0;i<times.length;i+=cells)sheets.push(times.slice(i,i+cells));
-    const block=120,blocks=sound?Math.ceil(duration/block):0,all=sheets.length+blocks*(transcribe&&this.bench?2:1);
-    let done=0;
-    for(const some of sheets){
-      images.push(base64(await stage.ask("look",{of:"source",times:some,columns})));
-      progress?.(++done/all);
-    }
-    let whole;
-    if(sound)whole=duration<=1800?await stage.ask("levels",{of:"source",from:0,to:duration,step}):undefined;
-    const lines=transcribe?[]:this.lines;
-    const overlap=soundWindow?.hop||5;
-    for(let from=0;from<(sound?duration:0);from+=block){
-      const to=Math.min(duration,from+block);
-      if(to-from<1)break;
-      if(!whole)curve.push(...(await stage.ask("levels",{of:"source",from,to,step})).curve);
-      // Extra overlap keeps the sliding windows complete across blocks.
-      windows.push(...(await this.sounds.read(pcmBuffer(await stage.ask("pcm",{of:"source",from,to:Math.min(duration,to+overlap)})),from,soundWindow)));
-      progress?.(++done/all);
-      if(transcribe&&this.bench){
-        const a=Math.max(0,from-1),words=(await this.words(pcmBuffer(await stage.ask("pcm",{of:"source",from:a,to:Math.min(duration,to+1)})),a)).filter(w=>w.at>=from&&w.at<to);
-        for(const w of words){
-          const line=lines.at(-1);
-          if(line&&w.at-line.to<.9&&line.text.length<70&&!/[.!?]$/.test(line.text)){line.text+=" "+w.text;line.to=w.last;}
-          else lines.push({from:w.at,to:w.last,text:w.text});
-        }
-        progress?.(++done/all);
+    const blocks=sound?Math.ceil(duration/block-1/block):0,all=sheets.length+blocks;
+    let done=0,next=0;
+    const tick=()=>progress?.(++done/all);
+    const look=async()=>{
+      for(const some of sheets){
+        images.push(base64(await stage.ask("look",{of:"source",times:some,columns})));
+        tick();
       }
-    }
-    if(transcribe)this.lines=lines;
-    return {images,duration,width,height,sound,every:duration/count,cells,step,lines,deaf:transcribe&&!this.bench,lufs:whole?.lufs,peakDb:whole?.peakDb,curve:whole?.curve||curve,sounds:spans(windows)};
+    };
+    const listen=async()=>{
+      for(let i;(i=next++)<blocks;){
+        // Overlap keeps the sliding windows complete across blocks.
+        const from=i*block,to=Math.min(duration,from+block),span={of:"source",from,to:Math.min(duration,to+length-hop)};
+        const {curve}=await stage.ask("levels",{...span,step}),pcm=pcmBuffer(await stage.ask("pcm",span));
+        parts[i]={curve:curve.slice(0,Math.ceil((to-from)/step)),windows:await this.sounds.read(pcm,from,{length,hop})};
+        tick();
+      }
+    };
+    const whole=sound&&duration<=1800?await stage.ask("levels",{of:"source",from:0,to:duration,step}):undefined;
+    await Promise.all([look(),listen(),listen()]);
+    const lines=transcribe&&sound?sentences(await this.listen(0,duration)):[];
+    return {images,duration,width,height,sound,every:duration/count,cells,step,lines,deaf:transcribe&&!await this.bench,lufs:whole?.lufs,peakDb:whole?.peakDb,
+      curve:whole?.curve||parts.flatMap(p=>p.curve),sounds:spans(parts.flatMap(p=>p.windows))};
   }
   close(){for(const stage of Object.values(this.stages))void stage.then(s=>s.close(),()=>{});}
 }
-module.exports={Table,parse,change,moments,time,unknownFonts};
+module.exports={Table,sentences,parse,change,moments,time,unknownFonts};
