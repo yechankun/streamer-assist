@@ -62,5 +62,10 @@ const actions:Record<string,(payload:never)=>Promise<unknown>>={
 };
 window.studio.serve(async(name,payload)=>{
   if(!Object.hasOwn(actions,name))throw Error("Unknown stage action.");
-  return actions[name](payload as never);
+  try{return await actions[name](payload as never);}
+  catch(error){
+    // A browser's own errors, such as a failed encode, lose their words on the way out.
+    const {message,name:kind}=(error??{}) as Error;
+    throw Error(message||kind||String(error));
+  }
 });

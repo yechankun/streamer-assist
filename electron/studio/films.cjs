@@ -176,7 +176,8 @@ class Films{
       await this.materials.fetch(signal);
       const {code}=await this.sealed(path.join(own,film.id+".enc")).read();
       const {folder}=await pack({film:{title:film.title,about:film.pitch||gist(film.text)},code,finished,source:clip.file,parent,signal,report:tell,materials:this.materials,projects:this.projects})
-        .catch(error=>{throw /ENOSPC/.test(error.message)?Error("저장할 공간이 부족해 멈췄습니다. 만들던 파일은 지웠습니다."):/EACCES|EPERM|EROFS/.test(error.message)?Error("이 폴더에 저장할 수 없습니다. 다른 폴더를 골라 주세요."):error;});
+        .catch(error=>{throw /ENOSPC/.test(error.message)?Error("저장할 공간이 부족해 멈췄습니다. 만들던 파일은 지웠습니다."):/EACCES|EPERM|EROFS/.test(error.message)?Error("이 폴더에 저장할 수 없습니다. 다른 폴더를 골라 주세요."):
+          signal.aborted||/[가-힣]/.test(error.message)?error:Error("편집 재료를 만들지 못했습니다. 메모리를 많이 쓰는 다른 프로그램을 닫고 다시 시도해 주세요. ("+error.message.slice(0,200)+")");});
       this.handed.set(film.id,folder);
     }});
   }

@@ -75,7 +75,7 @@ function table(t,over={}){
       heard:[{at:0,from:10,length:1,rate:1},{at:1,from:-.25,length:1,rate:1},{at:1.5,from:59.75,length:.5,rate:1},{at:1.9,from:70,length:.1,rate:1}],cues:[{name:"text-1",from:10,to:40,texts:["어디로: 가?","산으로"]}]};
   });
   const materials={fonts:()=>[{family:"Jua",name:"Jua.ttf"},{family:"Other",name:"Other.ttf"}],file:name=>path.join(root,name),fetch:async()=>{}};
-  const run=(more={})=>pack({film:{title:'총만: 있으면?',about:"소개"},code:'ctx.font="40px Jua"',finished,source,materials,projects:{},parent,report(){},...more});
+  const run=(more={})=>pack({film:{title:'총만: 있으면?',about:"소개"},code:'ctx.font="40px Jua"',finished,source,materials,projects:{},parent,rest:0,report(){},...more});
   return {root,parent,source,finished,asked,run,materials};
 }
 test("the folder holds everything the film was made of and explains itself",async t=>{
@@ -101,6 +101,13 @@ test("an earlier folder is never touched, and stopping leaves nothing behind",as
   fs.mkdirSync(mine);fs.writeFileSync(path.join(mine,"내가 고친 것.txt"),"소중함");
   assert.equal(path.basename((await run()).folder),"총만 있으면 편집 재료 2");
   assert.deepEqual(fs.readdirSync(mine),["내가 고친 것.txt"]);
+  t.mock.restoreAll();
+  let short=1;
+  const passing=table(t,{split:()=>{if(short--)throw Error("Encoding of the source image has failed.");}});
+  await passing.run();assert.deepEqual(fs.readdirSync(passing.parent),["총만 있으면 편집 재료"],"a passing shortage is tried again");
+  t.mock.restoreAll();
+  const full=table(t,{split:()=>{throw Error("ENOSPC: no space left on device");}});
+  await assert.rejects(full.run(),/ENOSPC/);assert.deepEqual(full.asked,["split"],"a full disk is not tried twice");
   t.mock.restoreAll();
   const stopped=table(t,{cut:()=>{throw Error("취소");}});
   fs.writeFileSync(path.join(stopped.parent,"다른 파일.txt"),"그대로");

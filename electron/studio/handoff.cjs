@@ -5,6 +5,7 @@
 const fs=require("node:fs");
 const path=require("node:path");
 const {randomUUID}=require("node:crypto");
+const {setTimeout:wait}=require("node:timers/promises");
 const {Stage}=require("./stage.cjs");
 const {limits}=require("./limits.cjs");
 const {runs,stretches,srt,csv,project,clock}=require("./timeline.cjs");
@@ -62,7 +63,7 @@ ${files.join("\n")}
 `;
 }
 
-async function pack({film,code,finished,source,materials,projects,parent,signal,report}){
+async function take({film,code,finished,source,materials,projects,parent,signal,report}){
   const work=path.join(parent,"."+randomUUID()+".tmp"),raw=path.join(work,"raw"),stage=new Stage(projects,{materials,signal});
   const root=path.join(work,"out"),name=plain(film.title)||"영상",made=(...parts)=>path.join(root,...parts);
   await fs.promises.mkdir(raw,{recursive:true});
@@ -148,6 +149,17 @@ async function pack({film,code,finished,source,materials,projects,parent,signal,
   }finally{
     stage.close();
     await fs.promises.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:300}).catch(()=>{});
+  }
+}
+// Passing trouble, such as a PC short of memory, is worth a second try. A full
+// disk or a folder that may not be written to is not.
+async function pack({rest=20000,...job}){
+  try{return await take(job);}
+  catch(error){
+    job.signal?.throwIfAborted();
+    if(/\bE[A-Z]{4,}\b/.test(error.message))throw error;
+    await wait(rest,undefined,{signal:job.signal});
+    return take(job);
   }
 }
 module.exports={pack};
