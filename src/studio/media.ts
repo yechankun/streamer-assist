@@ -1,5 +1,5 @@
 import {VideoSampleSink,type Input,type InputAudioTrack,type InputVideoTrack,type VideoSample} from "mediabunny";
-import {inputFor} from "../video-render";
+import {inputFor} from "../video-input";
 import {sourceAudio} from "../video-audio";
 
 export const RATE=48000;

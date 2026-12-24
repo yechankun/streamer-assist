@@ -3,28 +3,8 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const {EventEmitter}=require("node:events");
 const {wave,parseSpeech,VideoSpeech,speechWindow,cleanRepeats}=require("../electron/video-speech.cjs");
-const {prepareVideo,prepareSequence,runVideo}=require("../electron/video-analysis.cjs");
-const {parseDirections}=require("../electron/video-directions.cjs");
-const {assembleStory,storyAudio}=require("../electron/video-story.cjs");
 const {quality,assessment,verify,needsCheck,speechBand,recover,recoveryWindow,recoveryWindows,dropoutWindows,recoverDropout,contextWindow,followUpWindow}=require("../electron/video-speech-check.cjs");
-const {speechContext,dialogueFor,exchangesFor}=require("../electron/video-dialogue.cjs");
-const {editFiles}=require("../electron/video-draft.cjs");
-const {normalizePlan}=require("../electron/video-plan.cjs");
-const {reviewPlan}=require("../electron/video-review.cjs");
-const {subtitlePlan}=require("../electron/video-subtitles.cjs");
-const {divide,textRuns,closingFadeMs}=require("../electron/video-timing.mjs");
 const {alignSpeechTails,packetClock}=require("../electron/video-seams.mjs");
-
-const lines=[[6100,8300,"열쇠는 어디 있을까요?"],[9000,11500,"상자 안은 비었습니다."],[16000,19000,"주머니에 있었네요."]];
-const shots=[{at:6000,times:[6000,12500,19100],data:"/9j/AAECA//Z"}];
-function setup(){
-  const clip={id:"local-only",file:"do-not-transmit.webm",duration:25000,ideas:[]};
-  const project={clips:[clip]};
-  const projects={read:()=>project,clip:()=>clip,save(){}};
-  const range={clipId:clip.id,start:5000,end:20000,frames:shots,dialogue:lines,offset:0};
-  return {project,projects,range,payload:{sequence:[range],prompt:"기획",clipId:clip.id}};
-}
-const pass=s=>s;
 
 test("AAC clock restores a lost broadcast gap once and preserves already correct timestamps",()=>{
   const gap=[{at:1754.502336,resume:1755.547234},{at:1800,resume:1800.96}];
@@ -191,68 +171,6 @@ test("short local passes can find multiple uncovered conversations in a busy two
   assert.deepEqual(recoveryWindows(part,[[100100,219900,"계속 말합니다"]]),[]);
 });
 
-test("numbered takes resolve only inside the reviewed scope and stop at a cleared line",()=>{
-  const {projects,payload,project,range}=setup();
-  range.dialogue=[[5100,6200,"어디였어요?"],[6350,8100,"전기실에 있었어요."],[8200,8500,""],
-    [8500,10500,"누가 같이 있었죠?"],[10500,13000,"노랑을 봤어요."],
-    [16500,17800,"다시 확인할까요?"],[17900,19200,"그래요."]];
-  const {video}=prepareSequence(projects,null,payload,pass);
-  const arc=[6350,8500,17900].map(at=>({heading:"대화",story:"경로 확인",beats:[{source:"S1",at}]}));
-  const cuts=arc.map((_,i)=>({chapter:i+1,source:"S1",take:i+1,why:"동선 확인 "+i}));
-  video.complete({id:"x"},JSON.stringify({format:"source",cuts}),{title:"동선",format:"source",arc,credits:[]});
-  assert.equal(project.montage.cuts.length,3);
-  assert.ok(project.montage.cuts[0].end<=8200&&project.montage.cuts[1].start>=8500);
-  assert.equal(project.montageIdea.dialogue.length,6);
-  assert.deepEqual(project.montage.cuts.map(c=>c.evidenceMs),[5100,8500,16500]);
-  assert.doesNotMatch(JSON.stringify(project.montage),/"take"|spokenAt|exchange/);
-  const scope={...range,id:"S1",lines:range.dialogue,sampledAt:new Set([5100]),exchanges:[[5100,6350]]};
-  for(const take of [0,1,2,1.5,"1"])assert.equal(normalizePlan({format:"source",cuts:[{source:"S1",take}]},[scope]),null);
-});
-
-test("explicit exchanges select entire conversations while redactions and unshared words break the run",()=>{
-  const {projects,payload,project,range}=setup();
-  range.dialogue=[[5100,6200,"몇 시에 왔어요?"],[6350,8100,"아침에 왔어요."],[8200,8500,""],
-    [8500,12000,"지금 몇 시죠?"],[12000,13600,"오후 세 시요."],[16500,19200,"이제 갈게요."]];
-  const {video}=prepareSequence(projects,null,payload,pass);
-  const source=JSON.parse(video.prompt.user).orderedSources[0];
-  assert.deepEqual(source.exchanges,[[5100,6350],[8500,12000]]);
-  const noMiddle={lines:source.dialogue,sampledAt:new Set([5100,8500,12000]),excluded:[]};
-  assert.deepEqual(exchangesFor(noMiddle),[[8500,12000]]);
-  const arc=[5100,8500,16500].map((at,i)=>({heading:"단락 "+i,story:"내용 "+i,beats:[{source:"S1",at}]}));
-  const cuts=[{start:5000,end:8500,exchange:[5100,6350]},{start:8100,end:15200,exchange:[8500,12000]},
-    {start:16200,end:19700,spokenAt:[16500]}].map((c,i)=>({...c,source:"S1",chapter:i+1,evidenceMs:arc[i].beats[0].at,why:"대화 선정 "+i}));
-  video.complete({id:"x"},JSON.stringify({format:"source",cuts}),{title:"시간",format:"source",arc,credits:[]});
-  assert.equal(project.montage.cuts.length,3);
-  assert.ok(project.montage.cuts[0].end<=8200&&project.montage.cuts[1].start>=8500);
-  assert.equal(project.montageIdea.dialogue.length,5);
-  assert.doesNotMatch(JSON.stringify(project.montage),/exchange|spokenAt/);
-  const fake=normalizePlan({format:"source",cuts:[{start:5000,end:14000,exchange:[5100,12000],evidenceMs:5100}]},range);
-  assert.ok(storyAudio(fake.cuts[0],noMiddle,[]).every(p=>p.mute));
-});
-
-test("automatic dialogue-led edits compress long strings of inserts, preserving actions, anchors and requested timing",()=>{
-  const words=[1000,3000,33000,36000,39000].map(t=>[t,t+1200,"발언 "+t]);
-  const frames=[8000,13200,17500,22500,26000];
-  const range={id:"S1",start:0,end:45000,times:[frames],lines:words,sampledAt:new Set(words.map(([a])=>a)),excluded:[]};
-  const beats=values=>values.map(at=>({at,source:range.id}));
-  const arc=[[1000,3000,8000,13200],[17500,22500,26000,33000],[36000,39000]]
-    .map((times,i)=>({heading:"소제목 "+i,story:"이야기 "+i,beats:beats(times)}));
-  const cuts=arc.flatMap((part,i)=>part.beats.map(({at})=>{
-    const frame=frames.includes(at);
-    return {source:"S1",chapter:i+1,evidenceMs:at,why:"편집 근거 "+at,spokenAt:frame?[]:[at],
-      start:frame?at-2000:at,end:at+(frame?at===26000?6000:2600:1200),holdAction:at===26000};
-  }));
-  const run=brief=>assembleStory(normalizePlan({format:"source",cuts},[range]),
-    {format:"source",arc,title:"문답",brief},[range]).cuts;
-  const paced=run("알아서 편집해 줘"),fixed=run("40초 길이로 편집해 줘");
-  assert.deepEqual(paced.filter(c=>!c.mute).map(c=>[c.start,c.end]),words.map(([a,b])=>[a,b]));
-  assert.ok(paced.every(c=>c.start<=c.evidenceMs&&c.evidenceMs<c.end));
-  assert.equal(paced.length,cuts.length);
-  assert.ok(paced.filter(c=>c.mute&&!c.holdAction).every(c=>c.end-c.start<3000));
-  assert.ok(fixed.filter(c=>c.mute).every(c=>c.end-c.start>=4600));
-  assert.equal(paced.find(c=>c.holdAction).end,32000);
-  assert.equal(paced.find(c=>c.holdAction).start,24000);
-});
 test("conflicting hall audio, announcements and disjoint recognition times are withheld locally",()=>{
   const first=checked([[0,1800,"어떤 마법?",.95],[1800,4000,"방송 다 시켰어요",.5],
     [4100,6000,"관람객 여러분께 안내 말씀 드립니다.",.98],[6500,9800,"음식을 맛있게 만드는 마법",.51]]);
@@ -279,59 +197,6 @@ test("a pair of alternating decoder loops is not a confident conversation",()=>{
   assert.equal(verify(checked(loop.slice(0,2))).filter(r=>r[2]).length,2);
 });
 
-test("selected story cuts cannot sweep in a digression through handles, captions or dialogue exports",()=>{
-  const {projects,payload,project,range}=setup();
-  range.dialogue=[[5100,6200,"예전 건물인데"],[6200,8100,"열쇠 찾았어요?"],[8100,9300,"점심은 뭐죠?"],
-    [9300,10900,"서랍을 열어 볼게요."],[10900,11300,""],[11300,12700,"텅 비었네요."],
-    [13000,15100,"주차장은 건너편이에요."],[15700,18200,"주머니에 있었네요."]];
-  const {video}=prepareSequence(projects,null,payload,pass);
-  const arc=[6200,11300,15700].map((at,i)=>({heading:"장면 "+i,story:"이야기 "+i,beats:[{source:"S1",at}]}));
-  const shot=(chapter,start,end,spokenAt)=>({chapter,source:"S1",start,end,spokenAt,evidenceMs:spokenAt[0],why:"장면 근거 "+chapter});
-  video.complete({id:"x"},JSON.stringify({format:"source",cuts:[
-    shot(1,5400,10800,[6200,9300]),shot(2,10950,14600,[11300]),shot(3,15000,17500,[15700])
-  ]}),{title:"열쇠",arc,credits:[],format:"source"});
-  const {montage,montageIdea}=project;
-  assert.deepEqual(montage.cuts.map(c=>[c.start,c.end]),[[6200,8100],[9300,10900],[11300,12840],[15440,18200]]);
-  assert.doesNotMatch(JSON.stringify([montage,montageIdea]),/점심|건물|주차장|spokenAt/);
-  assert.equal(montageIdea.dialogue.length,4);
-  const files=editFiles(montage,"mp4",[{id:range.clipId,offset:0}],"",true,30,montageIdea.dialogue);
-  for(const name of ["captions.srt","dialogue.srt"]){
-    const srt=files.get(name).toString();
-    assert.doesNotMatch(srt,/점심|건물|주차장/);
-    assert.match(srt,/열쇠/);assert.match(srt,/주머니/);
-  }
-});
-
-test("visual evidence, withheld speech and guessed line IDs never open the microphone",()=>{
-  const scope={id:"S1",start:0,end:18000,times:[[7100,11200]],
-    lines:[[1000,3100,"도전해 봐요."],[7100,9200,"옆 건물."],[12300,15000,"성공했어요."]],
-    excluded:[[10100,12000]],sampledAt:new Set([1000,12300])};
-  const frame={source:"S1",chapter:2,start:6200,end:10100,evidenceMs:7100};
-  for(const spokenAt of [[],[7100],[7132],undefined]){
-    const [picture]=storyAudio({...frame,spokenAt},scope,[{source:"S1",at:7100}]);
-    const plan=reviewPlan({cuts:[picture]},[scope],{lockDialogue:true});
-    subtitlePlan(plan,[scope]);
-    assert.equal(plan.cuts[0].mute,true);
-    assert.equal(plan.cuts[0].captions,undefined);
-  }
-  const guarded=storyAudio({...frame,start:10400,end:11900,evidenceMs:11200},scope,[]);
-  assert.equal(guarded[0].mute,true);
-  const explicit=storyAudio({...frame,start:0,end:16200,spokenAt:[1000,7111,12300]},scope,[]);
-  assert.deepEqual(explicit.map(c=>[c.start,c.end]),[[740,3240],[12040,15140]]);
-});
-
-test("speech handles recover the first syllable while respecting the chosen in/out and user removals",()=>{
-  const input=[[0,900,""],[900,2180,"다시 보러 갑니다."],[2180,2480,""]];
-  const rows=alignSpeechTails(input,new Int16Array(3000*16),0);
-  assert.deepEqual(rows,[[0,640,""],input[1],[2270,2480,""]]);
-  const shot={source:"S1",start:670,end:2400,spokenAt:[900]};
-  const range={lines:[rows[1]],sampledAt:new Set([900]),excluded:[rows[0],rows[2]]};
-  const [cut]=storyAudio(shot,range,[]);
-  assert.deepEqual([cut.start,cut.end],[670,2270]);
-  const [manual]=storyAudio(shot,{...range,excluded:[[0,900],[2180,2480]]},[]);
-  assert.deepEqual([manual.start,manual.end],[900,2180]);
-});
-
 test("PCM is mono 16 kHz and speech timestamps remain in source time across blocks",()=>{
   const audio=new Int16Array(16000*4);
   audio.fill(500,0,16000);audio.fill(700,32000);
@@ -352,123 +217,7 @@ test("no speech data or command is accepted without the matching owner and sessi
   worker.current={...payload,owner:caller.webContents,ready:true};
   await assert.rejects(worker.handle("video-speech-read",{caller:{webContents:{}},payload}),/만료/);
   await assert.rejects(worker.handle("video-speech-read",{caller,payload:{...payload,sessionId:"other"}}),/만료/);
-  await assert.rejects(worker.handle("video-speech-read",{caller,payload:{...payload,clipId:"one",start:0,pcm:new ArrayBuffer(33)},projects:setup().projects}),/구간/);
-});
-
-test("only authorized in-range speech reaches single and multi-video prompts, including optional corrections",()=>{
-  const {projects,range,payload}=setup();
-  range.dialogue=[[0,5100,"before"],...lines,[16000,19000,"repeat"],[18000,20001,"after"]];
-  const redact=v=>v.replace("상자","빨간 상자");
-  const single=prepareVideo(projects,null,{...range,prompt:"질문"},redact).video;
-  const multi=prepareSequence(projects,null,payload,redact).video;
-  const one=JSON.parse(single.prompt.user).dialogue;
-  assert.equal(one.length,3);
-  assert.equal(one[1][2],"빨간 상자 안은 비었습니다.");
-  assert.deepEqual(JSON.parse(multi.prompt.user).orderedSources[0].dialogue,one);
-  assert.doesNotMatch(multi.prompt.user,/do-not-transmit|local-only|before|repeat|after/);
-  assert.deepEqual(dialogueFor([[0,3," "],[3,6,""]],0,6,pass),[]);
-  single.complete({id:"a"},JSON.stringify({format:"source",cuts:[{start:16400,end:17600,speed:2,mute:true}]}));
-  assert.deepEqual(projects.read().clips[0].ideas[0].dialogue,[[range.clipId,...lines[2]]]);
-});
-
-test("a review or cancel sends nothing and opt-out strips all speech from the prepared video",async()=>{
-  const {projects,payload}=setup();
-  let choice,submitted;
-  const service={currentJob:()=>null,redact:pass,analysisSelection:()=>({config:{mode:"api",model:"vision"},provider:{name:"test"}}),
-    adapterBinding:()=>({adapter:{api:{imageInput:"jpeg-v1"},provider:{id:"test"}}}),
-    startAnalysis:(_,job)=>{submitted=job.video;}};
-  const run=()=>runVideo({payload,projects,service,session:null,check(){},dialog:{showMessageBox:async()=>choice}});
-  choice={response:1,checkboxChecked:true};
-  assert.deepEqual(await run(),{review:true});assert.equal(submitted,undefined);
-  choice={response:0};assert.deepEqual(await run(),{canceled:true});assert.equal(submitted,undefined);
-  choice={response:2};await run();assert.doesNotMatch(submitted.prompt.user,/열쇠|주머니|dialogue/);
-  assert.equal(submitted.speech.sent,0);
-  submitted.complete({id:"opt-out"},JSON.stringify({format:"source",cuts:[{start:16500,end:17500,source:"S1"}]}));
-  assert.equal(projects.read().montageIdea.dialogue,undefined);
-  choice={response:1};await run();assert.match(submitted.prompt.user,/주머니/);
-});
-
-test("dialogue is valid story evidence without matching frame times and survives missing chapters",()=>{
-  const {projects,payload}=setup();
-  const {video}=prepareSequence(projects,null,payload,pass);
-  const structure=lines.map(([at,,label])=>({source:"S1",at,label}));
-  const options=["추적","결말"].map((title,i)=>({title,logline:"시점"+i,question:"질문"+i,
-    arc:(i?[3,2,1]:[1,2,3]).map(n=>({heading:"단락 "+n,story:structure[n-1].label,beats:[n]}))}));
-  const brief=parseDirections(JSON.stringify({summary:"열쇠 찾기",structure,options}),JSON.parse(video.prompt.user),[]);
-  assert.deepEqual(brief.structure[2].line,lines[2]);
-  const selected=brief.options[1];
-  const arc=selected.arc.map(p=>({...p,beats:p.beats.map(n=>brief.structure[n-1])}));
-  const ranges=[{id:"S1",start:5000,end:20000,times:[shots[0].times],lines}];
-  const plan=assembleStory(null,{...selected,arc},ranges);
-  assert.deepEqual(plan.cuts.map(c=>[c.start,c.end]),[[16000,19000],[9000,11500],[6100,8300]]);
-  const answer={format:"source",cuts:[{source:"S1",chapter:1,start:16000,end:16700,evidenceMs:16000,
-    why:"열쇠가 주머니에서 나온다",speed:3,mute:true,fade:true,gainDb:-30}]};
-  video.complete({id:"test"},JSON.stringify(answer),{...selected,arc,credits:[]});
-  const {montage,montageIdea}=projects.read();
-  assert.equal(montage.cuts[0].end,19000);
-  assert.ok(!montage.cuts[0].mute&&!montage.cuts[0].speed&&!montage.cuts[0].gainDb&&!montage.cuts[0].fade);
-  const file=editFiles(montage,"mp4",[{id:"local-only",offset:0}],"",true,30,montageIdea.dialogue).get("dialogue.srt").toString();
-  assert.match(file,/00:00:00,000 --> 00:00:03,000\r\n주머니/);
-  assert.ok(file.indexOf("상자")<file.indexOf("열쇠"));
-});
-
-test("a verified ending after the requested 24 beats still anchors the last story choice",()=>{
-  const dialogue=Array.from({length:26},(_,i)=>[i*1000,i*1000+900,"대사 "+i]);
-  const structure=dialogue.map(([at,,label])=>({source:"S1",at,label}));
-  const option=(title,n)=>({title,logline:title,question:title+"?",arc:[1,2,n].map(i=>({
-    heading:"장면 "+i,story:title+" "+i,beats:[i]
-  }))});
-  const input={orderedSources:[{source:"S1",dialogue,sheetsMs:[]}]};
-  const data={structure,summary:"구독자와 만남",options:[option("첫 만남",3),option("운동",4),option("마지막 인사",26)]};
-  const parse=()=>parseDirections(JSON.stringify(data),input,[]);
-  assert.equal(parse().options.length,3);
-  assert.deepEqual(parse().structure[25].line,dialogue[25]);
-  structure[25].at+=1;
-  assert.equal(parse().options.length,2);
-});
-
-test("a two hour recording preserves a dense transcript while still limiting oversized submissions",()=>{
-  const {projects,payload,project,range}=setup();
-  range.end=project.clips[0].duration=7200000;
-  range.dialogue=Array.from({length:2100},(_,i)=>[6000+i*3000,8000+i*3000,"그때 어디 있었나요? "+i]);
-  assert.ok(speechContext([{lines:range.dialogue}]).sent<2100);
-  const {video}=prepareSequence(projects,null,payload,pass);
-  const src=JSON.parse(video.prompt.user).orderedSources[0];
-  assert.deepEqual(src.dialogue,range.dialogue);
-  assert.equal(video.speech.sent,2100);
-  assert.equal(src.dialogueExcerpt,undefined);
-  range.dialogue=range.dialogue.map(([a,b,t])=>[a,b,t.repeat(3)]);
-  const large=prepareSequence(projects,null,payload,pass).video;
-  const excerpt=JSON.parse(large.prompt.user).orderedSources[0];
-  assert.equal(excerpt.dialogueExcerpt,true);
-  assert.ok(JSON.stringify(excerpt.dialogue).length<=96001);
-  assert.deepEqual(excerpt.dialogue.at(-1),range.dialogue.at(-1));
-});
-
-test("large sessions use bounded ordered excerpts from every source and preserve the ending",()=>{
-  const long=Array.from({length:5000},(_,i)=>[i*1000,i*1000+900,"질문입니다. "+i]);
-  const context=speechContext([{lines:long},{lines}]);
-  assert.ok(context.sent<context.total);
-  assert.equal(context.fields[0].dialogueExcerpt,true);
-  assert.deepEqual(context.fields[0].dialogue.at(-1),long.at(-1));
-  assert.deepEqual(context.fields[1].dialogue,lines);
-  assert.ok(JSON.stringify(context.fields).length<48500);
-  const counts=Array.from({length:6},(_,i)=>context.fields[0].dialogue.filter(([a])=>
-    Math.floor(a*6/5000000)===i).length);
-  assert.ok(Math.max(...counts)<Math.min(...counts)*1.16);
-});
-
-test("a short interview edit does not reinsert every supporting line and an omitted digression",()=>{
-  const rows=Array.from({length:8},(_,i)=>[i*10000,i*10000+9000,"대화 "+i]);
-  const beat=i=>({source:"S1",at:rows[i][0]});
-  const arc=[[0,1],[2,3],[4,5],[6,7]].map((ids,i)=>({heading:"장 "+i,story:"이야기 "+i,beats:ids.map(beat)}));
-  const selected={title:"인터뷰",format:"source",arc,note:"30초로 줄여 줘"};
-  const proposal={cuts:[1,2,7].map(i=>({chapter:Math.floor(i/2)+1,source:"S1",start:rows[i][0],end:rows[i][1],evidenceMs:rows[i][0]}))};
-  const plan=assembleStory(proposal,selected,[{id:"S1",start:0,end:80000,lines:rows,times:[[0]]}]);
-  assert.deepEqual(plan.cuts.map(c=>c.start),[10000,20000,70000]);
-  assert.deepEqual(plan.cuts.map(c=>c.chapter),[1,2,3]);
-  assert.deepEqual(plan.story.map(p=>p.heading),["장 0","장 1","장 3"]);
-  assert.equal(plan.restored,undefined);
+  await assert.rejects(worker.handle("video-speech-read",{caller,payload:{...payload,clipId:"one",start:0,pcm:new ArrayBuffer(33)},projects:{read(){},clip:()=>({duration:25000})}}),/구간/);
 });
 
 test("no repeated note hallucination or material past the decoded block is treated as speech",()=>{
@@ -514,68 +263,10 @@ test("repeated ASR loops are discarded before review but genuine replies and use
   assert.deepEqual(cleanRepeats(group.slice(0,3)),group.slice(0,3));
   assert.deepEqual(cleanRepeats(Array.from({length:8},(_,i)=>[i*2300,i*2300+1270,"아야."])),[]);
   assert.deepEqual(cleanRepeats([[0,6,"방금 말했어."],[6,1530,"방금 말했어."]]),[[6,1530,"방금 말했어."]]);
-  assert.deepEqual(dialogueFor(group,0,20000,pass),group);
   const stats={};
   const raw=JSON.stringify({transcription:group.map(([from,to,text])=>({offsets:{from,to},text}))});
   assert.deepEqual(parseSpeech(raw,0,new Int16Array(16000*15).fill(800).buffer,stats),[]);
   assert.equal(stats.repeated,true);
-});
-
-test("a short Korean exchange and a split clause survive without a repeated word on the next shot",()=>{
-  const range={start:0,end:15000,lines:[
-    [100,1200,"어제 봤던 거?"],[1200,1550,"네"],[1680,3300,"그거 진짜 힘들어서"],
-    [3400,4800,"다음에 하려고요."],[4800,6550,"무리하면 안 돼요."],
-    [9600,11000,"새 장비를"],[11000,12400,"오늘 샀어요."]
-  ]};
-  const plan=reviewPlan({cuts:[
-    {start:1820,end:3160,evidenceMs:1680},
-    {start:4230,end:6410,evidenceMs:4800},
-    {start:11200,end:12100}
-  ]},range);
-  assert.deepEqual(plan.cuts.map(c=>[c.start,c.end]),[[100,4800],[4800,6550],[9600,12400]]);
-  const tiny=reviewPlan({cuts:[{start:1150,end:1280}]},range);
-  assert.ok(tiny.cuts[0].end>tiny.cuts[0].start);
-});
-
-test("automatic speech subtitles stay on source words after long-source edits, trims, speed and ZIP export",()=>{
-  const base=9500000;
-  const rows=Array.from({length:12},(_,i)=>[base+i*2200,base+i*2200+1800,"장면 "+(i+1)+"입니다."]);
-  const range={id:"S1",start:0,end:10800000,lines:rows};
-  const cut={source:"S1",start:base,end:rows.at(-1)[1],caption:"겹치면 안 돼요.",dialogueCaptions:"top"};
-  const plan={format:"source",cuts:[cut]};
-  subtitlePlan(plan,[range]);
-  const ready=normalizePlan(plan,[range]);
-  const [shot]=ready.cuts;
-  assert.equal(shot.captions.length,12);
-  assert.ok(shot.captions.every(c=>c.style==="speech"&&c.position==="top"));
-  assert.equal(closingFadeMs(shot),0);
-  assert.equal(closingFadeMs({...shot,end:shot.end+300,speed:2}),150);
-  assert.equal(closingFadeMs({}),550);
-  const [a,b]=divide(shot,base+4400);
-  assert.equal(textRuns(a,4400).length,2);
-  assert.equal(textRuns(b,22000)[0].text,"장면 3입니다.");
-  const fast=textRuns({...shot,start:base+2200,speed:2},11900);
-  assert.deepEqual([fast[0].text,fast[0].start,fast[0].end],["장면 2입니다.",0,900]);
-  const files=editFiles(ready,"mp4",[{id:"S1",offset:0}],"",true,30,rows.map(row=>["S1",...row]));
-  const srt=files.get("captions.srt").toString();
-  assert.match(srt,/00:00:24,200 --> 00:00:26,000\r\n장면 12입니다/);
-  assert.equal((srt.match(/-->/g)||[]).length,12);
-  assert.doesNotMatch(srt,/겹치면/);
-  assert.deepEqual(files.get("dialogue.srt"),files.get("captions.srt"));
-});
-
-test("withheld dialogue, embedded captions, silent edits and opt-out do not burn new text",()=>{
-  for(const field of [{dialogueCaptions:"embedded"},{dialogueCaptions:"off"},{mute:true},{}]){
-    const cut={...field,start:5000,end:20000};
-    subtitlePlan({format:"vertical",cuts:[cut]},{lines:Object.keys(field).length?lines:[]});
-    assert.equal(cut.captions,undefined);
-  }
-});
-
-test("two short speaking turns share one cue without sitting on the same line",()=>{
-  const plan={format:"source",cuts:[{start:0,end:2100}]};
-  subtitlePlan(plan,{lines:[[0,2100,"-주문했어? - 네."]]});
-  assert.equal(textRuns(plan.cuts[0],2100)[0].text,"- 주문했어?\n- 네.");
 });
 
 test("a voiced suffix can continue beyond the recognized seam even with crowd noise underneath",()=>{

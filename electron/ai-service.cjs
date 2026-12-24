@@ -724,7 +724,6 @@ class CommonAiService {
       ...(provider.custom ? { custom: true } : {}),
       added: config.added,
       enabled: config.enabled,
-      imageModes: ["api","cli"].filter(mode => adapter?.[mode]?.imageInput === "jpeg-v1"),
       studioModes: ["cli"].filter(mode => talks.supports(adapter, mode)),
       mode: config.mode,
       model: this.redact(config.model),
@@ -1345,7 +1344,7 @@ class CommonAiService {
   }
 
   startAnalysis(payload, context) {
-    if (payload.functionId === "broadcast.video" && !context.video) throw Error("영상 편집에서 분석할 장면을 선택하세요.");
+    if (payload.functionId === "broadcast.video") throw Error("영상은 영상 편집 화면에서 만들 수 있습니다.");
     const { selection, provider, config, binding, descriptor, mode, model, effort, key } = this.connection(payload);
     const request = normalizeRequest(this.redact(payload.prompt),mode);
     const scope = normalizeScope(payload.scope);
@@ -1353,7 +1352,6 @@ class CommonAiService {
     const selectedSessions = typeof context.sessions === "function" ? selectAiSessions(context.sessions(scope.sessionId), scope) : [];
     const job = this.startJob({ providerId: provider.id, providerName: trimText(this.redact(provider.name),160), adapterComponentId: binding.componentId, customApiProvider: binding.apiProvider, mode, model, effort,
       ...(selection.functionId ? { functionId: selection.functionId, assignmentSource: selection.assignmentSource } : {}),
-      ...(context.video ? { videoId:context.video.clipId } : {}),
       request, scope, scopeSessionIds: selectedSessions.map(session => session.id), budget, includeIdentity: payload.includeIdentity === true, usage: null, cost: null, quotaBefore: null, quotaAfter: null, preview: null, text: "", error: "", runtimeId: descriptor.provider.cliId || "" });
     job.completion = this.executeAnalysis(job, provider, config, key, context);
     return { id: job.id };
@@ -1389,12 +1387,7 @@ class CommonAiService {
       const sessions = selectAiSessions(context.sessions(job.scope.sessionId), job.scope);
       if (!sessions.length) throw new Error("선택한 방송 기록이 없습니다.");
       const modeCap = job.mode === "cli" ? CLI_CONTEXT_LIMIT : API_CONTEXT_LIMIT;
-      const video = context.video;
-      if (video) {
-        require("./video-analysis.cjs").requireVision(adapter, job.mode, job.model);
-        video.check();
-      }
-      const built = video || await this.contextBuilder({
+      const built = await this.contextBuilder({
         store: context.timelineStore, sessions, scope: job.scope, includeIdentity: job.includeIdentity,
         budget: job.budget, mode: job.mode, request: job.request, signal: job.controller.signal,
         onProgress: value => { checkActive(); job.progress = 0.05; job.scanned = value.scanned; this.emit(); },
@@ -1402,9 +1395,9 @@ class CommonAiService {
       checkActive();
       context.assertAnalysisConsent?.(built.preview);
       job.preview = built.preview;
-      if(!video&&built.preview.totalEvents===0&&!built.stats?.markers?.length)
+      if(built.preview.totalEvents===0&&!built.stats?.markers?.length)
         throw new Error("선택 범위에 분석할 기록이 없습니다.");
-      if (!video && built.preview.bytes > modeCap) throw new Error("선택한 AI 컨텍스트가 허용 크기를 초과합니다.");
+      if (built.preview.bytes > modeCap) throw new Error("선택한 AI 컨텍스트가 허용 크기를 초과합니다.");
       job.status = "running";
       job.progress = 0.08;
       this.emit();
@@ -1413,7 +1406,6 @@ class CommonAiService {
         const response = await this.api.runApi({
           provider: job.customApiProvider || adapter.provider, adapter,
           key, model: job.model || undefined, effort: job.effort, prompt: built.prompt,
-          ...(video ? { images:video.images } : {}),
           signal: job.controller.signal, maxOutputTokens: 8192,
           pricing: this.pricingFor(provider.id, job.model),
           onText: value => { if(active()){this.setJobText(job, (job.text || "") + String(value ?? "")); this.emit();} },
@@ -1432,7 +1424,7 @@ class CommonAiService {
         jobDirectory = path.join(this.jobsDirectory, job.id);
         fs.mkdirSync(jobDirectory, { recursive: false });
         const prompt = combinePrompt(built.prompt);
-        const plan = adapter.cli.analysisPlan({ model: job.model, effort: job.effort, prompt, jobDirectory, ...(video ? {imageCount:video.images.length} : {}), verifiedModels: this.modelRows(provider, "cli") });
+        const plan = adapter.cli.analysisPlan({ model: job.model, effort: job.effort, prompt, jobDirectory, verifiedModels: this.modelRows(provider, "cli") });
         if (!isPlainObject(plan) || !["stdin", "arg"].includes(plan.promptMode) || !Array.isArray(plan.args)) throw new Error("Adapter CLI plan is invalid.");
         // The combined transcript is multiline by design. Only its exact, single
         // argv entry may contain line breaks. The CLI is spawned without a shell.
@@ -1448,7 +1440,6 @@ class CommonAiService {
         if (promptCount !== (plan.promptMode === "arg" ? 1 : 0)) throw new Error("Adapter CLI plan is invalid.");
         if (argvBytes > 25000) throw new Error("CLI 입력이 너무 깁니다. 분석 범위를 줄여 주세요.");
         this.writeAdapterFiles(jobDirectory, plan.files || []);
-        if (video) require("./video-analysis.cjs").writeFrameFiles(jobDirectory, video.images, args);
         const env = this.envFor(provider, key, adapter.provider, adapter);
         if (plan.envVars !== undefined) {
           if (!isPlainObject(plan.envVars) || Object.keys(plan.envVars).length > 16) throw new Error("Adapter environment plan is invalid.");
@@ -1485,13 +1476,9 @@ class CommonAiService {
       job.status = "completed";
       job.progress = 1;
       job.finishedAt = new Date().toISOString();
-      if (video) {
-        video.check();
-        video.complete(job, this.redact(job.text));
-      } else this.remember(job);
+      this.remember(job);
     } catch (error) {
       if(job.status!=="canceled"){
-        if (context.video && error?.status === 400) error = Error("AI가 영상 요청을 거절했습니다. 이미지 입력 지원 모델과 장면 수를 확인해 주세요.");
         job.status = controller.signal.aborted ? "canceled" : "failed";
         job.error = safeError(error, secrets);
         job.finishedAt = new Date().toISOString();
@@ -1499,7 +1486,6 @@ class CommonAiService {
     } finally {
       if (runtimePinned) this.runtime?.release?.(nativeRuntimeId);
       if (adapterPinned) this.components?.release?.(job.adapterComponentId || provider.id, adapterVersion);
-      if (context.video) { job.text = ""; job.request = ""; }
       if (jobDirectory) try { this.removeJobDirectory(jobDirectory, job.id); } catch {}
       job.controller = null;
       this.trimJobs();

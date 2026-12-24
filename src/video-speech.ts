@@ -1,6 +1,6 @@
 import { sourceAudio } from "./video-audio";
 import { aiCall } from "./ai-common";
-import { inputFor } from "./video-render";
+import { inputFor } from "./video-input";
 
 export type Line=[number,number,string,number?];
 type Range={source:string;start:number;end:number};

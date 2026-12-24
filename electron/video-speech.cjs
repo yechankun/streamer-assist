@@ -374,7 +374,7 @@ class VideoSpeech{
         if(firstUse){
           const result=await dialog.showMessageBox(caller,{type:"question",title:"대사 분석 준비",
             message:"이 PC에서 방송 대사를 받아쓸까요?",
-            detail:"Whisper와 화자 구분용 WeSpeaker(27 MB)를 한 번 받습니다. 기본 설치는 약 227 MB입니다. 음성은 이 PC에서 처리하며 대사는 전송 전에 확인할 수 있습니다.",
+            detail:"Whisper와 화자 구분용 WeSpeaker(27 MB)를 한 번 받습니다. 기본 설치는 약 227 MB입니다. 음성은 이 PC에서만 처리하고, 받아쓴 대사는 영상을 만드는 AI에 보냅니다.",
             ...(canAccelerate?{checkboxLabel:"NVIDIA 가속과 대형 모델 사용 (1.31 GB)",checkboxChecked:false}:{}),
             buttons:["대사 없이 계속","다운로드 후 분석","취소"],defaultId:1,cancelId:2});
           check();signal.throwIfAborted();

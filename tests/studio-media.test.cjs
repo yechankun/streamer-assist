@@ -54,7 +54,7 @@ async function open({width=1920,height=1080,fps=60,duration=20,broken=()=>false}
   }
   const video={canDecode:async()=>true,getDisplayWidth:async()=>width,getDisplayHeight:async()=>height,getFirstTimestamp:async()=>0};
   const input={getPrimaryVideoTrack:async()=>video,getPrimaryAudioTrack:async()=>({canDecode:async()=>true}),computeDuration:async()=>duration,dispose(){}};
-  const modules={mediabunny:{VideoSampleSink},"../video-render":{inputFor:()=>input},"../video-audio":{sourceAudio}},api={};
+  const modules={mediabunny:{VideoSampleSink},"../video-input":{inputFor:()=>input},"../video-audio":{sourceAudio}},api={};
   vm.runInNewContext(code,{exports:api,require:name=>modules[name],OffscreenCanvas,createImageBitmap,AudioBuffer,OfflineAudioContext,AbortController,Float32Array});
   const media=await api.Media.open("clip");
   const show=async time=>{

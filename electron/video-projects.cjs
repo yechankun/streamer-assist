@@ -61,6 +61,17 @@ function fileInfo(file) {
   return { file, sample:hash.digest("hex"), size: stat.size, modified: Math.round(stat.mtimeMs), created: Math.round(stat.birthtimeMs) };
 }
 
+const clock = ms => [Math.floor(ms/3600000), Math.floor(ms/60000)%60, Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,"0")).join(":");
+// Ideas come from versions that answered questions about a range of the recording.
+function notesText(clip) {
+  const rows = [
+    ...clip.notes.map(n=>({at:n.at, text:"["+clock(n.at)+"] "+n.text})),
+    ...clip.ideas.map(n=>({at:n.start, text:"["+clock(n.start)+" – "+clock(n.end)+"] "+n.question+"\n"+n.text})),
+  ];
+  if (!rows.length) fail("복사할 메모가 없습니다.");
+  return rows.sort((a,b)=>a.at-b.at).map(row=>row.text).join("\n\n");
+}
+
 class VideoProjects {
   constructor(root, storage) {
     this.directory = path.join(root, "video-projects");
@@ -93,7 +104,7 @@ class VideoProjects {
     const file = this.file(session);
     project.revision++;
     const text = JSON.stringify(project);
-    if (Buffer.byteLength(text) > maxProject) fail("이 회차의 저장 공간이 가득 찼습니다. 사용하지 않는 아이디어를 지워 주세요.");
+    if (Buffer.byteLength(text) > maxProject) fail("이 회차의 저장 공간이 가득 찼습니다. 사용하지 않는 메모나 영상을 지워 주세요.");
     try {
       if (!this.storage.isEncryptionAvailable()) throw Error();
       fs.mkdirSync(this.directory, {recursive:true});
@@ -143,7 +154,7 @@ class VideoProjects {
   }
   view(session, project, requested) {
     const clip = project.clips.find(c => c.id === requested) || project.clips.find(c => c.id === project.active) || project.clips[0];
-    const clips = project.clips.map(c => ({id:c.id, name:path.basename(c.file), ideas:c.ideas.length}));
+    const clips = project.clips.map(c => ({id:c.id, name:path.basename(c.file)}));
     if (!clip) return {clips, revision:project.revision};
     const { file, size, modified, created, sample, films, ...details } = clip;
     let token = [...this.streams].find(([,row]) => row.id === clip.id)?.[0];
@@ -172,12 +183,12 @@ class VideoProjects {
         Object.assign(clip, info);
         this.forget(id);
       } else if (!clip) {
-        clip = {...info, id:randomUUID(), duration:0, offset:0, start:0, end:0, cursor:0, notes:[], ideas:[]};
+        clip = {...info, id:randomUUID(), duration:0, offset:0, cursor:0, notes:[], ideas:[]};
         project.clips.push(clip);
       }
       for (const item of files.slice(1)) {
         if (!project.clips.some(c=>c.file===item.file && c.size===item.size && c.sample===item.sample && c.modified===item.modified))
-          project.clips.push({...item,id:randomUUID(),duration:0,offset:0,start:0,end:0,cursor:0,notes:[],ideas:[]});
+          project.clips.push({...item,id:randomUUID(),duration:0,offset:0,cursor:0,notes:[],ideas:[]});
       }
       project.active = clip.id;
       this.save(session, project);
@@ -190,7 +201,7 @@ class VideoProjects {
     const clip = this.clip(project, id);
     if (action === "video-remove") {
       const choice = await dialog.showMessageBox(caller, {type:"question", buttons:["취소","작업 삭제"], defaultId:0, cancelId:0,
-        message:"이 영상의 연결과 메모, 편집 아이디어"+(clip.films?.length?", 만든 영상 "+clip.films.length+"편을":"를")+" 삭제할까요?", detail:"PC의 원본 영상은 유지됩니다."});
+        message:"이 영상의 메모와 제안받은 컨셉"+(clip.films?.length?", 만든 영상 "+clip.films.length+"편":"")+"을 삭제할까요?", detail:"PC의 원본 영상은 유지됩니다."});
       if (choice.response !== 1) return {canceled:true};
       check();
       if (project.revision !== this.read(session).revision) fail("작업이 변경되었습니다. 다시 확인해 주세요.");
@@ -207,28 +218,17 @@ class VideoProjects {
       if (action === "video-metadata") {
         if (!validTime(payload.duration) || payload.duration < 1) fail("영상 길이를 읽을 수 없습니다.");
         if (!clip.duration) {
-          clip.duration = clip.end = payload.duration;
+          clip.duration = payload.duration;
           Object.assign(clip, position(session, clip, clip.duration));
           if (session) clip.alignedAt = session.startedAt + clip.offset;
         } else if (Math.abs(clip.duration - payload.duration) > 1000) fail("연결한 영상의 길이가 다릅니다.");
       } else if (action === "video-edit") {
-        const {start, end, offset, cursor} = payload;
+        const {offset, cursor} = payload;
         if (offset != null) {
           if (!validTime(offset) || !session) fail("방송 시작 위치를 확인하세요.");
           clip.alignedAt = session.startedAt + offset;
           clip.offset = offset;
           clip.origin = "manual";
-        }
-        if (start != null || end != null) {
-          if (![start,end].every(validTime) || start < 0 || start >= end || end > clip.duration) fail("선택 구간을 확인하세요.");
-          if (clip.start !== start || clip.end !== end) clip.excluded = [];
-          clip.start = start; clip.end = end;
-        }
-        if (payload.count != null) {
-          if (![4,8,12,16].includes(payload.count) || !Array.isArray(payload.excluded) || payload.excluded.length > payload.count ||
-              payload.excluded.some(at => !validTime(at) || at < clip.start || at >= clip.end)) fail("장면 선택을 확인하세요.");
-          clip.count = payload.count;
-          clip.excluded = payload.excluded;
         }
         if (cursor != null && validTime(cursor) && cursor >= 0 && cursor <= clip.duration) clip.cursor = cursor;
       } else if (action === "video-note") {
@@ -247,4 +247,4 @@ class VideoProjects {
   }
 }
 
-module.exports = { VideoProjects, recordingDate, position, byteRange };
+module.exports = { VideoProjects, notesText, recordingDate, position, byteRange };

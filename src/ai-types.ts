@@ -21,7 +21,6 @@ export type AiComponent = {
 };
 export type AiProvider = {
   id: string; name: string; apiName?: string; cliNote?: string; custom?: boolean;
-  imageModes?: AiMode[];
   studioModes?: AiMode[];
   added: boolean; enabled: boolean; mode: AiMode; model: string; effort: string; hasKey: boolean; hasCliSession?: boolean;
   models: { id: string; name?: string; efforts?: string[] }[];

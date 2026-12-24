@@ -187,7 +187,8 @@ else {
     records = new RecordStore(app.getPath("userData"), safeStorage);
     const { VideoProjects } = require("./video-projects.cjs");
     videoProjects = new VideoProjects(app.getPath("userData"), safeStorage);
-    videoProjects.drafts = new (require("./video-draft-files.cjs").DraftFiles)(app.getPath("userData"),videoProjects);
+    // Temporary renders an earlier version may have left; nothing the user saved is in here.
+    fs.rm(path.join(app.getPath("userData"),"video-draft-cache"),{recursive:true,force:true},()=>{});
     protocol.handle(videoScheme, request => videoProjects.stream(request));
     stateFile = records.file;
     historyCleaner=new HistoryClear(app.getPath("userData"),safeStorage,records,{
@@ -757,7 +758,6 @@ async function clearHistory(){
         engine=cleared;platforms.engine=cleared;
         if(replay){replay.engine=cleared;replay.jobs.clear();replay.unreadable=false;replay.loadError='';replay.scheduleError='';}
         videoSpeech?.close();
-        videoProjects.drafts.clear();
         videoProjects.streams.clear();
         ai.clearResults({removeFile:false});speech.close();
         savedRevision=cleared.revision;savedAt=Date.now();persistenceRetryAt=0;recordStoreReady=true;
@@ -1468,31 +1468,13 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
         recogniser();
         return {ok:true,data:await videoSpeech.handle(action,options)};
       }
-      if (["video-directions-read","video-directions-close","video-reference-open"].includes(action)) {
-        return {ok:true,data:await require("./video-directions.cjs").handle(action,options,shell)};
-      }
-      if (action==="video-plan" || action.startsWith("video-draft-")) {
-        return {ok:true, data:await require("./video-draft.cjs").handleDraft(action, options)};
-      }
       if (action === "video-index") {
         return {ok:true, data:videoProjects.saved([null,...(engine.current ? [engine.current] : []),...engine.sessions])};
       }
       if (action === "video-copy") {
         const clip = videoProjects.clip(videoProjects.read(session), payload.clipId);
-        const text = require("./video-analysis.cjs").editText(clip,payload.itemId);
-        clipboard.writeText(text);
+        clipboard.writeText(require("./video-projects.cjs").notesText(clip));
         return {ok:true,data:true};
-      }
-      if (action === "video-export") {
-        return {ok:true, data:await require("./video-analysis.cjs").exportVideoFrames(options)};
-      }
-      if (action === "video-run") {
-        if (aiConsentPrompt) throw Error("전송 확인이 진행 중입니다.");
-        aiConsentPrompt = true;
-        try {
-          const data = await require("./video-analysis.cjs").runVideo({...options, service:ensureAiService()});
-          return {ok:true, data};
-        } finally { aiConsentPrompt = false; }
       }
       if (action.startsWith("video-films")) {
         videoFilms ??= new (require("./studio/films.cjs").Films)({root:app.getPath("userData"), projects:videoProjects, storage:videoProjects.storage, speech:recogniser});
@@ -2282,4 +2264,4 @@ app.on("before-quit", event => {
   aiService?.shutdown();
   persist();
 });
-app.on("will-quit", () => {videoSpeech?.close();videoProjects?.drafts?.clear();preferences?.close();speech.close();markerShortcuts?.unregisterAll();globalShortcut.unregisterAll();});
+app.on("will-quit", () => {videoSpeech?.close();preferences?.close();speech.close();markerShortcuts?.unregisterAll();globalShortcut.unregisterAll();});
