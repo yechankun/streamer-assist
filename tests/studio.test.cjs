@@ -10,6 +10,7 @@ const {Films,options,spoken,forget}=require("../electron/studio/films.cjs");
 const judge=require("../electron/studio/judge.cjs");
 const trends=require("../electron/studio/trends.cjs"),{latest}=require("../electron/studio/library.cjs"),editor=require("../electron/studio/editor.cjs");
 const {limits}=require("../electron/studio/limits.cjs");
+const {SoundNames}=require("../electron/studio/sounds.cjs");
 const {CommonAiService}=require("../electron/ai-service.cjs");
 
 const folder=t=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),"studio-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;};
@@ -192,6 +193,18 @@ test("only connections that can keep looking are offered",()=>{
   assert.ok(!supports(claude,"api"));assert.ok(!supports({provider:{id:"google",cliId:"agy"}},"cli"));assert.ok(!supports(undefined,"cli"));
 });
 
+test("the sound classifier starts only when needed and is never cut off while loading",async()=>{
+  // Ending the thread from outside at that moment used to end the whole app.
+  const idle=new SoundNames("","");idle.close();assert.equal(idle.worker,undefined);
+  await Promise.all([0,20,60].map(async late=>{
+    const names=new SoundNames("",""),asked=names.read(new Int16Array(16000),0),{worker}=names;
+    const left=new Promise(done=>worker.on("exit",done));
+    worker.terminate=()=>assert.fail("cut off");
+    asked.catch(()=>{});await new Promise(done=>setTimeout(done,late));names.close();
+    await assert.rejects(asked,/분류/);await assert.rejects(names.read(new Int16Array(16000),0),/분류/);
+    await left;
+  }));
+});
 test("a verdict is about the film alone",()=>{
   const verdict=judge.readVerdict('말\n{"about":"a","stop":3,"fun":30,"slop":70,"professional":20,"against":"b","problems":[{"at":[1,2],"weight":"큼","what":"c","why":"d"}],"keep":["e"],"unknown":["음성 믹스 세밀함"]}');
   const note=judge.notes(verdict);

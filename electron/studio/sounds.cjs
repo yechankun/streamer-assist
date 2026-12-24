@@ -16,11 +16,13 @@ if(!isMainThread&&workerData?.studioSounds){
   const ort=require("onnxruntime-node");
   const {model,csv}=workerData.studioSounds,names=labels(fs.readFileSync(csv,"utf8"));
   const net=ort.InferenceSession.create(model,{executionProviders:["cpu"],intraOpNumThreads:4,interOpNumThreads:1});
-  parentPort.on("message",async({id,pcm,from,length=defaultLength,hop=defaultHop})=>{
+  net.catch(()=>{});
+  let closing=false,last;
+  const read=async({id,pcm,from,length=defaultLength,hop=defaultHop})=>{
     try{
       const session=await net,samples=new Int16Array(pcm),found=[];
       const win=Math.max(1,Math.round(length*16000)),step=Math.max(1,Math.round(hop*16000));
-      for(let at=0;at<samples.length;at+=step){
+      for(let at=0;at<samples.length&&!closing;at+=step){
         const part=samples.subarray(at,at+win);
         if(part.length<8000||at&&part.length<=win-step)break;
         const data=filterbank(part),frames=data.length/80;
@@ -31,6 +33,14 @@ if(!isMainThread&&workerData?.studioSounds){
       }
       parentPort.postMessage({id,found});
     }catch(error){parentPort.postMessage({id,error:String(error?.message||error)});}
+  };
+  parentPort.on("message",async message=>{
+    if(message){last=Promise.all([last,read(message)]).then(()=>{});return;}
+    // Being stopped from outside while the recogniser is loading or running
+    // takes the whole app down, so it finishes that step and leaves by itself.
+    closing=true;
+    await last;await net.catch(()=>{});
+    parentPort.close();
   });
 }
 
@@ -42,29 +52,37 @@ function toBuffer(pcm){
 
 class SoundNames{
   constructor(model,csv){
-    this.asked=new Map();this.next=0;
+    Object.assign(this,{model,csv,asked:new Map(),next:0});
+  }
+  // Only started once something has to be named; many jobs end before that.
+  start(){
+    const {model,csv}=this;
     this.worker=new Worker(__filename,{workerData:{studioSounds:{model,csv}}});
     this.worker.on("message",({id,found,error})=>{
       const row=this.asked.get(id);
       this.asked.delete(id);
       if(error)row?.reject(Error(error));else row?.resolve(found);
     });
-    const fail=()=>{
-      this.dead=true;
-      for(const row of this.asked.values())row.reject(Error("소리를 분류하지 못했습니다."));
-      this.asked.clear();
-    };
-    this.worker.on("error",fail);this.worker.on("exit",fail);
+    this.worker.on("error",()=>this.fail());this.worker.on("exit",()=>this.fail());
+  }
+  fail(){
+    this.dead=true;
+    for(const row of this.asked.values())row.reject(Error("소리를 분류하지 못했습니다."));
+    this.asked.clear();
   }
   read(pcm,from,{length=defaultLength,hop=defaultHop}={}){
     if(this.dead)return Promise.reject(Error("소리를 분류하지 못했습니다."));
     const buffer=toBuffer(pcm);
+    if(!this.worker)this.start();
     return new Promise((resolve,reject)=>{
       this.asked.set(++this.next,{resolve,reject});
       this.worker.postMessage({id:this.next,pcm:buffer,from,length,hop},[buffer]);
     });
   }
-  close(){void this.worker.terminate();}
+  close(){
+    if(!this.dead)this.worker?.postMessage(null);
+    this.fail();
+  }
 }
 // Overlapping windows become spans: name, start, end and the strongest score.
 function spans(windows,least=.3){
