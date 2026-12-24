@@ -11,7 +11,7 @@ module.exports={limits:{
   rounds:2,           // times a finished film goes back with a viewer's notes
   turns:80,           // exchanges in one conversation before it is stopped
   together:3,         // films made at the same time
-  searches:12,        // web searches for how such videos are edited now
+  searches:16,        // web searches for how such videos are edited now
   fresh:7,            // days those findings are reused for the same recording
   frames:64,          // pictures on one contact sheet
   pictures:12,        // sheets and sound graphs in one reply

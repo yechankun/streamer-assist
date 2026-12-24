@@ -4,7 +4,7 @@ const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {EventEmitter}=require("node:events"),{PassThrough}=require("node:stream");
 const {parse,change,moments,Table,unknownFonts}=require("../electron/studio/table.cjs");
 const {converse}=require("../electron/studio/converse.cjs");
-const {ClaudeTalk,RepeatedTalk,supports}=require("../electron/studio/talk.cjs");
+const {ClaudeTalk,RepeatedTalk,open,supports}=require("../electron/studio/talk.cjs");
 const {Studio}=require("../electron/studio/studio.cjs");
 const {Films,options,spoken,forget}=require("../electron/studio/films.cjs");
 const judge=require("../electron/studio/judge.cjs");
@@ -183,11 +183,26 @@ test("a failed later revision keeps the already judged version instead of discar
   assert.equal(made.versions[0].said,"첫 판");
 });
 const offer=(title,extra="")=>'<concept title="'+title+'" at="3,9,20" '+extra+'><pitch>누가 무엇을 기다린다</pitch><style>조용한 화면</style><fit>이 방송에만 있는 일</fit>\n'+"처음부터 끝까지의 계획. ".repeat(12)+"</concept>";
-test("a trend counts only when the search really returned its address",()=>{
+test("a trend counts only when its address came from the search or is a real video",async t=>{
   const row=url=>({title:"느린 도입",url,source:"",date:"2026-11",body:"말하기 전에 화면부터 보여 준다."}),seen=new Set(["https://real.example/a","http://plain.example/b"]);
-  const found=trends.read([row("https://real.example/a"),row("https://invented.example/c"),row("http://plain.example/b"),row("없음")],seen);
-  assert.deepEqual(found.map(t=>[t.url,t.source]),[["https://real.example/a","real.example"]]);
-  assert.throws(()=>trends.read([row("https://invented.example/c")],seen),/검색 결과/);
+  const asked=[];
+  t.mock.method(globalThis,"fetch",async url=>{asked.push(new URL(url).searchParams.get("url"));return {ok:url.includes("realvideo01"),status:404};});
+  const found=await trends.read([row("https://real.example/a"),row("https://invented.example/c"),row("http://plain.example/b"),row("없음"),
+    row("https://youtu.be/realvideo01?t=3"),row("https://www.youtube.com/shorts/fakevideo01"),row("https://www.youtube.com.evil.example/watch?v=realvideo01"),row("https://www.youtube.com/@channel")],seen);
+  assert.deepEqual(found.map(t=>[t.url,t.source]),[["https://real.example/a","real.example"],["https://youtu.be/realvideo01?t=3","youtu.be"]]);
+  assert.deepEqual(asked,["https://www.youtube.com/watch?v=realvideo01","https://www.youtube.com/watch?v=fakevideo01"],"only YouTube is asked, and only about videos");
+  await assert.rejects(trends.read([row("https://invented.example/c")],seen),/검색 결과/);
+});
+test("Codex reaches the web only in the conversation that searches",async t=>{
+  const runs=[],directory=folder(t),args=["-c",'web_search="disabled"',"exec","-"];
+  const service={envFor:()=>({}),modelRows:()=>[],writeAdapterFiles(){},runCli:async run=>{runs.push(run.args);return "답";}};
+  const start=(web,plan=args)=>open({service,adapter:{provider:{id:"openai"},cli:{analysisPlan:()=>({args:plan,promptMode:"stdin"})}},provider:{},directory,system:"s",web});
+  const editor=start(),scout=start(true);
+  assert.equal(editor.web,false);assert.equal(scout.web,true);
+  await editor.send({text:"a"});await scout.send({text:"b"});
+  assert.deepEqual(runs.map(r=>r[1]),['web_search="disabled"','web_search="live"']);
+  assert.equal(args[1],'web_search="disabled"');
+  await assert.rejects(start(true,["exec","-"]).send({text:"c"}),/검색할 수 없습니다/);
 });
 test("each offer has what the chooser reads, what the maker needs, and a real scene",()=>{
   const wanted={count:2,seconds:[60,120],duration:30,trends:[{title:"느린 도입",url:"https://real.example/a",source:"s",date:"",text:"화면부터"}]};

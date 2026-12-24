@@ -81,7 +81,7 @@ class ClaudeTalk{
 
 // Connections that answer one request at a time get the whole exchange again.
 class RepeatedTalk{
-  constructor({system,ask,images=60}){this.system=system;this.ask=ask;this.most=images;this.turns=[];}
+  constructor({system,ask,images=60,web=false}){this.system=system;this.ask=ask;this.most=images;this.web=web;this.seen=new Set();this.turns=[];}
   async send({text,images=[]}){
     this.turns.push({text,images});
     // The first pictures are the overview; when room runs out, middle ones go first.
@@ -113,6 +113,7 @@ class RepeatedTalk{
 const kinds={anthropic:"claude",openai:"codex"};
 const supports=(adapter,mode)=>mode==="cli"&&!!kinds[adapter?.provider?.id]&&adapter.provider.cliId===kinds[adapter.provider.id];
 const unsupported="영상 만들기에는 Claude Code 또는 OpenAI Codex CLI 연결이 필요합니다. AI 설정에서 선택해 주세요.";
+const closed='web_search="disabled"'; // how the Codex adapter keeps the web shut
 let folders=0;
 function open({service,adapter,provider,key,model,effort,executable,directory,signal,system,web,onUsage}){
   const env=service.envFor(provider,key,adapter.provider,adapter);
@@ -124,13 +125,15 @@ function open({service,adapter,provider,key,model,effort,executable,directory,si
     const prompt=system+"\n\n"+user;
     const plan=adapter.cli.analysisPlan({model,effort,prompt,jobDirectory:cwd,verifiedModels:service.modelRows(provider,"cli")});
     service.writeAdapterFiles(cwd,plan.files||[]);
-    const args=[...plan.args];
+    const args=[...plan.args],shut=args.indexOf(closed);
+    if(web&&shut<0)throw failed("이 연결에서는 웹을 검색할 수 없습니다.");
+    if(web)args[shut]='web_search="live"';
     images.forEach((data,i)=>{
       fs.writeFileSync(path.join(cwd,"frame-"+i+".jpg"),Buffer.from(data,"base64"),{mode:0o600});
       args.splice(-1,0,"--image","frame-"+i+".jpg");
     });
     return service.runCli({executable,args,cwd,env,prompt:plan.promptMode==="stdin"?prompt:null,adapter,signal,jobDirectory:cwd,minutes,onUsage});
   };
-  return new RepeatedTalk({system,ask});
+  return new RepeatedTalk({system,web,ask});
 }
 module.exports={ClaudeTalk,RepeatedTalk,open,supports,unsupported};

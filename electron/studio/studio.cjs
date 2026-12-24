@@ -74,7 +74,7 @@ class Studio{
       const about=await converse(editorTalk,{text:trends.kind},{until:"kind",answer:()=>({text:"지금은 도구를 쓰지 말고 <kind>만 써 주세요.",images:[]}),signal,
         onTurn:this.record?.("concepts"),accept:c=>c.at(-1).body||Promise.reject(Error("어떤 방송인지 써 주세요."))});
       return await converse(scout,{text:trends.ask(about)},{until:"trend",answer:()=>({text:"",images:[]}),signal,turns:6,
-        onTurn:this.record?.("trends"),accept:rows=>trends.read(rows,scout.seen)});
+        onTurn:this.record?.("trends"),accept:rows=>trends.read(rows,scout.seen,signal)});
     }catch(error){
       signal?.throwIfAborted();
       if(editorTalk.dead)throw error;

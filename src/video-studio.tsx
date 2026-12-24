@@ -14,7 +14,7 @@ type Shelf = {films:Film[];concepts:Concept[];known:boolean;most:number};
 type Props = {sessionId:string;clip:{id:string;url:string;duration:number};model:string;ready:boolean;active:boolean;hidden:boolean;settings:()=>void};
 const lengths:[string,number,number][] = [["30초–1분",30,60],["1–2분",60,120],["3–5분",180,300]];
 const stages:Record<string,string> = {
-  materials:"글꼴과 악기 소리 준비 중",survey:"방송 전체를 살펴보는 중",trends:"요즘 편집 흐름 조사 중",concepts:"이 방송에 맞는 컨셉 구상 중",films:"영상 만드는 중",
+  materials:"글꼴과 악기 소리 준비 중",survey:"방송 전체를 살펴보는 중",trends:"요즘 유튜브 편집 흐름 조사 중",concepts:"이 방송에 맞는 컨셉 구상 중",films:"영상 만드는 중",
   make:"편집 중",render:"영상 파일 만드는 중",watch:"처음 보는 눈으로 검토 중",revise:"고치는 중",compare:"더 나은 판 고르는 중",
   version:"검토 결과 읽는 중",done:"완성",failed:"만들지 못했습니다",
 };
@@ -127,7 +127,7 @@ export function FilmStudio({sessionId,clip,model,ready,active,hidden,settings}:P
       </li>)}</ul> : <progress aria-label="진행" value={["materials","survey"].includes(current.work!.stage||"") ? current.work!.progress||0 : undefined}/>}
       <small>다른 작업을 하셔도 됩니다. 앱을 켜 두면 계속 만듭니다.</small>
     </div> : ready ? <form className="vs-ask" onSubmit={e=>{e.preventDefault();const [,from,to]=lengths[length];void start({seconds:[from,to],brief},()=>setPicks([]));}}>
-      {!concepts.length && <p>AI가 방송 전체를 보고 요즘 편집 흐름을 찾아본 뒤, 이 방송에 맞는 컨셉을 제안합니다. 고르면 그대로 영상을 만듭니다.</p>}
+      {!concepts.length && <p>AI가 방송 전체를 보고 요즘 유튜브 영상들의 편집 흐름을 찾아본 뒤, 이 방송에 맞는 컨셉을 제안합니다. 고르면 그대로 영상을 만듭니다.</p>}
       <textarea aria-label="원하는 영상" rows={2} maxLength={2000} disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}
         placeholder="바라는 점이 있으면 적어 주세요 (선택)"/>
       <div className="vs-line">

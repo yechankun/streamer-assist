@@ -455,12 +455,12 @@ Older lists without source metadata appear under **목록 확인** during cleanu
 
 ## Automatic video editing
 
-The AI watches the whole broadcast, researches how such videos are edited now and proposes concepts that suit it. It then edits the concepts you pick into finished films.
+The AI watches the whole broadcast, researches how recent YouTube videos like it are edited and proposes concepts that suit it. It then edits the concepts you pick into finished films.
 
 1. Open **방송 타임라인 → 영상 편집**, choose a broadcast or **방송 기록 없이 열기** for a standalone project, and select a local file. A ▶ marks broadcasts with saved projects. MP4, MOV, WebM and MKV playback depends on codec support.
 2. Sign in to Claude or OpenAI Codex under **설정 → AI 연결** and assign it to **영상 편집**. API key connections and other AIs cannot make films.
 3. Describe what you want if you like, choose a length and press **컨셉 제안받기**. After you confirm what is sent, the app transcribes speech on this PC and surveys the whole recording. The first run also downloads the speech tools, typefaces, instrument sounds and a sound classifier (about 130 MB). The survey is encrypted and reused.
-4. Each proposal shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select an article under **참고한 흐름** to open what the AI found on the web. If nothing appeals, press **다른 컨셉 제안받기** for different ones.
+4. Each proposal shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select an entry under **참고한 흐름** to open the YouTube video or article the AI found by web search. The AI cannot play the videos. It works from titles, descriptions, chapters and related articles. If nothing appeals, press **다른 컨셉 제안받기** for different ones.
 5. Pick up to three concepts at a time and press **만들기**. The AI builds the story, order, picture, lettering and music. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
 6. Play films in the app or save them with **파일로 저장**. **고치기** makes a revised copy from your note and keeps the earlier film.
 
