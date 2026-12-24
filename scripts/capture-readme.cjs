@@ -165,7 +165,7 @@ app.on("browser-window-created", (_event, window) =>
       await waitFor(()=>js(()=>document.querySelectorAll(".participant-row").length>0),"chat analysis ready");
       await capture("chat-analysis");
       await js(()=>[...document.querySelectorAll('.telemetry-tabs [role="tab"]')].find(button=>button.textContent==="AI 분석").click());
-      await waitFor(()=>js(()=>!!document.querySelector(".ai-result-reader pre")),"sample analysis result loaded");
+      await waitFor(()=>js(()=>!!document.querySelector(".ai-result-reader :is(.ai-plain,.ai-markdown)")),"sample analysis result loaded");
       await js(question => {
         const input = document.querySelector(".ai-prompt");
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, question);

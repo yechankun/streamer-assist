@@ -15,7 +15,7 @@ const {
   protocol,
 } = require("electron");
 const videoScheme = require("./video-protocol.cjs");
-let videoProjects;
+let videoProjects, videoSpeech;
 // Prefer smaller heaps for short-lived chat and checkpoint objects. The
 // Electron main isolate already exists, while renderers start later. Keep
 // custom renderer flags intact and never impose a fixed heap limit.
@@ -187,6 +187,7 @@ else {
     records = new RecordStore(app.getPath("userData"), safeStorage);
     const { VideoProjects } = require("./video-projects.cjs");
     videoProjects = new VideoProjects(app.getPath("userData"), safeStorage);
+    videoProjects.drafts = new (require("./video-draft-files.cjs").DraftFiles)(app.getPath("userData"),videoProjects);
     protocol.handle(videoScheme, request => videoProjects.stream(request));
     stateFile = records.file;
     historyCleaner=new HistoryClear(app.getPath("userData"),safeStorage,records,{
@@ -755,6 +756,8 @@ async function clearHistory(){
         // now be removed; new captures/results always use canonical paths.
         engine=cleared;platforms.engine=cleared;
         if(replay){replay.engine=cleared;replay.jobs.clear();replay.unreadable=false;replay.loadError='';replay.scheduleError='';}
+        videoSpeech?.close();
+        videoProjects.drafts.clear();
         videoProjects.streams.clear();
         ai.clearResults({removeFile:false});speech.close();
         savedRevision=cleared.revision;savedAt=Date.now();persistenceRetryAt=0;recordStoreReady=true;
@@ -1456,6 +1459,16 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
       };
       check();
       const options = {projects:videoProjects, session, payload, caller, dialog, check};
+      if (action.startsWith("video-speech-")) {
+        videoSpeech ??= new (require("./video-speech.cjs").VideoSpeech)(app.getPath("userData"));
+        return {ok:true,data:await videoSpeech.handle(action,options)};
+      }
+      if (["video-directions-read","video-directions-close","video-reference-open"].includes(action)) {
+        return {ok:true,data:await require("./video-directions.cjs").handle(action,options,shell)};
+      }
+      if (action==="video-plan" || action.startsWith("video-draft-")) {
+        return {ok:true, data:await require("./video-draft.cjs").handleDraft(action, options)};
+      }
       if (action === "video-index") {
         return {ok:true, data:videoProjects.saved([null,...(engine.current ? [engine.current] : []),...engine.sessions])};
       }
@@ -2254,4 +2267,4 @@ app.on("before-quit", event => {
   aiService?.shutdown();
   persist();
 });
-app.on("will-quit", () => {preferences?.close();speech.close();markerShortcuts?.unregisterAll();globalShortcut.unregisterAll();});
+app.on("will-quit", () => {videoSpeech?.close();videoProjects?.drafts?.clear();preferences?.close();speech.close();markerShortcuts?.unregisterAll();globalShortcut.unregisterAll();});

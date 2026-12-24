@@ -9,7 +9,7 @@ const output = path.join(__dirname, "../release/text-size"); fs.mkdirSync(output
 const models = [{ id: "fixture-model", name: "Fixture model", efforts: ["default", "high"] }];
 const providers = ["openai", "anthropic", "xai", "google", "deepseek", "moonshot"].map((id, i) => ({ id, name: ["OpenAI", "Anthropic", "xAI", "Google", "DeepSeek", "Moonshot"][i], added: true, enabled: true, mode: "api", model: "fixture-model", effort: "default", hasKey: true, hasCliSession: false, models, custom: false, component: { status: "ready", version: "fixture" } }));
 const binding = { providerId: "openai", mode: "api", model: "fixture-model", effort: "default" };
-const job = { id: "font-result", status: "completed", providerId: "openai", mode: "api", model: "fixture-model", effort: "default", functionId: "chat.custom", createdAt: Date.now(), text: ("큰 글자에서도 결과가 잘리지 않고 다음 페이지로 이어져야 합니다. 한국어와 English 및 123456789를 함께 확인합니다.\n").repeat(40), usage: { inputTokens: 1234, outputTokens: 678 }, cost: { amount: .01, estimated: true } };
+const job = { id: "font-result", status: "completed", providerId: "openai", mode: "api", model: "fixture-model", effort: "default", functionId: "chat.custom", createdAt: Date.now(), text: ("큰 글자에서도 결과가 잘리지 않고 아래로 스크롤되어야 합니다. 한국어와 English 및 123456789를 함께 확인합니다.\n").repeat(40), usage: { inputTokens: 1234, outputTokens: 678 }, cost: { amount: .01, estimated: true } };
 let latestJob = job, canceledJobId;
 const service = require("../electron/ai-service.cjs"), ActualService = service.CommonAiService;
 service.CommonAiService = class extends ActualService {
@@ -127,7 +127,7 @@ app.on("browser-window-created", (_event, window) => {
         await click(".history-modes button", "날짜·용량 관리"); await check("calendar-150-" + suffix);
         await click(".telemetry-tabs button", "채팅 통계"); await check("analysis-150-" + suffix);
         await click(".telemetry-tabs button", "AI 분석"); await waitFor(() => js(main, () => !!document.querySelector(".ai-result-reader pre")), "fixture AI result"); await check("ai-result-150-" + suffix);
-        assert.equal(await js(main, () => { const pre=document.querySelector(".ai-result-reader pre");return pre.scrollWidth<=pre.clientWidth+1&&pre.scrollHeight<=pre.parentElement.clientHeight; }), true, "AI pagination fits enlarged text");
+        assert.equal(await js(main, () => { const pre=document.querySelector(".ai-result-reader pre");return pre.scrollWidth<=pre.clientWidth+1&&pre.scrollHeight>pre.parentElement.clientHeight&&getComputedStyle(pre.parentElement).overflowY==="auto"; }), true, "enlarged AI results scroll inside their panel");
         for (const name of ["시청자 추첨", "숫자 투표", "도네 투표", "룰렛"]) {
           await tab(name);
           if(await js(main,()=>!!document.querySelector('[data-workspace-page]:not([hidden]) .raffle-stage'))){await js(main,()=>document.querySelector('.raffle-reset').click());await waitFor(()=>js(main,()=>!!document.querySelector('.raffle-page .audience-editor')),"raffle reset to setup");}
@@ -193,7 +193,7 @@ app.on("browser-window-created", (_event, window) => {
       const restoreDonation = engine.audience.startDonation({ question: "저장한 도네 투표", options: ["A", "B"], platforms: ["chzzk"], chatPrefix: "!투표", currency: "KRW", minimumMicros: 1000000000, plural: false, timerSeconds: 1 });
       fs.writeFileSync(path.join(app.getPath("userData"), "poll-timers.json"), JSON.stringify({ pollId: restorePoll.id, pollEnd: restorePoll.endsAt, donationEnd: restoreDonation.endsAt }));
       await call(main, "state");
-      console.log("PASS: stable slider at 95–150%, bounded layouts and keyboard reachability across tools/AI at 900x650 and 1280x800, enlarged AI pagination and multi-window synchronization");
+      console.log("PASS: stable slider at 95–150%, bounded layouts and keyboard reachability across tools/AI at 900x650 and 1280x800, scrollable enlarged AI results and multi-window synchronization");
       clearTimeout(deadline); app.quit();
     } catch (error) { console.error(error); console.error(await js(main, () => ({ scale:document.documentElement.dataset.textScale, active:document.querySelector('[data-workspace-page]:not([hidden])')?.dataset.workspacePage }))); fs.writeFileSync(path.join(output,"failure.png"),(await main.webContents.capturePage()).toPNG());clearTimeout(deadline);app.exit(1); }
   });

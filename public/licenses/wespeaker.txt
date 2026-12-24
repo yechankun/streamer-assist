@@ -1,0 +1,8 @@
+WeSpeaker VoxCeleb ResNet34-LM
+WeSpeaker team
+https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM
+
+The optional, unmodified ONNX model is downloaded from the WeSpeaker
+repository at revision f0c48c298fd835726c27956a5d617bad7115627e.
+It is licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/

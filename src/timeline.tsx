@@ -16,7 +16,7 @@ import { viewerCount, viewerPlatform as availableViewerPlatform, sampleViewerPoi
 import { visibleChatMinutes } from "./chat-volume";
 import { minuteOffset } from "./minute-offset.mjs";
 import {sessionLabel,sessionTimeLabel} from '../electron/session-label.mjs';
-import type { AiSessionSelection } from "./ai-types";
+import type { AiAnalysisDraft, AiResultAnchor, AiSessionSelection } from "./ai-types";
 import {TimelineParticipants} from './timeline-participants';
 import { HistoryWorkspace, type HistoryTarget } from "./history";
 import { lazy, Suspense } from "react";
@@ -276,7 +276,13 @@ export function TimelineWorkspace({
   const [historyTarget, setHistoryTarget] = useState<HistoryTarget | null>(null);
   const [aiChosenId,setAiChosenId]=useTabState('analysis.resultId','');
   const [aiSelection,setAiSelection]=useTabState<AiSessionSelection>("analysis.scopeMode", "session");
-  const [aiResultAnchor,setAiResultAnchor]=useTabState('analysis.resultAnchor',{id:'',offset:0});
+  const [aiResultAnchor,setAiResultAnchor]=useTabState<AiResultAnchor>('analysis.resultAnchor',{id:'',offset:0});
+  // The AI pane unmounts when another timeline view opens. Its form belongs
+  // to this tab, just like the selected broadcasts and reading position.
+  const [aiDraft,setAiDraft]=useTabState<AiAnalysisDraft>("analysis.draft", {
+    functionId:"chat.custom", prompt:"", includeIdentity:false,
+    platform:"", dateFrom:"", dateTo:"", from:"", to:"",
+  });
   const historyVisited=useRef(false);
   if(view==="records")historyVisited.current=true;
   const [analysis, setAnalysis] = useState<TimelineAnalysis>(blank),
@@ -751,7 +757,12 @@ export function TimelineWorkspace({
       {view === "video" && <Suspense fallback={<div className="empty-state">영상을 준비하고 있습니다.</div>}>
         <VideoEditor onProjects={setVideos} key={standalone ? "" : session?.id || ""} session={standalone ? undefined : session} onSettings={onAiSettings} />
       </Suspense>}
-      {view === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 분석 화면을 준비하고 있습니다.</div>}><AiAnalysisWorkspace session={session} sessions={current ? [current, ...sessions] : sessions} selection={aiSelection} onSelectionChange={setAiSelection} recordsRevision={recordStorage?.contentRevision || 0} onSettings={onAiSettings} chosenId={aiChosenId} onChosenIdChange={setAiChosenId} resultAnchor={aiResultAnchor} onResultAnchorChange={setAiResultAnchor} /></Suspense>}
+      {view === "ai" && <Suspense fallback={<div className="empty-state" role="status">AI 분석 화면을 준비하고 있습니다.</div>}>
+        <AiAnalysisWorkspace session={session} sessions={current ? [current, ...sessions] : sessions}
+          selection={aiSelection} onSelectionChange={setAiSelection} draft={aiDraft} onDraftChange={setAiDraft}
+          recordsRevision={recordStorage?.contentRevision || 0} onSettings={onAiSettings}
+          chosenId={aiChosenId} onChosenIdChange={setAiChosenId} resultAnchor={aiResultAnchor} onResultAnchorChange={setAiResultAnchor} />
+      </Suspense>}
       {view === "analysis" && hasRecording && (
         <div className="telemetry-analysis">
           {filters}

@@ -17,6 +17,10 @@ Connections support Codex, Claude, Grok, Antigravity, DeepSeek and Kimi.
 
 The [AI analysis screen](assets/screenshots/ai-analysis.png) places the function, scope and prompt on the left and results on the right. If no AI is assigned, use **AI 지정하기** in the notice panel to open Settings. **기능별 AI 설정** also opens assignments. The timeline tab bar stays in the same position when switching views.
 
+Scroll inside **결과** to read the full answer. The reader formats Markdown headings, emphasis, lists, quotations, code and tables. External images stay unloaded.
+
+Switching views within the same timeline tab preserves the analysis function, draft prompt, applied scope and identity option. When you return, the selected answer opens at your reading position without starting another analysis.
+
 ### Analyze multiple broadcasts
 
 Open **범위 선택** and check the recordings you want by title and date. Filter by platform or expand **날짜·시간** to set a date range or elapsed minutes. Click **범위 적용** to apply your changes, or use **닫기** or Esc to discard them. Selecting recordings sends no data to an external AI service.

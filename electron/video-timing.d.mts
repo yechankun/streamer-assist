@@ -1,0 +1,24 @@
+export type Focus={x:number;y:number;zoom:number};
+export type CaptionCue={from:number;to:number;style:"plain"|"impact"|"label"|"bar"|"speech";position:"top"|"middle"|"bottom";text:string;word?:string;sourceStart?:number;sourceEnd?:number;
+  speaker?:string;voice?:number;punch?:boolean;echoAt?:number};
+export function speakerName(value:unknown):string;
+export type Effect={kind:"punch"|"freeze"|"ripple"|"prism"|"mirror"|"pixel"|"isolate"|"light"|"lift";from:number;to:number;x:number;y:number;endX:number;endY:number;w:number;h:number;shape:"ellipse"|"rect";strength:number};
+export type Score={bpm:number;root:number;mode:"minor"|"major"|"dorian";chords:number[];melody:number[];instrument:"keys"|"glass"|"strings"|"pluck";drums:number;db:number};
+export type Shot=Focus & {
+  motion?:"push"|"pull";source:string;start:number;end:number;caption:string;fade:boolean;
+  chapter?:number;why?:string;evidenceMs?:number;replay?:boolean;
+  effects?:Effect[];music?:number;speed?:number;transition?:"dissolve"|"slide"|"wipe";transitionMs?:number;
+  camera?:(Focus & {at:number})[]; grade?:{exposure:number;contrast:number;saturation:number;warmth:number};
+  detail?:Focus & {layout:"inset"|"split";corner:"tl"|"tr"|"bl"|"br";from?:number;to?:number};
+  direction?:string;
+  recall?:Focus & {start:number;end:number;from:number;to:number;layout:"split"|"cut"};
+  gainDb?:number;mute?:boolean;sounds?:{kind:"impact"|"swish"|"click"|"shine";at:number;db:number}[];
+  captions?:CaptionCue[];speechEnd?:number;dialogueCaptions?:"top"|"embedded"|"off";
+};
+export type ShotTiming={start:number;end:number;duration:number;span:number;blend:number;tail:number};
+export function schedule(cuts:Shot[]):ShotTiming[];
+export function cutLength(cut:Shot):number;
+export function closingFadeMs(cut:Shot):number;
+export function cameraAt(cut:Shot,t:number):Focus;
+export function textRuns(cut:Shot,span:number):(CaptionCue & {start:number;end:number})[];
+export function divide(cut:Shot,split:number,tail?:number):Shot[];

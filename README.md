@@ -22,7 +22,7 @@
 - **Involve your viewers** — Run viewer raffles, number votes, supported donation votes and weighted roulette.
 - **[Split your workspace](docs/user-guide.md#windows-and-chat)** — Keep a raffle open while you check the timeline in another window.
 - **Review the stream** — Search chat and inspect activity. Optionally analyze selected records with a connected AI.
-- **[Plan edits](docs/user-guide.md#video-editing-ideas)** — Match your recording to the broadcast timeline, save timed notes and revisit AI suggestions by broadcast.
+- **[Edit videos](docs/user-guide.md#automatic-video-editing-and-ideas)** — Choose a direction based on your footage and recent examples, automatically edit the video and export individual clips, audio, subtitles and an editable timeline.
 
 Arrange tools across tabs and windows, and adjust text size to suit your screen.
 
@@ -106,7 +106,7 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
 
 ## Before you use it
 
-- Open your own recording for video review. With your approval, video analysis sends up to 16 selected stills, timestamps, your request and an optional excerpt from a previous answer. The app does not record or upload video or audio.
+- Open your own recording for video review. With your approval, video analysis sends up to 16 images, timestamps, your request and an optional excerpt from a previous answer. Speech is transcribed locally. You can review, edit or exclude the text before sending. Automatic editing can include up to 64 moments, visual change scores, relative audio levels, brightness, public article details and your chosen direction in two AI requests. Optional shot direction sends up to 144 new frames from the chosen cuts, their dialogue captions and your direction to the same AI in one extra request. The app does not record or upload video or audio.
 - Donation voting uses supported CHZZK and YouTube messages. Twitch native polls and Bits donation voting are unsupported.
 - Archives are encrypted on your PC. Exports are ordinary files. Running optional AI analysis sends the selected records to the assigned external CLI/API.
 

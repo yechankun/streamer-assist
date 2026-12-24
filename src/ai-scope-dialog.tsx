@@ -1,19 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { sessionTimeLabel } from "../electron/session-label.mjs";
-import type { AiSessionSelection } from "./ai-types";
+import type { AiScopeFilters, AiSessionSelection } from "./ai-types";
 import type { TimelineSession } from "./timeline-types";
 import { Icon } from "./icons";
-
-type Filters = { platform: string; dateFrom: string; dateTo: string; from: string; to: string };
 
 export function AiScopeDialog({ sessions, currentId, selection, filters, running, onClose, onApply }: {
   sessions: TimelineSession[];
   currentId?: string;
   selection: AiSessionSelection;
-  filters: Filters;
+  filters: AiScopeFilters;
   running: boolean;
   onClose: () => void;
-  onApply: (selection: AiSessionSelection, filters: Filters) => void;
+  onApply: (selection: AiSessionSelection, filters: AiScopeFilters) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const timeControls = useId();

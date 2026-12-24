@@ -844,8 +844,8 @@ app.on("browser-window-created", (_event, window) => {
       await rendered(window);
       await waitFor(() => script(() => {
         const area = document.querySelector(".ai-result-reader"), pre = area?.querySelector("pre");
-        return !!area && !!pre && area.scrollHeight <= area.clientHeight + 1 && pre.scrollWidth <= pre.clientWidth + 1;
-      }), "result pages measured after the usage strip changes reader height");
+        return !!area && !!pre && area.scrollHeight > area.clientHeight + 1 && pre.scrollWidth <= pre.clientWidth + 1;
+      }), "result can scroll after the usage strip changes reader height");
       const reader = await script(() => {
         const area = document.querySelector(".ai-result-reader");
         const pre = area?.querySelector("pre");
@@ -854,12 +854,30 @@ app.on("browser-window-created", (_event, window) => {
       assert.ok(reader.text.replace(/\s+/g, "").startsWith("<script>window.__aiSmokeExecuted=true</script>"), "result displays HTML-like text literally");
       assert.ok(reader.html.includes("&lt;script&gt;"), "React escapes provider output");
       assert.equal(reader.injected, false, "provider output cannot create DOM elements");
-      assert.ok(reader.scrollHeight <= reader.clientHeight + 1, "measured result page fits the result reader vertically");
-      assert.ok(reader.preScrollWidth <= reader.preClientWidth + 1, "measured result page fits the result reader horizontally");
-      const firstPage = reader.text;
-      assert.equal(await script(() => !!document.querySelector('[aria-label="다음 AI 결과 페이지"]') && !document.querySelector('[aria-label="다음 AI 결과 페이지"]').disabled), true, "long output has another measured page");
-      await script(() => document.querySelector('[aria-label="다음 AI 결과 페이지"]')?.click());
-      await waitFor(() => script(text => document.querySelector(".ai-result-reader")?.textContent !== text, firstPage), "next long-result page");
+      assert.ok(reader.scrollHeight > reader.clientHeight, "full answer is taller than its viewport");
+      assert.ok(reader.preScrollWidth <= reader.preClientWidth + 1, "plain answer wraps inside the result reader");
+      assert.equal(reader.text,FIXTURE_TEXT);
+      const point = await script(() => {
+        const area=document.querySelector(".ai-result-reader"),rect=area.getBoundingClientRect();
+        return {x:Math.floor(rect.x+rect.width/2),y:Math.floor(rect.y+rect.height/2)};
+      });
+      // Hidden native windows do not receive wheel input. Use the Chromium
+      // input path with the test window transparent and without taking focus.
+      if (process.argv.includes("--hidden")) { window.setOpacity(0); window.showInactive(); }
+      const input = window.webContents.debugger;
+      input.attach("1.3");
+      try {
+        await input.sendCommand("Input.dispatchMouseEvent",{type:"mouseWheel",...point,deltaY:240,deltaX:0});
+        await waitFor(() => script(() => document.querySelector(".ai-result-reader").scrollTop > 0), "native wheel scrolls the answer");
+      } finally {
+        input.detach();
+        if (process.argv.includes("--hidden")) window.hide();
+      }
+      await script(() => { const reader=document.querySelector(".ai-result-reader");reader.scrollTop=reader.scrollHeight; });
+      assert.equal(await script(() => {
+        const area=document.querySelector(".ai-result-reader");
+        return Math.abs(area.scrollTop+area.clientHeight-area.scrollHeight)<2 && document.documentElement.scrollTop===0;
+      }), true, "last line is reachable without moving the workspace");
       for (const size of [[1240, 850], [900, 650]]) {
         window.setSize(...size);
         await waitFor(() => script(expected => innerWidth === expected[0] && innerHeight === expected[1], size), "analysis result resized to " + size.join("x"));
@@ -867,7 +885,7 @@ app.on("browser-window-created", (_event, window) => {
         try { await assertLayout(window, "AI analysis result " + size.join("x")); }
         catch (error) {
           const diagnostics = await script(() => {
-            const selectors = ["html", "body", "#root", ".layout", "main", ".content", ".page-body", ".ai-analysis-workspace", ".ai-request-panel", ".ai-analysis-source", ".ai-scope-grid", ".ai-prompt", ".ai-submit-row", ".ai-result-panel", ".ai-result-reader", ".ai-result-reader pre", ".ai-result-footer"];
+            const selectors = ["html", "body", "#root", ".layout", "main", ".content", ".page-body", ".ai-analysis-workspace", ".ai-request-panel", ".ai-analysis-source", ".ai-scope-grid", ".ai-prompt", ".ai-submit-row", ".ai-result-panel", ".ai-result-reader", ".ai-result-reader pre"];
             return { viewport: { width: innerWidth, height: innerHeight }, elements: selectors.map(selector => {
               const element = document.querySelector(selector);
               if (!element) return { selector, missing: true };
@@ -882,8 +900,8 @@ app.on("browser-window-created", (_event, window) => {
         }
         await waitFor(() => script(() => {
           const area = document.querySelector(".ai-result-reader"), pre = area?.querySelector("pre");
-          return !!area && !!pre && area.scrollHeight <= area.clientHeight + 1 && pre.scrollWidth <= pre.clientWidth + 1;
-        }), "measured result page fits after resize " + size.join("x"));
+          return !!area && !!pre && area.scrollHeight > area.clientHeight + 1 && pre.scrollWidth <= pre.clientWidth + 1;
+        }), "scrollable answer wraps after resize " + size.join("x"));
         if (process.env.STREAMER_ASSIST_TEST_SCREENSHOTS === "1")
           await captureScreenshot(window, path.join(__dirname, `../release/ai-analysis-${size[0]}x${size[1]}.png`));
       }

@@ -152,16 +152,17 @@ class VideoProjects {
       this.streams.set(token, {id:clip.id, file, size, modified});
     }
     const offset = clip.alignedAt != null && session ? clip.alignedAt - session.startedAt : clip.offset;
-    return {clips, revision:project.revision, current:{...details, offset:Math.round(offset), name:path.basename(file), url:"streamer-video://clip/" + token}};
+    return {clips, revision:project.revision, current:{...details, ideas:details.ideas.map(({dialogue,...idea})=>idea), offset:Math.round(offset), name:path.basename(file), url:"streamer-video://clip/" + token}};
   }
   async handle(action, payload, session, {dialog, caller, check}) {
     const id = payload.clipId;
     if (action === "video-open" || action === "video-relink") {
       const result = await dialog.showOpenDialog(caller, {title:action === "video-open" ? "방송 영상 열기" : "같은 영상 다시 연결",
-        properties:["openFile"], filters:[{name:"영상", extensions:Object.keys(formats).map(ext=>ext.slice(1))}]});
+        properties:action==="video-open"?["openFile","multiSelections"]:["openFile"], filters:[{name:"영상", extensions:Object.keys(formats).map(ext=>ext.slice(1))}]});
       if (result.canceled || !result.filePaths.length) return {canceled:true};
       check();
-      const info = fileInfo(result.filePaths[0]);
+      const files = result.filePaths.map(fileInfo);
+      const info = files[0];
       const project = this.read(session);
       let clip = project.clips.find(c => c.file === info.file && c.size === info.size && c.modified === info.modified && c.sample === info.sample);
       if (action === "video-relink") {
@@ -173,6 +174,10 @@ class VideoProjects {
       } else if (!clip) {
         clip = {...info, id:randomUUID(), duration:0, offset:0, start:0, end:0, cursor:0, notes:[], ideas:[]};
         project.clips.push(clip);
+      }
+      for (const item of files.slice(1)) {
+        if (!project.clips.some(c=>c.file===item.file && c.size===item.size && c.sample===item.sample && c.modified===item.modified))
+          project.clips.push({...item,id:randomUUID(),duration:0,offset:0,start:0,end:0,cursor:0,notes:[],ideas:[]});
       }
       project.active = clip.id;
       this.save(session, project);
@@ -191,6 +196,7 @@ class VideoProjects {
       if (project.revision !== this.read(session).revision) fail("작업이 변경되었습니다. 다시 확인해 주세요.");
       project.clips = project.clips.filter(c => c.id !== id);
       this.forget(id);
+      if(project.montage?.cuts.some(c=>c.source===id)) {delete project.montage;delete project.montageIdea;}
       project.active = project.clips.at(-1)?.id || "";
       if (!project.active) {
         try { fs.unlinkSync(this.file(session)); } catch { fail("작업을 삭제할 수 없습니다."); }
@@ -234,7 +240,7 @@ class VideoProjects {
         clip.notes = clip.notes.filter(n => n.id !== payload.itemId);
         clip.ideas = clip.ideas.filter(n => n.id !== payload.itemId);
       } else if (action !== "video-select") fail("지원하지 않는 영상 요청입니다.");
-      if (action !== "video-edit" || payload.cursor == null) project.active = id;
+      if (action !== "video-metadata" && (action !== "video-edit" || payload.cursor == null)) project.active = id;
     }
     this.save(session, project);
     return this.view(session, project, action === "video-remove" ? project.active : id);

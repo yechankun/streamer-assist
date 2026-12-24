@@ -1,4 +1,5 @@
 // Real renderer, IPC and encrypted records. No external AI or account access.
+const {passage}=require('./ai-reader-check.cjs');
 const {app,dialog}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {waitFor,settleUI,assertLayout}=require('./layout-check.cjs');
 const {loadTestAdapters,fakeComponentManager}=require('./ai-test-adapters.cjs');
@@ -24,7 +25,7 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
     constructor(options){super({...options,components:fakeComponentManager(adapters),
       runtime:{snapshot:()=>({components:[],byId:{}}),pin:async()=>path.join(profile,'fixture.exe'),release:()=>{}},
       api:{listModels:async()=>[{id:'fixture-api'}],runApi:async({onText})=>{
-        if(stream){const current=stream;current.onText=onText;onText('stream begins');current.entered.resolve();await current.finish.promise;return{text:'stream finished'};}
+        if(stream){const current=stream;current.onText=onText;onText('stream begins');current.entered.resolve();await current.finish.promise;return{text:current.answer || 'stream finished'};}
         onText(responseText);return{text:responseText};
       }}
     });service=this;}
@@ -48,6 +49,8 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
       const request=session=>({functionId:'broadcast.summary',prompt:'방송을 요약해 주세요',scope:{sessionId:session.id,platform:'chzzk',from:0,to:180000}});
       const run=async session=>{const job=await call('ai-run',request(session));await service.jobs.get(job.id).completion;return job.id;};
       const beginDelete=async session=>{const date=new Date(session.startedAt+180000).toLocaleDateString('sv-SE');const catalog=await call('timeline-calendar',{sessionId:session.id,dates:[date]});deletion={entered:Promise.withResolvers(),answer:Promise.withResolvers()};const pending=raw('timeline-delete-dates',{sessionId:session.id,dates:[date],token:catalog.token});await deletion.entered.promise;return{pending,answer:deletion.answer};};
+      const anchor=longText.indexOf('결과 52 ');
+      const advance=async()=>{assert.equal(await js(passage,anchor,true),true);await settleUI(win);};
       const body=()=>js(()=>document.querySelector('.ai-result-reader')?.textContent);
       try{
         await call('ai-state');await service.componentsReady;await call('ai-provider-add',{providerId:'openai'});
@@ -57,8 +60,12 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
         await call('start',{title:'기록 중 미리보기',offset:180});const first=engine.current;
         await js(()=>window.assist.workspace('open',{id:'timeline'}));
         await waitFor(()=>js(()=>!!document.querySelector('[aria-label="타임라인 화면"]')),'timeline');
+        // The host intentionally skips AI notifications for hidden windows.
+        // Keep the transparent fixture visible to the host without taking focus.
+        if (!win.isVisible()) win.showInactive();
         await js(()=>[...document.querySelectorAll('.telemetry-tabs [role="tab"]')].find(el=>el.textContent==='AI 분석').click());
         await waitFor(()=>js(()=>!!document.querySelector('.ai-analysis-workspace')),'AI analysis');
+        await waitFor(()=>service.isObserved(),'AI reader subscribed to live results');
         await field('[aria-label="AI 분석 요청"]','방송의 반응을 요약해 주세요');
         await waitFor(()=>js(()=>document.querySelector('.ai-preview strong')?.textContent==='0 / 0건'),'empty preview');
         await check('newly recorded chat refreshes the already-open preview and enables analysis',async()=>{
@@ -113,10 +120,10 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
           assert.match(await js(()=>document.querySelector('.ai-result-details').textContent),/마커만 있는 방송/);
           assert.match(await js(()=>document.querySelector('.ai-result-details').textContent),/00:00:00.*00:03:00/);
         });
-        await check('canceling another analysis keeps the page and text currently being read',async()=>{
-          await click('[aria-label="다음 AI 결과 페이지"]');const before=await js(()=>({page:document.querySelector('.ai-page-controls span').textContent,text:document.querySelector('.ai-result-reader').textContent}));
+        await check('canceling another analysis keeps the scroll position and text currently being read',async()=>{
+          await advance();const before=await js(()=>({scroll:document.querySelector('.ai-result-reader').scrollTop,text:document.querySelector('.ai-result-reader').textContent}));
           consent=0;await click('.ai-submit-row .primary');await waitFor(()=>js(()=>!document.querySelector('.ai-submit-row .primary').disabled),'consent canceled');consent=1;
-          const after=await js(()=>({page:document.querySelector('.ai-page-controls span').textContent,text:document.querySelector('.ai-result-reader').textContent}));assert.deepEqual(after,before);
+          const after=await js(()=>({scroll:document.querySelector('.ai-result-reader').scrollTop,text:document.querySelector('.ai-result-reader').textContent}));assert.deepEqual(after,before);
         });
         const unrelated=await create('삭제를 취소할 다른 방송',true);await selectSession(marker);
         await check('canceling a different broadcast deletion does not stop streaming result updates',async()=>{
@@ -144,20 +151,19 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
         });
         await check('resizing and expanding metadata retain the current passage',async()=>{
           await field('[aria-label="저장된 AI 분석"]',b);await waitFor(async()=>(await body())?.includes('결과'),'reader fixture');
-          for(let i=0;i<3;i++)await click('[aria-label="다음 AI 결과 페이지"]');
-          const anchor=await js(()=>document.querySelector('.ai-result-reader pre').textContent.match(/결과 \d+/)?.[0]);assert.ok(anchor);
+          await advance();
           await click('.ai-result-details summary');win.setSize(1000,650);await settleUI(win);
-          assert.ok((await body()).includes(anchor),'the passage remains visible after reflow');
-          win.setSize(1240,850);await settleUI(win);assert.ok((await body()).includes(anchor),'restoring the size preserves the passage too');
+          assert.ok(await js(passage,anchor),'the passage remains visible after reflow');
+          win.setSize(1240,850);await settleUI(win);assert.ok(await js(passage,anchor),'restoring the size preserves the passage too');
         });
-        await check('a delayed delete cannot reset a different saved result or its page',async()=>{
+        await check('a delayed delete cannot reset a different saved result or its scroll position',async()=>{
           await field('[aria-label="저장된 AI 분석"]',a);await waitFor(async()=>(await body())?.includes('결과'),'delete fixture');
           const gate={entered:Promise.withResolvers(),release:Promise.withResolvers()};deleteGate=gate;
           await click('.ai-result-picker .text-button');await gate.entered.promise;
-          try{await field('[aria-label="저장된 AI 분석"]',b);await waitFor(async()=>(await body())?.includes('결과'),'other saved result');await click('[aria-label="다음 AI 결과 페이지"]');
-            const before=await js(()=>({id:document.querySelector('[aria-label="저장된 AI 분석"]').value,page:document.querySelector('.ai-page-controls span').textContent,text:document.querySelector('.ai-result-reader').textContent}));
+          try{await field('[aria-label="저장된 AI 분석"]',b);await waitFor(async()=>(await body())?.includes('결과'),'other saved result');await advance();
+            const before=await js(()=>({id:document.querySelector('[aria-label="저장된 AI 분석"]').value,scroll:document.querySelector('.ai-result-reader').scrollTop,text:document.querySelector('.ai-result-reader').textContent}));
             gate.release.resolve();await settleUI(win);await new Promise(resolve=>setTimeout(resolve,180));
-            const after=await js(()=>({id:document.querySelector('[aria-label="저장된 AI 분석"]').value,page:document.querySelector('.ai-page-controls span').textContent,text:document.querySelector('.ai-result-reader').textContent}));assert.deepEqual(after,before);
+            const after=await js(()=>({id:document.querySelector('[aria-label="저장된 AI 분석"]').value,scroll:document.querySelector('.ai-result-reader').scrollTop,text:document.querySelector('.ai-result-reader').textContent}));assert.deepEqual(after,before);
           }finally{gate.release.resolve();}
         });
         await check('a late state response cannot hide the current stop action',async()=>{
@@ -229,9 +235,89 @@ async function check(label,run){phase=label;try{await run();console.log('PASS: '
           assert.ok(!consentDetail.includes(previous.title));
           await call('stop',{sessionId:live.id});
         });
+        await check('Markdown, scrolling and the submitted analysis draft survive a pane switch',async()=>{
+          win.setContentSize(1410,930);
+          const prompt='두 방송의 주요 반응과 시간대별 채팅 변화를 표로 정리해 주세요. 다음 방송에 활용할 아이디어도 제안해 주세요.';
+          await field('[aria-label="AI 분석 기능"]','chat.reactions');
+          await field('[aria-label="AI 분석 요청"]',prompt);
+          await click('[aria-label="AI 분석 범위 변경"]');
+          await field('[aria-label="AI 분석 플랫폼"]','chzzk');
+          if(!await js(()=>!!document.querySelector('[aria-label="AI 분석 종료 시점"]')))await click('.ai-scope-options button');
+          await field('[aria-label="AI 분석 종료 시점"]','10');
+          await click('.ai-scope-dialog .primary');
+          const draft=()=>js(()=>({
+            preset:document.querySelector('[aria-label="AI 분석 기능"]').value,
+            prompt:document.querySelector('[aria-label="AI 분석 요청"]').value,
+            scope:document.querySelector('.ai-scope-summary span').textContent,
+            identity:document.querySelector('.ai-identity-control input').checked,
+          }));
+          const before=await draft();
+          assert.equal(before.preset,'chat.reactions');assert.equal(before.prompt,prompt);
+          assert.match(before.scope,/방송 2개.*치지직.*00:10:00/);
+          responseText=require('./fixtures/ai-report.cjs');
+          const pane=name=>js(name=>[...document.querySelectorAll('.telemetry-tabs [role="tab"]')].find(b=>b.textContent===name).click(),name);
+          await waitFor(()=>js(()=>document.querySelector('.ai-submit-row .primary')?.disabled===false),'report request ready');
+          const previous=service.latestJobId;
+          stream={entered:Promise.withResolvers(),finish:Promise.withResolvers(),answer:responseText};
+          await click('.ai-submit-row .primary');
+          await waitFor(()=>service.latestJobId!==previous,'report request');
+          const id=service.latestJobId;
+          try {
+            await stream.entered.promise;
+            await waitFor(async()=> (await body())?.includes('stream begins'),'report started');
+            await pane('개요');await waitFor(()=>js(()=>!document.querySelector('.ai-analysis-workspace')),'leave during request');
+            await pane('AI 분석');await waitFor(async()=> (await body())?.includes('stream begins'),'return during request');
+            assert.deepEqual(await draft(),before);assert.equal(service.latestJobId,id);
+            assert.ok(await js(()=>!!document.querySelector('.ai-submit-row .secondary')));
+          } finally {
+            stream.finish.resolve();
+            await service.jobs.get(id).completion;
+            stream=null;
+          }
+          const ready=()=>js(id=>document.querySelector('[aria-label="저장된 AI 분석"]')?.value===id&&
+            document.querySelectorAll('.ai-markdown table').length===2,id);
+          await waitFor(ready,'GFM tables');await settleUI(win);
+          assert.deepEqual(await js(()=>{
+            const el=document.querySelector('.ai-result-reader');
+            return [el.querySelectorAll('h2').length, el.querySelector('strong').textContent,
+              el.querySelectorAll('tbody tr').length, getComputedStyle(el.querySelector('tr td:last-child')).textAlign,
+              el.scrollHeight>el.clientHeight,el.scrollWidth<=el.clientWidth+1,el.scrollTop];
+          }),[3,'시청자가 직접 다음 행동을 정하는 순간',8,'right',true,true,0]);
+          const capture=async name=>{
+            if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS==='1')
+              fs.writeFileSync(path.join(__dirname,'../release/ai-markdown-'+name+'.png'),(await win.webContents.capturePage()).toPNG());
+          };
+          await capture('top');
+          const jump=()=>js(()=>{
+            const reader=document.querySelector('.ai-result-reader');
+            reader.scrollTop+=reader.querySelectorAll('h2')[1].getBoundingClientRect().top-reader.getBoundingClientRect().top-16;
+            return reader.scrollTop;
+          });
+          const scrolled=await jump();assert.ok(scrolled>0);await settleUI(win);
+          await pane('채팅 통계');await waitFor(()=>js(()=>!document.querySelector('.ai-analysis-workspace')),'pane closed');
+          await pane('AI 분석');await waitFor(ready,'submitted result selected');await settleUI(win);
+          await waitFor(()=>js(()=>!!document.querySelector('.ai-preview strong')),'preview restored');
+          assert.deepEqual(await draft(),before);
+          assert.equal(service.latestJobId,id);
+          const restored=await js(()=>document.querySelector('.ai-result-reader').scrollTop);
+          assert.ok(Math.abs(restored-scrolled)<=2,'scroll position after returning: '+restored+' vs '+scrolled);
+          await capture('restored');
+          win.setContentSize(900,650);await call('text-scale-set',{scale:150});await settleUI(win);
+          await assertLayout(win,'scrollable Markdown with enlarged text');
+          await capture('compact');
+          await call('text-scale-set',{scale:100});win.setSize(1240,850);await settleUI(win);
+          await js(()=>{const el=document.querySelector('.ai-result-reader');el.scrollTop=el.scrollHeight;});
+          await settleUI(win);
+          assert.ok(await js(()=>{const r=document.querySelector('.ai-result-reader');return r.querySelector('li:last-of-type code').getBoundingClientRect().bottom<=r.getBoundingClientRect().bottom;}));
+          await click('.ai-identity-control input');await field('[aria-label="AI 분석 요청"]','아직 전송하지 않은 질문');
+          const unsent=await draft();assert.notEqual(unsent.identity,before.identity);
+          await pane('개요');await waitFor(()=>js(()=>!document.querySelector('.ai-analysis-workspace')),'overview');
+          await pane('AI 분석');await waitFor(ready,'result with unsent draft');
+          assert.deepEqual(await draft(),unsent);assert.equal(service.latestJobId,id);
+        });
         await assertLayout(win,'AI analysis metadata and scope');
         if(failures.length)throw Error(failures.join('\n'));
-        console.log('PASS: live preview, marker-only analysis, applied scopes, saved result labels/scope/page, independent deletion cancellation and omission disclosure.');clearTimeout(timeout);app.quit();
+        console.log('PASS: live preview, marker-only analysis, applied scopes, saved result labels/scope/scroll, independent deletion cancellation and omission disclosure.');clearTimeout(timeout);app.quit();
       }catch(error){console.error(phase+': '+error.stack);clearTimeout(timeout);app.exit(1);}
     });
   });require('../electron/main.cjs');

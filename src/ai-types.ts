@@ -33,6 +33,9 @@ export type AiProvider = {
 };
 export type AiScope = { sessionId?: string; sessionIds?: string[]; platform?: string; dateFrom?: string; dateTo?: string; from?: number; to?: number };
 export type AiSessionSelection = "session" | "all" | string[];
+export type AiScopeFilters = { platform: string; dateFrom: string; dateTo: string; from: string; to: string };
+export type AiAnalysisDraft = AiScopeFilters & { functionId: string; prompt: string; includeIdentity: boolean };
+export type AiResultAnchor = { id: string; offset: number; inset?: number };
 export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarkers?: number; sampledMarkers?: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
 export type AiJob = {
   videoId?: string;

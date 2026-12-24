@@ -5,6 +5,8 @@ import { usePageActive } from "./activity";
 import { clamp, clock, extractShots, readClock, shotTimes, type Shot } from "./video-frames";
 import type { TimelineSession } from "./timeline-types";
 import "./video-editor.css";
+import { useDialogueReview } from "./video-dialogue";
+import { DraftStudio } from "./video-draft";
 
 type Props = {session?:TimelineSession; onSettings?:(id?:string)=>void};
 type Idea = {id:string; parentId?:string; start:number; end:number; question:string; model:string; createdAt:string; text:string; times:number[]; count:number};
@@ -29,6 +31,7 @@ export default function VideoEditor({session,onSettings,onProjects}:Props & {onP
   const [project,setProject] = useState<Project>();
   const [error,setError] = useState("");
   const [copiedPlan,setCopiedPlan] = useState(false);
+  const [assembly,setAssembly]=useState<"auto"|"settings"|false>(false);
   const [busy,setBusy] = useState(false);
   const active = usePageActive();
   const change:Change = async(action,payload={})=>{
@@ -67,22 +70,26 @@ export default function VideoEditor({session,onSettings,onProjects}:Props & {onP
         <button className="v-primary" onClick={open} disabled={busy}><Icon name="plus" size={16}/>{session ? "이 방송에 영상 추가" : "영상 파일 선택"}</button>
         <small>MP4 · MOV · WebM · MKV</small>
       </div> : <>
-      <div className="video-source">
+      {!assembly && <div className="video-source">
         <select aria-label="연결된 영상" value={clip.id} onChange={e=>void change("select",{clipId:e.target.value})}>
           {project.clips.map(row=><option key={row.id} value={row.id}>{row.name}{row.id !== clip.id && row.ideas ? " · 아이디어 "+row.ideas : ""}</option>)}
         </select>
         <button onClick={open} disabled={busy}><Icon name="plus" size={15}/>영상 추가</button>
+        <div className="vd-create">
+          <button className="v-primary v-auto-edit" title="이 회차에 추가한 영상 전체에서 하이라이트 찾기" disabled={busy||!clip.duration} onClick={()=>setAssembly("auto")}><Icon name="sparkles" size={15}/>자동 편집</button>
+          <button className="v-assemble" aria-label="편집할 영상과 구성 선택" title="편집할 영상과 구성 선택" disabled={busy||!clip.duration} onClick={()=>setAssembly("settings")}><Icon name="chevronDown" size={14}/></button>
+        </div>
         <span className="v-spacer"/>
         {(clip.ideas.length>0 || clip.notes.length>0) && <button className="v-quiet" title="메모와 편집 아이디어를 영상 시각 순으로 복사" onClick={()=>void copyPlan()}><Icon name="copy" size={14}/>{copiedPlan?"복사됨":"편집안 복사"}</button>}
         <button onClick={()=>void change("relink")} disabled={busy} className="v-quiet"><Icon name="link" size={14}/>다시 연결</button>
         <button onClick={()=>void change("remove")} disabled={busy} className="v-quiet" title="원본 파일은 PC에 유지됩니다">작업 삭제</button>
-      </div>
-      <Cut key={clip.url} {...{clip,change,session,onSettings,active}}/>
+      </div>}
+      <Cut assembly={assembly} leaveAssembly={()=>setAssembly(false)} key={clip.url} {...{clip,change,session,onSettings,active}}/>
     </>}
   </section>;
 }
 
-function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:Change;active:boolean}) {
+function Cut({clip,session,change,onSettings,active,assembly,leaveAssembly}:Props & {assembly:"auto"|"settings"|false;leaveAssembly:()=>void;clip:Clip;change:Change;active:boolean}) {
   const {state,refresh} = useAiState();
   const player=useRef<HTMLVideoElement>(null);
   const [cursor,setCursor]=useState(clip.cursor);
@@ -105,8 +112,13 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
   const draft=drafts[draftKey] ?? "";
   const setDraft=(text:string,key=draftKey)=>setDrafts(previous=>({...previous,[key]:text}));
   const [error,setError]=useState(""), [pending,setPending]=useState(false);
+  const approval=useDialogueReview(active);
+  const listening=useRef<AbortController|null>(null);
+  const [speechStatus,speechProgress]=useState("");
+  useEffect(()=>()=>listening.current?.abort(),[clip.url,start,end,active]);
   const [copied,setCopied]=useState(false);
   const [compose,setCompose]=useState(false);
+  const [draftId,setDraftId]=useState("");
   const [exported,setExported]=useState(false);
   useEffect(()=>{setExported(false);},[frames,excluded,draft,preset,parent]);
   const question=useRef<HTMLTextAreaElement>(null);
@@ -138,9 +150,10 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
   };
   useEffect(()=>()=>{savePosition();},[]);
   useEffect(()=>{if(compose)question.current?.focus();},[compose]);
+  useEffect(()=>{if(assembly){player.current?.pause();setDraftId("");}},[assembly]);
   useEffect(()=>{ if (!active) {player.current?.pause(); savePosition();} },[active]);
   useEffect(()=>{
-    if (!active || !duration || mediaError) return;
+    if (!active || !duration || mediaError || draftId || assembly) return;
     const controller=new AbortController();
     const signal=controller.signal;
     setFrameError(""); setFrames([]);
@@ -157,7 +170,7 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
       } catch(e){if(!signal.aborted)setFrameError(label(e));}
     },220);
     return ()=>{window.clearTimeout(timer);controller.abort();};
-  },[duration,clip.url,start,end,count,active,mediaError,retry]);
+  },[duration,clip.url,start,end,count,active,mediaError,retry,draftId,assembly]);
   useEffect(()=>{
     if (!current || !active) return;
     if (current.status==="completed" && !clip.ideas.some(row=>row.id===current.id) && (current.id===inFlight?.id || !inFlight)) {
@@ -171,13 +184,21 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
     setError("");setPending(true);
     try {
       player.current?.pause();
-      const result=await aiCall<{id?:string;saved?:boolean}>(local?"video-export":"video-run",{
+      const controller=listening.current=new AbortController();
+      const dialogue=local?undefined:await (await import("./video-speech")).listen(session?.id||"",
+        {source:clip.id,url:clip.url,start,end},controller.signal,(label,p)=>speechProgress(label+" · "+p+"%"));
+      controller.signal.throwIfAborted();
+      speechProgress("");
+      const args={
         sessionId:session?.id || "",clipId:clip.id,start,end,offset:clip.offset,
-        frames:sent,prompt:draft.trim() || presets[preset][1],parentId:parent || undefined,
-      });
+        frames:sent,dialogue,prompt:draft.trim() || presets[preset][1],parentId:parent || undefined,
+      };
+      const result:{id?:string;saved?:boolean}=local?await aiCall("video-export",args):await approval.send(args,[clip],controller.signal);
       if(result.saved)setExported(true);
       if(result.id){setInFlight({id:result.id,draftKey});await refresh();}
-    } catch(e){setError(label(e));} finally{setPending(false);}
+    } catch(e){
+      if(!listening.current?.signal.aborted && (e as Error).name!=="AbortError")setError(label(e));
+    } finally{listening.current=null;speechProgress("");setPending(false);}
   };
   const play = () => {
     const video=player.current;
@@ -231,7 +252,11 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
   };
   const readingIdea = selected && !compose && !activeJob(current?.status);
   const bindingName = binding?.binding && provider ? provider.name+" · "+binding.binding.model : "AI 연결";
-  return <div className="video-grid">
+  const idea=clip.ideas.find(row=>row.id===draftId);
+  return <>
+    {approval.dialog}
+    {(assembly || idea) && <DraftStudio key={assembly?"all":draftId} clipId={clip.id} sessionId={session?.id||""} itemId={assembly?"":draftId} auto={assembly==="auto"} canAnalyze={!!canSend} active={active} close={assembly?leaveAssembly:()=>setDraftId("")}/>}
+    <div className="video-grid" hidden={!!assembly||!!idea}>
     <div className="video-left">
       <div className="video-monitor">
         <video tabIndex={0} aria-label="영상 미리보기" title="스페이스바로 재생 또는 일시 정지 · 방향키로 이동 · I와 O로 구간 선택"
@@ -327,7 +352,10 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
           </article>
         </div>}
         {readingIdea ?
-          <div className="v-composer"><button className="v-primary" onClick={()=>{setParent("");setCompose(true);}}><Icon name="plus" size={15}/>새 아이디어</button></div> :
+          <div className="v-composer v-idea-options">
+            <button onClick={()=>{setParent("");setCompose(true);}}><Icon name="plus" size={15}/>새 아이디어</button>
+            <button className="v-primary v-make-draft" disabled={!duration||!!mediaError} onClick={()=>{player.current?.pause();setDraftId(selected.id);}}><Icon name="play" size={15}/>이대로 편집</button>
+          </div> :
         <div className={selected ? "v-composer" : "v-composer v-initial"}>
           <div className="v-row">
             {canSend ? <button className="v-quiet v-model" aria-label={"영상 편집 AI 설정 · " + bindingName} onClick={settings} title={bindingName+" · 영상 편집 AI 설정"}><Icon name="settings" size={13}/>{bindingName}</button>
@@ -355,14 +383,15 @@ function Cut({clip,session,change,onSettings,active}:Props & {clip:Clip;change:C
           {!parent && <div className="v-actions v-presets">{presets.map(([name,prompt],i)=><button key={name} title={prompt} aria-pressed={i===preset} disabled={pending||running} onClick={()=>setPreset(i)}>{name}</button>)}</div>}
           <textarea ref={question} aria-label="영상 편집 요청" maxLength={1200} rows={2} placeholder={parent?"이어서 질문하세요":presets[preset][1]} value={draft} disabled={pending||running} onChange={e=>setDraft(e.target.value)}/>
           {error && <div className="video-warning" role="alert">{error}</div>}
-          {running ? <button onClick={()=>void aiCall("ai-cancel",{id:state.job!.id}).catch(e=>setError(label(e)))} disabled={!current}>{current?"분석 중 · 취소":"다른 AI 작업 진행 중"}</button>
+          {pending && speechStatus ? <button onClick={()=>listening.current?.abort()}>{speechStatus} · 취소</button>
+            : running ? <button onClick={()=>void aiCall("ai-cancel",{id:state.job!.id}).catch(e=>setError(label(e)))} disabled={!current}>{current?"분석 중 · 취소":"다른 AI 작업 진행 중"}</button>
             : canSend ? <button className="v-primary" onClick={()=>void submit()} disabled={!sent.length||pending||!!mediaError||!!(parent&&!draft.trim())}>
               <Icon name="sparkles" size={16}/>{pending?"전송 확인 중":sent.length+"장으로 "+(parent?"이어 묻기":"분석하기")}</button>
             : <button className="v-primary" onClick={settings}>{binding?.available ? hasVision ? "이미지 지원 AI 설정" : "AI 연결 모듈 업데이트" : "영상 분석 AI 연결"}</button>}
         </div>}
       </>}
     </aside>
-  </div>;
+  </div></>;
 }
 
 function BroadcastTrack({session,clip,cursor,seek}:{session:TimelineSession;clip:Clip;cursor:number;seek:(n:number)=>void}) {
