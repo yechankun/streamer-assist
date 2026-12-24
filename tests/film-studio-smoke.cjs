@@ -60,7 +60,7 @@ export default {
 </film>`;
 const verdict='<verdict>{"about":"열기구","stop":null,"fun":50,"slop":20,"professional":40,"against":"","problems":[{"at":[1,2],"weight":"중간","what":"막대가 뜻 없이 자란다","why":"무엇을 세는지 알 수 없다"}],"keep":["하늘"]}</verdict>';
 const {ClaudeTalk}=require("../electron/studio/talk.cjs"),asked=[];
-let offered=0;
+let offered=0,hold;
 const ideas=[
   ["해보다 먼저","열기구가 산을 넘기 전에 해가 먼저 질까요? 점수가 오를 때마다 해는 한 뼘씩 내려갑니다. 마지막 능선에서 둘 중 하나가 사라집니다.","한 번도 끊지 않는 긴 화면. 음악 없이 바람 소리로 시작해 해가 닿는 순간에만 화음이 들어옵니다.","해와 열기구가 같은 능선에서 만나는 판은 이번 3라운드뿐입니다.","2,8,12"],
   ["조종사는 말이 없다","24초 동안 아무도 말하지 않습니다. 그런데 열기구가 두 번 멈칫합니다. 그때 조종사가 무엇을 봤는지 거꾸로 찾아갑니다.","멈칫한 순간마다 화면이 되감기고, 자막은 질문 하나만 남깁니다.","조종사가 두 번 고도를 낮춘 까닭이 화면 구석에 그대로 남아 있습니다.","4,10,15"],
@@ -84,6 +84,7 @@ ClaudeTalk.prototype.send=async function({text,images=[]}){
   }
   assert.ok(!this.web,"the one who searches never sees the recording");
   if(/<kind>서너 문장/.test(text))return "<kind>열기구를 타는 풍경 영상</kind>";
+  if(/source 8–12초/.test(text))await hold;
   if(/컨셉 4가지를 제안해/.test(text))return '<look of="source" at="8,12"/>';
   if(/source 8–12초/.test(text)){
     const batch=++offered;
@@ -292,9 +293,28 @@ app.once("browser-window-created",(_e,win)=>{
       await fits("trends");
       await js(()=>document.querySelector(".vt-shelf details").open=true);await fits("an opened trend");await shot("video-trends");
       await js(()=>document.querySelector(".vt-shelf details").open=false);
-      await click(".vt-shelf .v-primary");assert.equal(await origin(),"chosen");
+      // The button does what it says, and it is clear what it is doing and from what.
+      phase="concepts from a chosen trend";let go;hold=new Promise(done=>{go=done;});
+      const agreed=dialogs.length,panel=()=>js(()=>document.querySelector(".vs-work")?.innerText||"");
+      agree=0;await click(".vt-shelf .v-primary");await waitFor(()=>dialogs.length===agreed+1,"consent for a chosen trend");
+      await settleUI(win);assert.ok(await js(()=>!!document.querySelector(".vt-shelf")),"declining changes nothing");
+      agree=1;await until(".vt-shelf .v-primary");await click(".vt-shelf .v-primary");
+      await waitFor(async()=>/방송 장면 확인: 00:00:08, 00:00:12/.test(await panel()),"what was looked at is shown",20000);
+      assert.match(dialogs.at(-1).detail,/^참고할 트렌드: 같은 자리 두 번 보기\n영상 길이: 1–2분/);
+      assert.match(await panel(),/컨셉 구상 중[\s\S]*초째[\s\S]*참고 트렌드: 같은 자리 두 번 보기 · 길이 1–2분[\s\S]*전에 훑어본 방송 장면/);
+      assert.match(await js(()=>document.querySelector(".vs-batch").innerText),/^전에 제안받은 컨셉/,"older offers are not taken for the new ones");
+      assert.equal(await js(()=>document.querySelector(".vs-studio").scrollTop),0,"the progress is in sight");
+      await fits("concepts being thought up",[[900,650,1.5]]);await shot("video-thinking");
+      await js(()=>[...document.querySelectorAll(".video-tabs button")].find(b=>b.textContent==="트렌드").click());await settleUI(win);
+      assert.match(await panel(),/같은 자리 두 번 보기/);go();hold=undefined;
+      await until(".vs-outcome button");assert.match(await js(()=>document.querySelector(".vs-outcome").innerText),/컨셉 4개를 제안받았습니다/);
+      await fits("what came of it");await shot("video-outcome");
+      await click(".vs-outcome button");await waitFor(async()=>(await cards()).length>0,"the offers open");
+      assert.equal(await js(()=>document.querySelector(".vs-outcome")),null);
+      assert.match(await js(()=>document.querySelector(".vs-batch").innerText),/제안받은 컨셉 4개[\s\S]*참고 트렌드: 같은 자리 두 번 보기/);
+      assert.equal(await origin(),"chosen");
+      assert.ok(await js(()=>{const a=document.querySelector(".vs-batch").getBoundingClientRect(),b=document.querySelector(".vs-studio").getBoundingClientRect();return a.top>=b.top-1&&a.bottom<b.bottom;}),"and are in sight");
       await shot("video-ask-chosen");
-      await click(".vs-offer");phase="concepts from a chosen trend";
       await waitFor(async()=>/ 3$/.test((await cards())[0].title)&&await idle(),"concepts from a chosen trend",40000);
       assert.match(wishes().at(-1).text,/1\. 같은 자리 두 번 보기[\s\S]*사용자가 직접 고른 것/);assert.ok(!/모든 말에 효과음/.test(wishes().at(-1).text));
       assert.deepEqual((await cards())[0].trends,["같은 자리 두 번 보기"]);assert.equal(searches(),2);

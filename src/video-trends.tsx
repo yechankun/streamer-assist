@@ -3,7 +3,7 @@ import { Icon } from "./icons";
 
 type Sighting = {at:string;text:string;source:string;date:string;when:string;state:string};
 export type Trend = {id:string;title:string;seen:Sighting[]};
-type Props = {trends:Trend[];chosen:string[];choose:(ids:string[])=>void;busy:boolean;ready:boolean;idle:boolean;wait:string;
+type Props = {trends:Trend[];chosen:string[];fresh:string[];choose:(ids:string[])=>void;busy:boolean;ready:boolean;idle:boolean;wait:string;
   study:(about:string,after:()=>void)=>void;read:(trend:Trend,index:number)=>void;forget:(trend:Trend)=>void;use:()=>void};
 const monthOf = (at:string) => {const day=new Date(at);return day.getFullYear()+"년 "+(day.getMonth()+1)+"월";};
 const dayOf = (at:string) => new Date(at).toLocaleDateString("ko-KR",{dateStyle:"medium"});
@@ -11,7 +11,7 @@ const dayOf = (at:string) => new Date(at).toLocaleDateString("ko-KR",{dateStyle:
 const course = (seen:Sighting[]) => seen.map(row=>row.state).reverse().filter((state,i,all)=>state && state!==all[i-1]).slice(-4).join(" → ");
 
 // Trends kept from every search, as they stand now or as they stood in a month.
-export function TrendShelf({trends,chosen,choose,busy,ready,idle,wait,study,read,forget,use}:Props) {
+export function TrendShelf({trends,chosen,fresh,choose,busy,ready,idle,wait,study,read,forget,use}:Props) {
   const [about,setAbout] = useState(""), [find,setFind] = useState(""), [month,setMonth] = useState("");
   const months = [...new Set(trends.flatMap(trend=>trend.seen.map(row=>row.at)).sort().reverse().map(monthOf))];
   const shown = trends.flatMap(trend=>{
@@ -38,7 +38,7 @@ export function TrendShelf({trends,chosen,choose,busy,ready,idle,wait,study,read
       <ul>{shown.map(({trend,from,seen})=><li key={trend.id} data-picked={chosen.includes(trend.id)||undefined}>
         <label className="vs-name">
           <input type="checkbox" checked={chosen.includes(trend.id)} onChange={()=>choose(chosen.includes(trend.id) ? chosen.filter(id=>id!==trend.id) : [...chosen,trend.id])}/>
-          <strong>{trend.title}</strong>
+          <strong>{trend.title}</strong>{fresh.includes(trend.id) && <em>방금 조사</em>}
         </label>
         <p className="vt-course">{course(seen) && <b>{course(seen)}</b>}{seen[0].when && <span>{seen[0].when}</span>}</p>
         <details>
@@ -54,7 +54,7 @@ export function TrendShelf({trends,chosen,choose,busy,ready,idle,wait,study,read
       {!!chosen.length && <div className="vs-line vs-go">
         <span>{trends.filter(row=>chosen.includes(row.id)).map(row=>row.title).join(", ")}</span><span className="v-spacer"/>
         <button onClick={()=>choose([])}>선택 해제</button>
-        <button className="v-primary" onClick={use}>고른 {chosen.length}개로 컨셉 받기</button>
+        <button className="v-primary" disabled={busy||!ready} onClick={use}>{wait || "고른 "+chosen.length+"개로 컨셉 받기"}</button>
       </div>}
     </section>}
   </>;

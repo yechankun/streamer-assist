@@ -37,10 +37,12 @@ export type AiScopeFilters = { platform: string; dateFrom: string; dateTo: strin
 export type AiAnalysisDraft = AiScopeFilters & { functionId: string; prompt: string; includeIdentity: boolean };
 export type AiResultAnchor = { id: string; offset: number; inset?: number };
 export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarkers?: number; sampledMarkers?: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
-export type AiFilmWork = { film?: number; stage?: string; progress?: number; title?: string; about?: string; round?: number; turn?: number; url?: string; id?: string; error?: string };
+export type WorkStep = { at: string; text: string };
+export type WorkBasis = { from?: "chosen" | "library" | "search" | "none"; titles?: string[]; count?: number; seconds?: [number, number]; brief?: string; study?: string };
+export type AiFilmWork = { film?: number; stage?: string; progress?: number; title?: string; about?: string; round?: number; turn?: number; url?: string; id?: string; error?: string; steps?: WorkStep[] };
 export type AiJob = {
   videoId?: string;
-  work?: { stage?: string; progress?: number; filmId?: string; films?: AiFilmWork[] };
+  work?: { stage?: string; progress?: number; filmId?: string; films?: AiFilmWork[]; steps?: WorkStep[]; basis?: WorkBasis; result?: { concepts?: number; films?: number; trends?: string[]; again?: number; parts?: boolean } };
   id: string; status: "preparing" | "running" | "completed" | "canceled" | "failed";
   providerId: string; providerName?: string; model: string; mode?: AiMode; effort?: string; text?: string; error?: string;
   preview?: AiPreview; createdAt?: number | string; prompt?: string; scope?: AiScope; usage?: AiUsage; cost?: AiCost | null;

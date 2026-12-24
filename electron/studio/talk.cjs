@@ -40,7 +40,10 @@ class ClaudeTalk{
     try{event=JSON.parse(text);}catch{return;}
     if(event.type==="rate_limit_event")this.onLimit?.(event.rate_limit_info);
     if(event.type==="assistant"&&!event.error)
-      for(const part of event.message?.content||[])if(part.type==="text")this.said+=part.text;
+      for(const part of event.message?.content||[]){
+        if(part.type==="text")this.said+=part.text;
+        if(part.type==="tool_use"&&part.input?.query)this.onSearch?.(String(part.input.query));
+      }
     if(event.type==="user"&&this.web)
       for(const [url] of JSON.stringify(event.message?.content||"").matchAll(/https:\/\/[^\s"'<>\\)\]]+/g))this.seen.add(url);
     if(event.type!=="result")return;

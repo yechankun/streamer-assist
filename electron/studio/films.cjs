@@ -22,6 +22,8 @@ const gist=text=>{
 };
 const stamp=s=>[Math.floor(s/3600),Math.floor(s/60)%60,Math.floor(s%60)].map(n=>String(n).padStart(2,"0")).join(":");
 
+const span=([a,b])=>a%60||b%60?a+"–"+b+"초":a/60+"–"+b/60+"분";
+
 // One request is one of four things: look up editing trends, offer concepts,
 // make chosen ones, or change a finished film. Offers take their trends from a
 // new `search`, the whole `library`, the listed entries, or `none`.
@@ -179,6 +181,7 @@ class Films{
         .catch(error=>{throw /ENOSPC/.test(error.message)?Error("저장할 공간이 부족해 멈췄습니다. 만들던 파일은 지웠습니다."):/EACCES|EPERM|EROFS/.test(error.message)?Error("이 폴더에 저장할 수 없습니다. 다른 폴더를 골라 주세요."):
           signal.aborted||/[가-힣]/.test(error.message)?error:Error("편집 재료를 만들지 못했습니다. 메모리를 많이 쓰는 다른 프로그램을 닫고 다시 시도해 주세요. ("+error.message.slice(0,200)+")");});
       this.handed.set(film.id,folder);
+      report({stage:"parts",progress:1,filmId:film.id,films:[],result:{parts:true}});
     }});
   }
   request(){return {functionId:"broadcast.video"};}
@@ -196,12 +199,14 @@ class Films{
     // with the same connection; asking again would only be another click.
     // Looking up trends sends nothing of the recording, only what was typed.
     if(!studying&&(!chosen.length||chosen.some(c=>c.signature!==signature))){
+      const named=Array.isArray(wanted.trends)?(await this.library.read()).filter(t=>wanted.trends.includes(t.id)).map(t=>t.title):[];
       const missing=(await this.materials.missing()).length?megabytes:0,ears=this.speech.missing(),who=provider.name+" · "+config.model;
       const {response,checkboxChecked}=await dialog.showMessageBox(caller,{type:"question",title:"영상 만들기",buttons:["취소",film||chosen.length?"만들기":"제안받기"],defaultId:0,cancelId:0,
         ...(ears?.faster?{checkboxLabel:"말을 더 정확하고 빠르게 받아쓰기 (NVIDIA 그래픽카드 사용, "+ears.faster+"MB)",checkboxChecked:false}:{}),
         message:film?who+"에게 “"+film.title+"” 수정을 맡길까요?":chosen.length?who+"에게 고른 영상 "+chosen.length+"편의 편집을 맡길까요?":
           who+"에게 방송을 보여 주고 컨셉을 제안받을까요?",
         detail:[
+          film||chosen.length?"":[named.length?"참고할 트렌드: "+named.join(", "):"","영상 길이: "+span(wanted.seconds),wanted.brief?"바라는 점: "+wanted.brief.slice(0,200):""].filter(Boolean).join("\n"),
           "방송 전체("+stamp(clip.duration/1000)+")를 고르게 뽑은 장면과 소리 크기, 종류를 보냅니다. AI가 더 볼 장면과 들을 곳을 고르면 그 장면과, 이 PC에서 받아쓴 그 부분의 말을 보냅니다. 고른 컨셉을 만드는 동안에는 완성 영상의 화면도 보냅니다.",
           "화면에 보이는 채팅과 개인정보도 함께 보입니다. 원본 파일, 음성, 파일 경로와 이름은 보내지 않습니다.",
           film||chosen.length||wanted.trends!=="search"?"":"요즘 유튜브에서 어떤 편집이 통하는지는 AI가 웹 검색으로 찾아봅니다. 검색하는 쪽에는 어떤 종류의 방송인지만 알려 줍니다.",
@@ -225,7 +230,13 @@ class Films{
     return service.startWork(this.request(),{videoId:clip.id,work:job=>this.work({...job,clip,session,valid,wanted:given.wanted,signature:given.signature})});
   }
   async work({signal,talk,report,job,clip,session,valid,wanted,signature}){
-    const studying=wanted.study!==undefined,state={stage:studying?"trends":"materials",progress:0,films:[]},tell=change=>report(Object.assign(state,change));
+    const studying=wanted.study!==undefined,state={stage:studying?"trends":"materials",progress:0,films:[],...(studying?{basis:{study:wanted.study}}:{})};
+    // What was done is kept as a short list; everything else is only the latest.
+    const note=(row,{did,...value})=>{
+      Object.assign(row,value);
+      if(did)row.steps=[...row.steps||[],{at:new Date().toISOString(),text:did}].slice(-limits.steps);
+    };
+    const tell=change=>{note(state,change);report(state);};
     const folder=this.folder(clip.id),desk=path.join(folder,"work-"+job.id);
     let sounds,bench;
     this.working=job.id;
@@ -235,8 +246,9 @@ class Films{
       for(const name of await fs.promises.readdir(folder))if(name.startsWith("work-")&&name!==path.basename(desk))await fs.promises.rm(path.join(folder,name),{recursive:true,force:true}).catch(()=>{});
       if(studying){
         const studio=new Studio({directory:desk,talk,signal,report:tell}),known=(await this.library.read()).map(latest);
-        await this.library.learn(await studio.study(wanted.study?"이것을 알고 싶습니다.\n"+wanted.study:"인터넷 방송을 편집한 영상 전반에서 지금 통하는 편집을 알고 싶습니다.",known));
-        return;
+        const now=new Date(),all=await this.library.learn(await studio.study(wanted.study?"이것을 알고 싶습니다.\n"+wanted.study:"인터넷 방송을 편집한 영상 전반에서 지금 통하는 편집을 알고 싶습니다.",known),now);
+        const fresh=all.filter(t=>t.seen[0].at===now.toISOString());
+        return tell({result:{trends:fresh.map(t=>t.id),again:fresh.filter(t=>t.seen.length>1).length}});
       }
       await this.materials.fetch(signal,progress=>tell({progress}));
       await this.speech.fetch(signal,wanted.faster);
@@ -248,7 +260,7 @@ class Films{
         report:({film,version,...value})=>{
           if(film===undefined)return tell(value);
           const row=state.films[film];
-          Object.assign(row,value);
+          note(row,value);
           if(version)row.url=this.link(clip.id,version.file);
           tell({});
         }});
@@ -260,7 +272,7 @@ class Films{
       }else if(wanted.picks.length){
         const offered=(await this.offers(clip).read()).concepts;
         concepts=wanted.picks.map(id=>offered.find(c=>c.id===id)||moved());
-      }else return await this.offer({studio,clip,valid,wanted,signature});
+      }else return tell({result:{concepts:await this.offer({studio,clip,valid,wanted,signature,tell})}});
       state.films=concepts.map(c=>({title:c.title,about:c.pitch||gist(c.text),stage:"make"}));
       tell({stage:"films"});
       const waiting=concepts.map((_,i)=>i),errors=[];
@@ -281,6 +293,7 @@ class Films{
       };
       await Promise.all(Array.from({length:Math.min(limits.together,concepts.length)},one));
       if(errors.length===concepts.length)throw errors[0];
+      tell({result:{films:concepts.length-errors.length}});
     }finally{
       this.working="";
       sounds?.close();
@@ -289,14 +302,19 @@ class Films{
       await fs.promises.rm(desk,{recursive:true,force:true,maxRetries:5,retryDelay:300}).catch(()=>{});
     }
   }
-  async offer({studio,clip,valid,wanted,signature}){
+  async offer({studio,clip,valid,wanted,signature,tell=()=>{}}){
     const shelf=this.offers(clip),kept=await shelf.read().catch(()=>({concepts:[]})),{trends:from}=wanted;
     const chose=Array.isArray(from),search=from==="search",all=from==="none"?[]:(await this.library.read()).map(latest);
-    const {found,concepts}=await studio.propose({...wanted,search,chose,earlier:kept.concepts,
-      trends:chose?from.map(id=>all.find(t=>t.id===id)||moved()):all,learn:async rows=>(await this.library.learn(rows)).map(latest)});
+    const trends=chose?from.map(id=>all.find(t=>t.id===id)||moved()):all;
+    // Shown while waiting, and kept with what came of it.
+    const basis={from:chose?"chosen":from,titles:chose?trends.map(t=>t.title):[],count:trends.length,seconds:wanted.seconds,brief:wanted.brief};
+    tell({basis});
+    const {found,concepts}=await studio.propose({...wanted,search,chose,earlier:kept.concepts,trends,
+      learn:async rows=>(await this.library.learn(rows)).map(latest)});
     valid();
     const createdAt=new Date().toISOString(),missed=search&&!found.length;
-    await shelf.write({concepts:[...concepts.map(c=>({...c,id:randomUUID(),createdAt,missed,signature})),...kept.concepts].slice(0,limits.offered)});
+    await shelf.write({concepts:[...concepts.map(c=>({...c,id:randomUUID(),createdAt,missed,signature,basis})),...kept.concepts].slice(0,limits.offered)});
+    return concepts.length;
   }
   // Each version takes the place of the one before as soon as it is finished, so
   // a crash, a cancelled job or a power cut never costs more than the last step.

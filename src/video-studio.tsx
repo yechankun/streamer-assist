@@ -1,35 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { activeJob, aiCall, useAiState } from "./ai-common";
 import { Icon } from "./icons";
 import { clock } from "./video-frames";
 import { TrendShelf, type Trend } from "./video-trends";
-import type { AiFilmWork } from "./ai-types";
+import { Batch, basisText, lengths, lengthText, Outcome, outcome, WorkPanel } from "./video-progress";
+import type { WorkBasis } from "./ai-types";
 import "./video-studio.css";
 
 type Film = {id:string;title:string;about:string;duration:number;model:string;createdAt:string;url:string;draft:boolean;handed:boolean};
 type Concept = {
   id:string;title:string;pitch:string;style:string;fit:string;strip:string;at:number[];seconds:[number,number];
-  trends:{title:string;source:string;date:string}[];missed:boolean;made:boolean;createdAt:string;
+  trends:{title:string;source:string;date:string}[];missed:boolean;made:boolean;createdAt:string;basis?:WorkBasis;
 };
 export type View = {title:string;url:string};
 type Shelf = {films:Film[];concepts:Concept[];trends:Trend[];trouble:string;most:number};
 export type Tab = "films"|"trends"|"notes";
 type Props = {sessionId:string;clip:{id:string;url:string;duration:number};model:string;ready:boolean;active:boolean;tab:Tab;open:(tab:Tab)=>void;settings:()=>void;
   view?:View;show:(view?:View)=>void;seek:(at:number)=>void};
-const lengths:[string,number,number][] = [["30초–1분",30,60],["1–2분",60,120],["3–5분",180,300]];
-const stages:Record<string,string> = {
-  materials:"필요한 도구 준비 중",survey:"방송 전체를 살펴보는 중",trends:"유튜브에서 편집 트렌드 조사 중",concepts:"이 방송에 맞는 컨셉 구상 중",films:"영상 만드는 중",
-  make:"편집 중",render:"영상 파일 만드는 중",watch:"처음 보는 눈으로 검토 중",revise:"고치는 중",compare:"더 나은 판 고르는 중",
-  version:"검토 결과 읽는 중",parts:"편집 재료 정리 중",done:"완성",failed:"만들지 못했습니다",
-};
-const progressText = ({stage="",progress,round,turn}:AiFilmWork) => {
-  const parts=[stages[stage]||"준비 중"];
-  if (round && round>1 && ["make","revise","render","watch","version"].includes(stage)) parts.push(round+"판");
-  if (progress!=null && ["materials","survey","render","watch","parts"].includes(stage)) parts.push(Math.floor(progress*100)+"%");
-  else if (turn && ["make","revise"].includes(stage)) parts.push(turn+"턴");
-  return parts.join(" · ");
-};
-const lengthText = ([from,to]:[number,number]) => lengths.find(row=>row[1]===from&&row[2]===to)?.[0] || from+"–"+to+"초";
 const label = (error:unknown) => (error as Error).message || "영상을 만들지 못했습니다.";
 
 export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,view,show,seek}:Props) {
@@ -42,6 +29,8 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
   const [error,setError] = useState(""), [job,setJob] = useState("");
   const [fixing,setFixing] = useState(""), [wish,setWish] = useState("");
   const [saved,setSaved] = useState("");
+  const [seen,setSeen] = useState(""), [goal,setGoal] = useState("");
+  const box = useRef<HTMLElement>(null);
   const args = {sessionId,clipId:clip.id};
   const current = state.job?.videoId===clip.id && state.job.work ? state.job : null;
   const running = activeJob(state.job?.status);
@@ -62,6 +51,19 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
     }
   },[current?.id,current?.status,job]);
 
+  // Another tab begins at its top, unless something in it was asked for.
+  useEffect(()=>{
+    const found=goal && box.current?.querySelector(goal);
+    if (found) found.scrollIntoView({block:"start"});
+    else if (box.current) box.current.scrollTop=0;
+    if (goal) setGoal("");
+  },[tab]);
+  const visit = (to:Tab,selector:string) => {
+    setSeen(state.job!.id);
+    if (to!==tab) {setGoal(selector);open(to);}
+    else requestAnimationFrame(()=>box.current?.querySelector(selector)?.scrollIntoView({block:"start"}));
+  };
+
   const start = async(wanted:Record<string,unknown>,after:()=>void) => {
     if (pending || running || !shelf) return;
     setError("");setPending(true);
@@ -70,11 +72,16 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
       if (!asked.ticket) return;
       const started=await aiCall<{id:string}>("video-films-run",{...args,ticket:asked.ticket});
       setJob(started.id);after();
+      if (box.current) box.current.scrollTop=0;
       await refresh();
     } catch(e) {setError(label(e));}
     finally {setPending(false);}
   };
-  const act = async(name:string,film:Film) => {
+  const propose = (from:string|string[]) => {
+    const [,low,high]=lengths[length];
+    void start({seconds:[low,high],brief,trends:from},()=>{setPicks([]);if (Array.isArray(from)) setSource("chosen");open("films");});
+  };
+  const act = async(name:string,film:{id:string;url?:string}) => {
     setError("");
     try {
       const result=await aiCall<{films?:Film[];saved?:boolean;id?:string}>("video-films-"+name,{...args,filmId:film.id});
@@ -107,7 +114,9 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
   const origin = origins.some(([id])=>id===source) ? source : chosen.length ? "chosen" : trends.length ? "library" : "search";
   // Whatever arrived last is what the user came back to see.
   const filmsFirst = !!shelf?.films.length && (!concepts.length || shelf.films[0].createdAt>concepts[0].createdAt);
-  const latest = concepts.filter(row=>row.createdAt===concepts[0].createdAt), earlier = concepts.slice(latest.length);
+  const batches = [...new Set(concepts.map(row=>row.createdAt))].map(at=>concepts.filter(row=>row.createdAt===at)), [latest,...earlier] = batches;
+  const ended = current && !running && seen!==current.id ? outcome(current) : "", result = current?.work?.result;
+  const fresh = !running && result?.trends || [];
   const card = (concept:Concept) => <li key={concept.id} data-picked={picks.includes(concept.id)||undefined}>
     <div className="vs-strip">
       <img src={"data:image/jpeg;base64,"+concept.strip} alt="이 컨셉이 쓰려는 장면"/>
@@ -133,27 +142,21 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
     <video preload="metadata" muted tabIndex={-1} src={url}/><Icon name="play" size={18}/>
   </button>;
 
-  return <section className="vs-studio" aria-label={tab==="trends" ? "트렌드" : "영상 만들기"} hidden={tab==="notes"}>
-    {error && <div className="video-warning" role="alert">{error}<button onClick={()=>setError("")}>닫기</button></div>}
-    {current && running ? <div className="vs-work" role="status">
-      <div className="vs-line">
-        <strong>{progressText(current.work!)}</strong><span className="v-spacer"/>
-        <button onClick={cancel}>취소</button>
-      </div>
-      {rows.length ? <ul>{rows.map((row,i)=><li key={i}>
-        <div className="vs-work-row">
-          {row.url && row.stage!=="done" && row.stage!=="failed" && watch(row.title+" 초안",row.url)}
-          <div><strong>{row.title}</strong><span>{progressText(row)}</span><small>{row.stage==="failed" ? row.error : row.about}</small></div>
-        </div>
-      </li>)}</ul> : <progress aria-label="진행" value={["materials","survey","parts"].includes(current.work!.stage||"") ? current.work!.progress||0 : undefined}/>}
-      <small>다른 작업을 하셔도 됩니다. 앱을 켜 두면 계속 만듭니다.</small>
-    </div> : ready ? tab!=="trends" && <form className="vs-ask" onSubmit={e=>{e.preventDefault();const [,from,to]=lengths[length];void start({seconds:[from,to],brief,trends:origin==="chosen" ? chosen : origin},()=>setPicks([]));}}>
+  return <section ref={box} className="vs-studio" aria-label={tab==="trends" ? "트렌드" : "영상 만들기"} hidden={tab==="notes"}>
+    {(error || ended) && <div className="vs-notices">
+      {error && <div className="video-warning" role="alert">{error}<button onClick={()=>setError("")}>닫기</button></div>}
+      {ended && <Outcome text={ended} close={()=>setSeen(current!.id)} label={result?.parts ? "재료 폴더 열기" : undefined} open={
+        current!.status!=="completed" ? undefined : result?.concepts ? ()=>visit("films",".vs-choices") : result?.films ? ()=>visit("films",".vs-films")
+        : result?.trends ? ()=>visit("trends",".vt-shelf") : result?.parts ? ()=>void act("folder",{id:current!.work!.filmId!}) : undefined}/>}
+    </div>}
+    {current && running ? <WorkPanel {...{job:current,cancel,watch}}/> : ready ? tab!=="trends" && <form className="vs-ask" onSubmit={e=>{e.preventDefault();propose(origin==="chosen" ? chosen : origin);}}>
       {!concepts.length && <p>AI가 방송 전체를 보고 이 방송에 맞는 컨셉을 제안합니다. 고르면 그대로 영상을 만듭니다. 요즘 통하는 편집은 유튜브에서 새로 조사하거나, 트렌드 탭에 모아 둔 것을 참고합니다.</p>}
       <textarea aria-label="원하는 영상" rows={2} maxLength={2000} disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}
         placeholder="바라는 점이 있으면 적어 주세요 (선택)"/>
       <div className="vs-line">
         <label>길이 <select value={length} disabled={busy} onChange={e=>setLength(Number(e.target.value))}>{lengths.map(([name],i)=><option key={name} value={i}>{name}</option>)}</select></label>
         <label>트렌드 <select value={origin} disabled={busy} onChange={e=>setSource(e.target.value)}>{origins.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+        {origin==="chosen" && <p className="vs-basis">{basisText({from:"chosen",titles:trends.filter(row=>chosen.includes(row.id)).map(row=>row.title)})} <button type="button" className="v-link" onClick={()=>open("trends")}>바꾸기</button></p>}
         <button type="button" className="v-quiet v-model" title={model+" · 영상 편집 AI 설정"} aria-label={"영상 편집 AI 설정 · "+model} onClick={settings}><Icon name="settings" size={13}/>{model}</button>
         <button className={concepts.length ? "vs-offer" : "vs-offer v-primary"} disabled={busy||!shelf||!clip.duration}><Icon name="sparkles" size={15}/>{wait || (concepts.length ? "다른 컨셉 제안받기" : "컨셉 제안받기")}</button>
       </div>
@@ -161,12 +164,16 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
       <p>영상을 만들려면 Claude 또는 Codex 로그인이 필요합니다. API 키 연결로는 만들 수 없습니다.</p>
       <button className="v-primary" onClick={settings}>AI 연결</button>
     </div>}
-    {tab==="trends" ? <TrendShelf {...{trends,chosen,busy,ready,wait,forget}} choose={setMarked} idle={!(current && running)}
-      study={(study,after)=>void start({study},after)} read={(trend,index)=>read({trendId:trend.id},index)} use={()=>{setSource("chosen");open("films");}}/> : <>
+    {tab==="trends" ? <TrendShelf {...{trends,chosen,fresh,busy,ready,wait,forget}} choose={setMarked} idle={!(current && running)}
+      study={(study,after)=>void start({study},after)} read={(trend,index)=>read({trendId:trend.id},index)} use={()=>propose(chosen)}/> : <>
     {!!concepts.length && <section className="vs-choices" aria-label="컨셉" style={filmsFirst ? {order:2} : undefined}>
+      <Batch count={latest.length} at={latest[0].createdAt} basis={latest[0].basis} past={!!current?.work?.basis && running}/>
       {latest[0].missed && <p className="vs-note">웹에서 새 트렌드를 찾지 못한 채 제안한 컨셉입니다.</p>}
       <ul className="vs-concepts">{latest.map(card)}</ul>
-      {!!earlier.length && <details><summary>전에 제안받은 컨셉 {earlier.length}개</summary><ul className="vs-concepts">{earlier.map(card)}</ul></details>}
+      {!!earlier.length && <details><summary>전에 제안받은 컨셉 {earlier.flat().length}개</summary>{earlier.map(batch=><section key={batch[0].createdAt}>
+        <Batch count={batch.length} at={batch[0].createdAt} basis={batch[0].basis}/>
+        <ul className="vs-concepts">{batch.map(card)}</ul>
+      </section>)}</details>}
       {!!picks.length && !running && <div className="vs-line vs-go">
         <span>{concepts.filter(row=>picks.includes(row.id)).map(row=>row.title).join(", ")}</span><span className="v-spacer"/>
         <button className="v-primary" disabled={busy||!ready} onClick={()=>void start({picks},()=>setPicks([]))}><Icon name="sparkles" size={15}/>{picks.length}편 만들기</button>

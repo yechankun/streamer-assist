@@ -10,6 +10,7 @@ const {Films,options,spoken,forget}=require("../electron/studio/films.cjs");
 const judge=require("../electron/studio/judge.cjs");
 const trends=require("../electron/studio/trends.cjs"),{latest}=require("../electron/studio/library.cjs"),editor=require("../electron/studio/editor.cjs");
 const {limits}=require("../electron/studio/limits.cjs");
+const {told}=require("../electron/studio/doing.cjs");
 const {SoundNames}=require("../electron/studio/sounds.cjs");
 const {CommonAiService}=require("../electron/ai-service.cjs");
 
@@ -23,6 +24,11 @@ test("an answer's requests are read in order, code untouched",()=>{
   assert.equal(calls[0].at,"1,2.5");
   assert.equal(calls[0].count,"4");
   assert.match(calls[1].body,/t<2&&t>1\)ctx\.fillText\("<b>"/);
+});
+test("whoever waits is told what was looked at, never what was in it",async()=>{
+  assert.equal(told(parse('<look of="source" at="3700, 12,99.5"/><hear of="source" from="60" to="90"/>')),"방송 장면 확인: 01:01:40, 00:00:12 등 3곳 / 방송 소리 확인: 00:01:00–00:01:30");
+  assert.equal(told(parse('<edit><find>비밀</find><with>b</with></edit><look of="film" count="4"/>')),"영상을 1군데 고침 / 만든 화면 확인");
+  assert.equal(told(parse('<look of="source" at="x"/><done>비밀</done>')),"방송 장면 확인");assert.equal(told(parse("<done>비밀</done>")),"");
 });
 test("an edit replaces one exact passage and refuses to guess",()=>{
   const pair=(a,b)=>"<find>"+a+"</find><with>"+b+"</with>";
@@ -165,7 +171,9 @@ test("only a conversation opened for the web can search, and it remembers what i
     {type:"user",message:{content:[{type:"tool_result",content:'Links: [{"title":"a","url":"https://real.example/post?id=1"}]'}]}},
     {type:"assistant",message:{content:[{type:"text",text:"답"}]}},{type:"result",subtype:"success"}]));
   const talk=new ClaudeTalk({env:{},system:"s",web:true,spawnImpl:(_exe,a)=>{args=a;return fake;}});
+  const looked=[];talk.onSearch=query=>looked.push(query);
   await talk.send({text:"찾아 주세요"});
+  assert.deepEqual(looked,["https://made.up/page"]);
   assert.equal(args[args.indexOf("--tools")+1],"WebSearch");
   assert.equal(args[args.indexOf("--allowedTools")+1],"WebSearch");
   assert.deepEqual([...talk.seen],["https://real.example/post?id=1"]);
@@ -296,8 +304,8 @@ test("each offer has what the chooser reads, what the maker needs, and a real sc
   assert.throws(()=>editor.offers(rows(offer("하나"),offer("둘").replace(/<fit>.*<\/fit>/,"")),wanted),/<fit>/);
 });
 function proposing(t,{web=true,search}={}){
-  const talks={},stages=[];
-  const work=new Studio({file:"비밀 경로.mp4",directory:folder(t),parts:{materials:{fonts:()=>[]}},report:v=>stages.push(v.stage),
+  const talks={},stages=[],did=[];
+  const work=new Studio({file:"비밀 경로.mp4",directory:folder(t),parts:{materials:{fonts:()=>[]}},report:v=>v.did?did.push(v.did):stages.push(v.stage),
     talk:async(role,system,options={})=>{
       const talk=talks[role]={role,system,options,heard:[],seen:new Set(["https://real.example/a"]),...(role==="scout"&&web?{web:true}:{}),async close(){},
         async send({text}){
@@ -311,12 +319,13 @@ function proposing(t,{web=true,search}={}){
     }});
   work.seen={images:[],duration:30,width:2,height:2,sound:false,every:5,cells:6,step:5};
   work.table=()=>({info:{duration:30},async source(){return {ask:async(_n,o)=>[Buffer.from("strip:"+o.times)]};},async answer(){return {text:"",images:[]};},close(){}});
-  return {work,talks,stages};
+  return {work,talks,stages,did};
 }
 test("the recording is seen first, then trends are searched knowing only its kind, then concepts are offered",async t=>{
-  const {work,talks,stages}=proposing(t),kept={id:"k",title:"빠른 컷",at:"2025-03-02T00:00:00Z",when:"2025년 봄",state:"널리 쓰임",text:"쉬지 않는 컷",before:[]};
+  const {work,talks,stages,did}=proposing(t),kept={id:"k",title:"빠른 컷",at:"2025-03-02T00:00:00Z",when:"2025년 봄",state:"널리 쓰임",text:"쉬지 않는 컷",before:[]};
   const {found,concepts}=await work.propose({count:2,search:true,trends:[kept],learn:async rows=>[{...rows[0],id:"n",at:"2026-12-01T00:00:00Z",before:[]},kept],earlier:[{title:"전에 낸 것",pitch:"다른 이야기"}]});
-  assert.deepEqual(stages,["trends","concepts"]);
+  assert.deepEqual(stages,["trends","concepts"]);assert.deepEqual(did,["트렌드 1개를 찾음"]);
+  talks.scout.onSearch("토크 편집");assert.equal(did.at(-1),"“토크 편집” 검색");
   assert.deepEqual(talks.scout.options,{web:true});assert.deepEqual(talks.editor.options,{});
   assert.match(talks.scout.heard[0],/넷이 하는 게임 방송[\s\S]*1\. 빠른 컷 \(2025년 봄, 널리 쓰임, 2025-03-02 확인\)/);
   assert.doesNotMatch(talks.scout.system+talks.scout.heard.join(),/비밀/);
@@ -452,8 +461,10 @@ test("looking up trends on their own tells the one who searches nothing of the r
   const service={currentJob:()=>null,connection:()=>({provider:{id:"anthropic",name:"Claude"},config:{}})};
   assert.ok((await films.ask({clip:{...clip(),duration:0},session:null,payload:{study:"2023년 토크 편집"},caller:{webContents:{}},dialog:{showMessageBox:async()=>{boxes.push(1);return {response:0};}},check(){},service})).ticket);
   assert.equal(boxes.length,0,"nothing of the recording is sent, so there is nothing to agree to");
-  const run=study=>films.work({talk,report:s=>stages.push(s.stage),job:{id:"j"},clip:clip(),session:null,valid(){},wanted:options({study}),signature:"s"});
-  await run("2023년 토크 편집");await run("");
+  let last;
+  const run=study=>films.work({talk,report:s=>{last=s;stages.push(s.stage);},job:{id:"j"},clip:clip(),session:null,valid(){},wanted:options({study}),signature:"s"});
+  await run("2023년 토크 편집");assert.deepEqual([last.basis,last.result.trends.length,last.result.again],[{study:"2023년 토크 편집"},1,0]);
+  await run("");assert.deepEqual([last.result.trends.length,last.result.again],[1,1]);
   assert.match(heard[0],/^scout\{"web":true\}[\s\S]*2023년 토크 편집/);assert.match(heard[1],/1\. 느린 도입 \(2026년, 떠오르는 중/);
   assert.ok(!/방송\.mp4/.test(heard.join())&&stages.every(s=>s==="trends"));
   assert.equal((await films.library.read())[0].seen.length,2);
@@ -470,6 +481,7 @@ test("offered concepts are kept sealed, newest first, with the trends the user a
   assert.equal(asked[1].earlier[0].title,"컨셉1");assert.equal(asked[1].brief,"차분하게");
   const {concepts}=await films.handle("video-films",{projects,session:null,payload:{clipId:id}});
   assert.deepEqual(concepts.map(c=>c.title),["컨셉4","컨셉3","컨셉2","컨셉1"]);
+  assert.deepEqual(concepts.map(c=>[c.basis.from,c.basis.titles.join(),c.basis.count]),[["chosen","흐름",1],["none","",0],["library","",1],["search","",0]]);assert.equal(concepts[0].basis.brief,"차분하게");
   assert.ok(!concepts[0].missed&&!concepts[0].made);assert.ok(!JSON.stringify(concepts).includes("비밀 계획"));
   const file=path.join(films.folder(id),"concepts-8-1.enc");
   assert.ok(!fs.readFileSync(file,"utf8").includes("컨셉1"));

@@ -158,7 +158,7 @@ test("parts are saved where the user chooses, only while the recording is the sa
   picked={canceled:false,filePaths:[parent]};
   assert.deepEqual(await call("video-films-parts"),{id:"job"});assert.equal(work.videoId,id);
   await work.work({signal:new AbortController().signal,report:row=>stages.push(row)});
-  assert.ok(stages.length&&stages.every(s=>s.stage==="parts"&&s.filmId===film));
+  assert.ok(stages.length&&stages.every(s=>s.stage==="parts"&&s.filmId===film));assert.deepEqual(stages.at(-1).result,{parts:true});
   const {films:[row]}=await call("video-films");
   assert.equal(row.handed,true);assert.ok(!JSON.stringify(row).includes(path.basename(parent)),"the page never learns where it was saved");
   await call("video-films-folder");assert.deepEqual(opened,[path.join(parent,"제목 편집 재료")]);

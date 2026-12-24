@@ -8,6 +8,7 @@ const path=require("node:path");
 const {Table}=require("./table.cjs");
 const {converse}=require("./converse.cjs");
 const {limits}=require("./limits.cjs");
+const {told}=require("./doing.cjs");
 const editor=require("./editor.cjs");
 const judge=require("./judge.cjs");
 const trends=require("./trends.cjs");
@@ -24,7 +25,7 @@ class Studio{
     if(this.seen)return this.seen;
     // Another film from the same recording should not start by reading it again.
     const kept=await this.keep?.read().catch(()=>{});
-    if(kept)return this.seen=kept;
+    if(kept){this.report({did:"전에 훑어본 방송 장면을 그대로 씀"});return this.seen=kept;}
     const table=this.table(this.file);
     try{
       await table.source();
@@ -32,6 +33,7 @@ class Studio{
       this.seen=await table.survey({every,columns:6,cells:42,step:5,hop:10,
         progress:p=>this.report({stage:"survey",progress:p})});
       await this.keep?.write(this.seen);
+      this.report({did:"방송 전체를 훑어봄"});
       return this.seen;
     }finally{table.close();}
   }
@@ -51,7 +53,7 @@ class Studio{
       const found=search?await this.research(talk,kept):[],given=found.length?await learn(found):kept;
       this.report({stage:"concepts"});
       const stage=await table.source(),{duration}=table.info;
-      const concepts=await converse(talk,{text:editor.wish({count,seconds,brief,trends:given,chose,search,earlier})},{until:"concept",answer:calls=>table.answer(calls),signal,onTurn,
+      const concepts=await converse(talk,{text:editor.wish({count,seconds,brief,trends:given,chose,search,earlier})},{until:"concept",answer:this.watched(table),signal,onTurn,
         accept:rows=>editor.offers(rows,{count,seconds,duration,trends:given,chose})});
       for(const concept of concepts){
         const [strip]=[await stage.ask("look",{of:"source",times:concept.at,columns:3,width:400,clock:true})].flat();
@@ -60,11 +62,20 @@ class Studio{
       return {found,concepts};
     }finally{talk.close();table.close();}
   }
+  // The tools, telling whoever waits what was just looked at.
+  watched(table,report=value=>this.report(value)){
+    return async calls=>{
+      const got=await table.answer(calls),did=told(calls);
+      if(did)report({did});
+      return got;
+    };
+  }
   // Looks up how videos are edited, knowing nothing of any recording but `about`.
   async study(about,known=[]){
     const {signal}=this,scout=await this.talk("scout",trends.system(new Date().toISOString().slice(0,10)),{web:true});
     try{
       if(!scout.web)throw Error("이 연결에서는 웹을 검색할 수 없습니다.");
+      scout.onSearch=query=>this.report({did:"“"+query.slice(0,120)+"” 검색"});
       return await converse(scout,{text:trends.ask(about,known)},{until:"trend",answer:()=>({text:"",images:[]}),signal,turns:6,
         onTurn:this.record?.("trends"),accept:rows=>trends.read(rows,scout.seen,signal,known)});
     }finally{scout.close();}
@@ -77,10 +88,13 @@ class Studio{
     try{
       const about=await converse(editorTalk,{text:trends.kind},{until:"kind",answer:()=>({text:"지금은 도구를 쓰지 말고 <kind>만 써 주세요.",images:[]}),signal,
         onTurn:this.record?.("concepts"),accept:c=>c.at(-1).body||Promise.reject(Error("어떤 방송인지 써 주세요."))});
-      return await this.study("이런 방송을 편집하려고 합니다.\n"+about,known);
+      const found=await this.study("이런 방송을 편집하려고 합니다.\n"+about,known);
+      this.report({did:"트렌드 "+found.length+"개를 찾음"});
+      return found;
     }catch(error){
       signal?.throwIfAborted();
       if(editorTalk.dead)throw error;
+      this.report({did:"새 트렌드를 찾지 못함"});
       return [];
     }
   }
@@ -107,7 +121,7 @@ class Studio{
       for(let round=0;;round++){
         const file=path.join(this.directory,name+"-"+(round+1)+".mp4");
         try{
-          const said=await converse(talk,message,{until:"done",answer:calls=>table.answer(calls),signal:this.signal,onTurn:turn=>{
+          const said=await converse(talk,message,{until:"done",answer:this.watched(table,report),signal:this.signal,onTurn:turn=>{
             report({stage:round?"revise":"make",round:round+1,turn:turn.turn});
             this.record?.(name)(turn);
           },accept:async calls=>{
