@@ -458,13 +458,13 @@ Older lists without source metadata appear under **목록 확인** during cleanu
 The AI looks through scenes from the whole broadcast, works out what happened and proposes concepts that suit it. It then edits the concepts you pick into finished films.
 
 1. Open **방송 타임라인 → 영상 편집**, choose a broadcast or **방송 기록 없이 열기** for a standalone project, and select a local file. A ▶ marks broadcasts with saved projects. MP4, MOV, WebM and MKV playback depends on codec support.
-2. Sign in to Claude or OpenAI Codex under **설정 → AI 연결** and assign it to **영상 편집**. API key connections and other AIs cannot make films.
+2. Sign in to Claude, OpenAI Codex or Antigravity under **설정 → AI 연결** and assign it to **영상 편집**. Antigravity works with editing tools the app opens on this PC only, and the app removes that conversation from Antigravity afterwards, or the next time you make a film with Antigravity if the app was closed midway. **Gemini Neon (Medium)** is the recommended model: two films of about a minute took 19 to 27 minutes from proposals to finish in our tests, while Gemini Carbon (High) took over an hour and nearly all of the five-hour allowance. API key connections and other AIs cannot make films.
 3. Describe what you want if you like, choose a length and which trends to use, and press **컨셉 제안받기**. After you confirm what is sent, the app goes through the scenes and sound levels of the whole recording. It does not transcribe the broadcast from start to end. When the AI chooses a part to listen to, this PC writes down only that part. The first run downloads typefaces, instrument sounds and a sound classifier (about 130 MB) and a transcription tool (about 200 MB). With an NVIDIA graphics card you can choose a faster, more accurate one (about 1.3 GB). The survey is encrypted and reused. If transcription or sound classification cannot run on your PC, films are made from the scenes and sound levels alone and the progress list says so. Installing the Microsoft Visual C++ Redistributable (x64) and making the film again may help.
 4. Proposals appear in the **영상 만들기** panel beside the recording. Each shows three source scenes, what the film is about, how it would be edited and why it has to be this broadcast. Select a scene to move the recording there, or an entry under **참고한 트렌드** to open the YouTube video or article behind it. If nothing appeals, press **다른 컨셉 제안받기** for different ones. While you wait, the panel shows what the offers are based on, how long it has been, and which scenes the AI just looked at or what it searched for. A notice appears at the top when it is done; **보기** takes you to the result.
 5. Pick up to three concepts at a time and press **만들기**. The AI builds the story, order, picture, lettering and music. A separate conversation that does not know the intent watches the finished film and reviews it. The editor revises, and the better version is kept.
 6. Select a finished film to play it in the large view on the left, or save it with **파일로 저장**. **원본으로 돌아가기** brings the recording back. **고치기** makes a revised copy from your note and keeps the earlier film.
 
-Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. Each version is saved as soon as it is finished, so after cancelling or a sudden shutdown the last finished one remains, marked **중간 저장**. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
+Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. Each version is saved as soon as it is finished, so after cancelling or a sudden shutdown the last finished one remains, marked **중간 저장**. Once a film is finished, the working files and the versions a better one replaced are deleted automatically. The recording, finished films and proposed concepts stay. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
 
 After you have used the video tools, minimising every window or sending the app to the tray gives the graphics memory back about 10 seconds later. It waits until a film in progress is finished and happens at most once every 10 minutes. Open the window again and the video is where you left it.
 
@@ -485,6 +485,15 @@ To go on working in an editing program, press **편집 재료 저장** on a fini
 | 완성본.mp4 | The film as it is |
 
 Zooms, colour and speed changes are in **글자 없는 영상**, not in the source clips. An existing folder is never overwritten; a new one gets a number.
+
+### Reference video
+
+If there is a finished video you want yours edited like, press **참고 영상 넣기** and choose its file on this PC. MP4, MOV, WebM and MKV files up to 10 minutes work. YouTube addresses are not accepted.
+
+- The AI watches the reference from start to end, works out its layout, where captions sit and how they speak, the rhythm of its cuts and how it opens and ends, then proposes concepts and edits that way. It is told not to take the reference's footage, pictures, music or wording.
+- The length follows the reference and trends default to none. You can change both.
+- What was seen of the reference is stored encrypted with the concepts. They can still be made and changed after the file is moved or deleted.
+- A presenter's voice or meme pictures in the reference are not recorded anew or copied. The film uses the speech and footage of your recording and pictures the AI draws.
 
 ### Editing trends
 

@@ -4,7 +4,7 @@
 // and films kept with a recording. The recording itself is only ever read.
 const fs=require("node:fs");
 const path=require("node:path");
-const {randomUUID}=require("node:crypto");
+const {randomUUID,createHash}=require("node:crypto");
 const {pipeline}=require("node:stream/promises");
 const {Materials,megabytes}=require("./materials.cjs");
 const {SoundNames}=require("./sounds.cjs");
@@ -12,6 +12,7 @@ const {Studio}=require("./studio.cjs");
 const {limits}=require("./limits.cjs");
 const {Library,latest}=require("./library.cjs");
 const {pack}=require("./handoff.cjs");
+const {fileInfo,formats}=require("../video-projects.cjs");
 
 const fail=message=>{throw Error(message);};
 const moved=()=>fail("영상 작업이 변경되었습니다. 다시 시도해 주세요.");
@@ -37,12 +38,12 @@ function options(payload){
   if(Array.isArray(trends)?!trends.length||trends.length>limits.shown:!["search","library","none"].includes(trends))fail("참고할 트렌드를 1–"+limits.shown+"개 골라 주세요.");
   if(study!==undefined)study=String(study).trim();
   if(study?.length>500)fail("조사할 내용은 500자 이내로 입력해 주세요.");
-  return {picks,seconds,brief,trends,study,filmId:payload.filmId?String(payload.filmId):""};
+  return {picks,seconds,brief,trends,study,filmId:payload.filmId?String(payload.filmId):"",reference:payload.reference?String(payload.reference):""};
 }
 
 class Films{
   constructor({root,projects,storage,speech}){
-    Object.assign(this,{projects,storage,speech,materials:new Materials(root),tickets:new WeakMap(),links:new Map(),handed:new Map(),working:""});
+    Object.assign(this,{projects,storage,speech,materials:new Materials(root),tickets:new WeakMap(),links:new Map(),handed:new Map(),references:new Map(),working:""});
     this.library=new Library(this.sealed(path.join(root,"editing-trends.enc")));
   }
   folder(clipId){
@@ -72,6 +73,25 @@ class Films{
     const {read,write}=this.sealed(path.join(this.folder(clip.id),"concepts-"+clip.size+"-"+clip.modified+".enc"));
     return {write,read:async()=>{
       try{return await read();}catch(error){if(error.code==="ENOENT")return {concepts:[]};throw error;}
+    }};
+  }
+  // A finished film the user wants this recording edited like. What was seen of it
+  // stays with the concepts, so they can still be made after the file is gone.
+  async chooseReference({clip,caller,dialog,check}){
+    const {canceled,filePaths}=await dialog.showOpenDialog(caller,{title:"참고할 영상",buttonLabel:"참고하기",properties:["openFile"],filters:[{name:"영상",extensions:Object.keys(formats).map(ext=>ext.slice(1))}]});
+    if(canceled||!filePaths?.[0])return {canceled:true};
+    check();
+    const {file,size,modified,sample}=fileInfo(filePaths[0]),id=createHash("sha256").update(JSON.stringify([file,size,modified,sample])).digest("hex").slice(0,32);
+    this.references.set(id,{id,name:path.basename(file),file,size,modified});
+    return {id,name:path.basename(file),url:this.link(clip.id,file),longest:limits.reference};
+  }
+  async reference(clip,id){
+    if(!id)return;
+    const {read,write}=this.sealed(path.join(this.folder(clip.id),"reference-"+id+".enc"));
+    const info=this.references.get(id)||(await read().catch(()=>fail("참고 영상의 기록을 열 수 없습니다. 참고 영상을 넣고 컨셉을 다시 제안받아 주세요."))).info;
+    return {...info,keep:{read:async()=>(await read()).seen,write:seen=>write({info,seen})},same:async()=>{
+      const stat=await fs.promises.stat(info.file).catch(()=>{});
+      return !!stat&&stat.size===info.size&&Math.round(stat.mtimeMs)===info.modified;
     }};
   }
   async choices(clip){
@@ -105,14 +125,33 @@ class Films{
       fs.rmSync(file,{force:true});
     }
   }
+  // Versions that gave way to a better one but could not go at once, because
+  // someone was still watching them, and work a sudden shutdown left behind.
+  async tidy(clipId,session){
+    if(this.working)return;
+    try{
+      const folder=this.folder(clipId),names=await fs.promises.readdir(folder);
+      const listed=new Set((this.projects.clip(this.projects.read(session),clipId).films||[]).map(f=>f.id));
+      if(this.working)return;
+      for(const name of names){
+        const id=name.match(/^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.(?:mp4|enc)$/)?.[1];
+        if(id?listed.has(id):!name.startsWith("work-"))continue;
+        const file=path.join(folder,name);
+        if(this.links.has(file)){this.projects.streams.delete(this.links.get(file));this.links.delete(file);}
+        await fs.promises.rm(file,{recursive:true,force:true}).catch(()=>{});
+      }
+    }catch{/* nothing here is needed; it is tried again next time */}
+  }
   async handle(action,{projects,session,payload,caller,dialog,check,valid,service,shell}){
     const clip=projects.clip(projects.read(session),payload.clipId);
     if(action==="video-films"){
+      await this.tidy(clip.id,session);
       let trends=[],trouble="";
       try{trends=(await this.library.read()).map(({seen,...trend})=>({...trend,seen:seen.map(({url,...record})=>record)}));}catch(error){trouble=error.message;}
       return {films:this.list(clip),concepts:await this.choices(clip),most:limits.films,trends,trouble};
     }
     if(action==="video-films-ask")return this.ask({clip,session,payload,caller,dialog,check,service});
+    if(action==="video-films-reference")return this.chooseReference({clip,caller,dialog,check});
     if(action==="video-films-run")return this.run({clip,session,payload,caller,valid,service});
     if(action==="video-films-source"){
       const records=payload.trendId?(await this.library.read()).find(t=>t.id===payload.trendId)?.seen:(await this.offers(clip).read()).concepts.find(c=>c.id===payload.conceptId)?.trends;
@@ -195,6 +234,9 @@ class Films{
     const {provider,config}=service.connection(this.request()),signature=JSON.stringify([provider.id,config.mode,config.model,config.effort]);
     const chosen=wanted.picks.length?(await this.offers(clip).read()).concepts.filter(c=>wanted.picks.includes(c.id)):[];
     if(chosen.length!==wanted.picks.length)moved();
+    const model=wanted.reference&&(this.references.get(wanted.reference)||moved());
+    if(model&&!await (await this.reference(clip,model.id)).same())fail("참고 영상을 찾을 수 없거나 바뀌었습니다. 다시 골라 주세요.");
+    const like=model||film?.reference||chosen.some(c=>c.reference);
     // Agreeing to be offered concepts already covered making the chosen ones
     // with the same connection; asking again would only be another click.
     // Looking up trends sends nothing of the recording, only what was typed.
@@ -206,8 +248,9 @@ class Films{
         message:film?who+"에게 “"+film.title+"” 수정을 맡길까요?":chosen.length?who+"에게 고른 영상 "+chosen.length+"편의 편집을 맡길까요?":
           who+"에게 방송을 보여 주고 컨셉을 제안받을까요?",
         detail:[
-          film||chosen.length?"":[named.length?"참고할 트렌드: "+named.join(", "):"","영상 길이: "+span(wanted.seconds),wanted.brief?"바라는 점: "+wanted.brief.slice(0,200):""].filter(Boolean).join("\n"),
+          film||chosen.length?"":[model?"참고 영상: "+model.name:"",named.length?"참고할 트렌드: "+named.join(", "):"","영상 길이: "+span(wanted.seconds),wanted.brief?"바라는 점: "+wanted.brief.slice(0,200):""].filter(Boolean).join("\n"),
           "방송 전체("+stamp(clip.duration/1000)+")를 고르게 뽑은 장면과 소리 크기, 종류를 보냅니다. AI가 더 볼 장면과 들을 곳을 고르면 그 장면과, 이 PC에서 받아쓴 그 부분의 말을 보냅니다. 고른 컨셉을 만드는 동안에는 완성 영상의 화면도 보냅니다.",
+          like?"참고 영상도 고르게 뽑은 장면과 소리 측정값, 이 PC에서 받아쓴 말을 보냅니다. 편집 방식만 따르고 화면과 음악은 가져오지 않습니다.":"",
           "화면에 보이는 채팅과 개인정보도 함께 보입니다. 원본 파일, 음성, 파일 경로와 이름은 보내지 않습니다.",
           film||chosen.length||wanted.trends!=="search"?"":"요즘 유튜브에서 어떤 편집이 통하는지는 AI가 웹 검색으로 찾아봅니다. 검색하는 쪽에는 어떤 종류의 방송인지만 알려 줍니다.",
           "영상 한 편에 대화가 수십 번 오가 사용량이 많습니다. 제공자 요금과 보관 정책이 적용됩니다.",
@@ -268,7 +311,7 @@ class Films{
       let concepts,change;
       if(wanted.filmId){
         const film=clip.films.find(f=>f.id===wanted.filmId);
-        concepts=[{id:film.conceptId,title:film.title,pitch:film.pitch,text:film.text,seconds:film.seconds}];
+        concepts=[{id:film.conceptId,title:film.title,pitch:film.pitch,text:film.text,seconds:film.seconds,...(film.reference?{reference:film.reference}:{})}];
         change={code:(await this.sealed(path.join(folder,film.id+".enc")).read()).code,wish:wanted.brief};
       }else if(wanted.picks.length){
         const offered=(await this.offers(clip).read()).concepts;
@@ -281,7 +324,7 @@ class Films{
         for(let i;(i=waiting.shift())!==undefined;){
           try{
             const put=(version,versions,draft)=>this.keep({concept:concepts[i],version,versions,draft,clip,session,valid,job,row:state.films[i],folder});
-            const {versions,best}=await studio.make(concepts[i],{name:i,...change,finished:(version,versions)=>put(version,versions,true)});
+            const {versions,best}=await studio.make(concepts[i],{name:i,...change,reference:await this.reference(clip,concepts[i].reference?.id),finished:(version,versions)=>put(version,versions,true)});
             await put(versions[best],versions);
             state.films[i].stage="done";
           }catch(error){
@@ -292,7 +335,9 @@ class Films{
           tell({});
         }
       };
-      await Promise.all(Array.from({length:Math.min(limits.together,concepts.length)},one));
+      // A cancelled job may still be putting a finished film away; nothing is tidied before that is done.
+      const ended=await Promise.allSettled(Array.from({length:Math.min(limits.together,concepts.length)},one)),stopped=ended.find(e=>e.status==="rejected");
+      if(stopped)throw stopped.reason;
       if(errors.length===concepts.length)throw errors[0];
       tell({result:{films:concepts.length-errors.length}});
     }finally{
@@ -301,20 +346,26 @@ class Films{
       await (await bench?.catch(()=>{}))?.close();
       for(const file of this.links.keys())if(file.startsWith(desk+path.sep)){this.projects.streams.delete(this.links.get(file));this.links.delete(file);}
       await fs.promises.rm(desk,{recursive:true,force:true,maxRetries:5,retryDelay:300}).catch(()=>{});
+      await this.tidy(clip.id,session);
     }
   }
   async offer({studio,clip,valid,wanted,signature,tell=()=>{}}){
     const shelf=this.offers(clip),kept=await shelf.read().catch(()=>({concepts:[]})),{trends:from}=wanted;
     const chose=Array.isArray(from),search=from==="search",all=from==="none"?[]:(await this.library.read()).map(latest);
     const trends=chose?from.map(id=>all.find(t=>t.id===id)||moved()):all;
+    const model=await this.reference(clip,wanted.reference),reference=model&&{id:model.id,name:model.name};
     // Shown while waiting, and kept with what came of it.
-    const basis={from:chose?"chosen":from,titles:chose?trends.map(t=>t.title):[],count:trends.length,seconds:wanted.seconds,brief:wanted.brief};
+    const basis={from:chose?"chosen":from,titles:chose?trends.map(t=>t.title):[],count:trends.length,seconds:wanted.seconds,brief:wanted.brief,...(model?{reference:model.name}:{})};
     tell({basis});
-    const {found,concepts}=await studio.propose({...wanted,search,chose,earlier:kept.concepts,trends,
+    const {found,concepts}=await studio.propose({...wanted,search,chose,earlier:kept.concepts,trends,reference:model,
       learn:async rows=>(await this.library.learn(rows)).map(latest)});
     valid();
     const createdAt=new Date().toISOString(),missed=search&&!found.length;
-    await shelf.write({concepts:[...concepts.map(c=>({...c,id:randomUUID(),createdAt,missed,signature,basis})),...kept.concepts].slice(0,limits.offered)});
+    const offered=[...concepts.map(c=>({...c,id:randomUUID(),createdAt,missed,signature,basis,...(reference?{reference}:{})})),...kept.concepts].slice(0,limits.offered);
+    await shelf.write({concepts:offered});
+    // What was seen of a reference goes once nothing here was made like it.
+    const used=new Set([...offered,...clip.films||[]].flatMap(row=>row.reference?["reference-"+row.reference.id+".enc"]:[])),folder=this.folder(clip.id);
+    for(const name of await fs.promises.readdir(folder))if(/^reference-[a-f0-9]{32}\.enc$/.test(name)&&!used.has(name))await fs.promises.rm(path.join(folder,name),{force:true}).catch(()=>{});
     return concepts.length;
   }
   // Each version takes the place of the one before as soon as it is finished, so
@@ -326,13 +377,13 @@ class Films{
     await fs.promises.copyFile(file,path.join(folder,id+".mp4"),fs.constants.COPYFILE_EXCL);
     await this.sealed(path.join(folder,id+".enc")).write({code,verdicts:versions.map(v=>v.verdict)});
     const project=this.projects.read(session),current=this.projects.clip(project,clip.id);
-    const {id:conceptId,title,pitch,text,seconds}=concept,films=current.films??=[],before=films.findIndex(f=>f.id===row.id);
-    const made={id,...(conceptId?{conceptId}:{}),title,...(pitch?{pitch}:{}),text,seconds,said,duration,width,height,fps,versions:versions.length,model:job.model,createdAt:new Date().toISOString(),...(draft?{draft:job.id}:{})};
+    const {id:conceptId,title,pitch,text,seconds,reference}=concept,films=current.films??=[],before=films.findIndex(f=>f.id===row.id);
+    const made={id,...(conceptId?{conceptId}:{}),title,...(pitch?{pitch}:{}),text,seconds,...(reference?{reference}:{}),said,duration,width,height,fps,versions:versions.length,model:job.model,createdAt:new Date().toISOString(),...(draft?{draft:job.id}:{})};
     const old=before<0?[]:films.splice(before,1);
     films.splice(Math.max(0,before),0,made);
     this.projects.save(session,project);
     Object.assign(row,{id,url:this.link(clip.id,path.join(folder,id+".mp4"))});
-    try{this.remove(clip.id,old);}catch{/* still being played; it is no longer listed */}
+    try{this.remove(clip.id,old);}catch{/* still being played; tidy() takes it away later */}
   }
 }
 // The whole folder holds only what this app made from the recording.

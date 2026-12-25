@@ -71,6 +71,7 @@ ClaudeTalk.prototype.send=async function({text,images=[]}){
   asked.push({text,images:images.length});
   this.signal?.throwIfAborted();
   if(/원본 방송입니다/.test(text))return "봤습니다";
+  if(/고른 참고 영상입니다/.test(text)){assert.ok(images.length&&!/참고 비행/.test(text));return "가운데 창과 고정 제목.";}
   if(/찾은 흐름을 하나씩/.test(text)){
     assert.ok(this.web,"only the one who searches is asked for trends");
     this.seen.add("https://real.example/slow");
@@ -88,7 +89,7 @@ ClaudeTalk.prototype.send=async function({text,images=[]}){
   if(/컨셉 4가지를 제안해/.test(text))return '<look of="source" at="8,12"/>';
   if(/source 8–12초/.test(text)){
     const batch=++offered;
-    return ideas.map(([title,pitch,style,fit,at],i)=>'<concept title="'+title+(batch>1?" "+batch:"")+'" at="'+at+'"'+(i&&batch<3?"":' trend="1"')+'>\n<pitch>'+pitch+'</pitch><style>'+style+'</style><fit>'+fit+'</fit>\n'+"해 질 녘에서 시작해 산을 넘고 밤으로 끝난다. ".repeat(6)+'</concept>').join("\n");
+    return ideas.map(([title,pitch,style,fit,at],i)=>'<concept title="'+title+(batch>1?" "+batch:"")+'" at="'+at+'"'+(i&&batch<3||batch>3?"":' trend="1"')+'>\n<pitch>'+pitch+'</pitch><style>'+style+'</style><fit>'+fit+'</fit>\n'+"해 질 녘에서 시작해 산을 넘고 밤으로 끝난다. ".repeat(6)+'</concept>').join("\n");
   }
   if(/이 컨셉으로 영상을 만들어/.test(text))return film("a","#ff7357");
   if(/film.js가 열립니다/.test(text))return this.checked?"<done>마쳤습니다.</done>":(this.checked=true,'<look of="film" count="4"/><hear of="film" from="0" to="5"/>');
@@ -126,7 +127,7 @@ const watchdog=setTimeout(async()=>{
   console.error("timeout",phase,job?.status,job?.error,job?.work,JSON.stringify(asked.slice(-2)).slice(0,800));
   console.error(await app.window.webContents.executeJavaScript("document.querySelector('.vs-studio')?.innerText"));
   app.exit(1);
-},90000);
+},150000);
 app.once("browser-window-created",(_e,win)=>{
   app.window=win;win.setOpacity(0);win.setContentSize(1280,800);win.webContents.setBackgroundThrottling(false);
   win.webContents.once("did-finish-load",async()=>{
@@ -320,12 +321,32 @@ app.once("browser-window-created",(_e,win)=>{
       await waitFor(async()=>/ 3$/.test((await cards())[0].title)&&await idle(),"concepts from a chosen trend",40000);
       assert.match(wishes().at(-1).text,/1\. 같은 자리 두 번 보기[\s\S]*사용자가 직접 고른 것/);assert.ok(!/모든 말에 효과음/.test(wishes().at(-1).text));
       assert.deepEqual((await cards())[0].trends,["같은 자리 두 번 보기"]);assert.equal(searches(),2);
+      // A finished film to edit like: seen once, then kept with what was offered.
+      const model=path.join(profile,"참고 비행 "+"아주긴이름".repeat(12)+".webm");fs.copyFileSync(source,model);choice=model;
+      phase="reference";await click(".vs-refer");
+      await waitFor(()=>js(()=>/00:00:2\d/.test(document.querySelector(".vs-reference")?.innerText||"")),"the reference and its length");
+      assert.deepEqual(await js(()=>[...document.querySelectorAll(".vs-ask select")].map(el=>el.selectedOptions[0].textContent)),["30초–1분","내가 고른 1개 참고"]);
+      await click(".vs-reference [aria-label='참고 영상 빼기']");assert.equal(await js(()=>document.querySelector(".vs-reference")),null);
+      await click(".vs-refer");await until(".vs-reference .vs-watch");
+      await set(".vs-ask select:last-of-type","none").catch(()=>{});
+      await js(()=>{const el=document.querySelectorAll(".vs-ask select")[1];Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set.call(el,"none");el.dispatchEvent(new Event("change",{bubbles:true}));});
+      await js(()=>document.querySelector(".vs-studio").scrollTop=0);await fits("a reference");await shot("video-reference");
+      await click(".vs-offer");
+      await waitFor(async()=>/ 4$/.test((await cards())[0].title)&&await idle(),"concepts like the reference",40000);
+      assert.match(dialogs.at(-1).detail,/^참고 영상: 참고 비행/);
+      assert.match(await js(()=>document.querySelector(".vs-batch").innerText),/참고 영상: 참고 비행/);await fits("concepts like the reference");
+      await js(()=>document.querySelector("[aria-label='참고 영상 빼기']").click());
+      await settleUI(win);fs.rmSync(model,{maxRetries:10,retryDelay:200});
+      const shown=()=>asked.filter(a=>/고른 참고 영상입니다/.test(a.text)).length;assert.equal(shown(),1);
+      await pick(0);await until(".vs-go .v-primary");await click(".vs-go .v-primary");
+      await waitFor(async()=>await films()===3&&await idle(),"a film like the reference",60000);
+      assert.equal(shown(),2,"whoever makes it sees the reference too, even with the file gone");
       const kept=fs.readdirSync(path.join(profile,"video-projects","films"));
       const files=fs.readdirSync(path.join(profile,"video-projects","films",kept[0]));
-      assert.equal(files.filter(f=>f.endsWith(".mp4")).length,2);
+      assert.equal(files.filter(f=>f.endsWith(".mp4")).length,3);
       assert.ok(!files.some(f=>f.startsWith("work-")),"working files are cleaned up");
       assert.deepEqual(fs.readFileSync(source),original,"the recording is untouched");
-      console.log("PASS: consent, trends and their history, offered concepts, two chosen films from one recording, blind notes, playback, export, parts for an editor, revision, removal and cleanup.");
+      console.log("PASS: consent, trends and their history, offered concepts, two chosen films from one recording, blind notes, playback, export, parts for an editor, revision, a reference to edit like, removal and cleanup.");
       clearTimeout(watchdog);app.exit(0);
     }catch(error){
       console.error(phase,error,JSON.stringify(asked.slice(-3)).slice(0,1500));

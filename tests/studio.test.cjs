@@ -5,6 +5,8 @@ const {EventEmitter}=require("node:events"),{PassThrough}=require("node:stream")
 const {parse,change,moments,Table,unknownFonts}=require("../electron/studio/table.cjs");
 const {converse}=require("../electron/studio/converse.cjs");
 const {ClaudeTalk,RepeatedTalk,open,supports}=require("../electron/studio/talk.cjs");
+const {AgentTalk}=require("../electron/studio/agent-talk.cjs");
+const {Desk}=require("../electron/studio/desk.cjs");
 const {Studio}=require("../electron/studio/studio.cjs");
 const {Films,options,spoken,forget}=require("../electron/studio/films.cjs");
 const judge=require("../electron/studio/judge.cjs");
@@ -213,9 +215,97 @@ test("a connection without memory is given the exchange again, overview first",a
   assert.match(asked[2].user,/전체[\s\S]*이전 판 생략[\s\S]*new-code[\s\S]*또/);
   assert.doesNotMatch(asked[2].user,/old-code/);
 });
+// An agent as Antigravity behaves: it reads its folder's settings, then calls the tools itself.
+function agent(directory,play){
+  const calls=[],cleaned=[],messages=[];let args,running;
+  const spawnImpl=(_exe,a)=>{
+    if(a[0]==="conversations"){cleaned.push(a);const gone=new EventEmitter();setImmediate(()=>gone.emit("close",cleaned.length>1?0:1));return gone;}
+    args=a;
+    const {app}=JSON.parse(fs.readFileSync(path.join(directory,".agents","mcp_config.json"),"utf8")).mcpServers;
+    const use=async(name,given={})=>{
+      const reply=await fetch(app.serverUrl,{method:"POST",headers:{...app.headers,"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:given}})});
+      const {result}=JSON.parse((await reply.text()).split("\n").find(l=>l.startsWith("data: ")).slice(6));
+      calls.push([name,given,result]);
+      return result;
+    };
+    const id="00000000-0000-4000-8000-000000000001";
+    return running=child(async(message,reply)=>{
+      messages.push(message.message.content);
+      const response=await play(messages.length,use);
+      reply([{event:"result",result:{conversation_id:id,status:"SUCCESS",response,usage:{input_tokens:messages.length*10}}}]);
+    });
+  };
+  return {spawnImpl,calls,cleaned,messages,get args(){return args;},get running(){return running;}};
+}
+test("an agent works with the app's tools by itself until its result is accepted",async t=>{
+  const cwd=folder(t),home=folder(t),usage=[],turns=[];
+  const kept=path.join(home,".gemini","antigravity-cli","brain"),own=path.join(kept,"00000000-0000-4000-8000-000000000001"),other=path.join(kept,"someone-else");
+  fs.mkdirSync(own,{recursive:true});fs.mkdirSync(other);
+  const conversations=path.join(home,".gemini","antigravity-cli","conversations"),ledger=path.join(home,"chats");
+  fs.mkdirSync(conversations);fs.writeFileSync(path.join(conversations,path.basename(own)+".db"),"");
+  const it=agent(cwd,async(n,use)=>{
+    if(n===1)return "봤습니다";
+    if(n===2){await use("desk",{request:'<look at="1"/>'});return "쉬겠습니다";} // gave up half-way
+    await use("desk",{request:"<done>아직</done>"});await use("desk",{request:"<done>끝</done>"});
+    return "끝";
+  });
+  const talk=new AgentTalk({ledger,executable:"agy",env:{USERPROFILE:home},cwd,system:"체계",spawnImpl:it.spawnImpl,onUsage:u=>usage.push(u.input_tokens)});
+  assert.equal(await converse(talk,{text:"전체",images:Array(9).fill("QUJD")},{}),"봤습니다");
+  assert.deepEqual(fs.readdirSync(ledger),[path.basename(own)]);
+  const files=text=>text.match(/^그림 \d+: .+$/gm).map(l=>l.replace(/^그림 \d+: /,""));
+  assert.equal(files(it.messages[0]).length,9);
+  for(const file of files(it.messages[0])){assert.equal(fs.readFileSync(file,"latin1"),"ABC");assert.equal(path.dirname(file),path.join(cwd,"pictures"));}
+  const got=await converse(talk,{text:"만들어 주세요"},{until:"done",answer:async()=>({text:"화면",images:["QUJD"]}),onTurn:x=>turns.push(x.said),
+    accept:c=>c.at(-1).body==="끝"?"완성":Promise.reject(Error("다시 보세요"))});
+  assert.equal(got,"완성");
+  assert.equal(fs.readFileSync(files(it.calls[0][2].content[0].text)[0],"latin1"),"ABC");
+  assert.match(it.messages[2],/아직 끝나지 않았습니다/);
+  assert.match(it.calls[1][2].content[0].text,/다시 보세요/);
+  assert.deepEqual(turns,['<look at="1"/>',"<done>아직</done>","<done>끝</done>"]);
+  assert.deepEqual(usage,[10,10,10]);
+  // Nothing but the app's own tools, and no trace of the conversation.
+  const {permissions}=JSON.parse(it.args[it.args.indexOf("--settings")+1]);
+  assert.deepEqual(permissions.allow,["mcp(app/*)","read_file("+path.join(cwd,"pictures").replaceAll("\\","/")+")"]);
+  assert.equal(it.args[it.args.indexOf("--mode")+1],"accept-edits");
+  for(const name of ["command(*)","write_file(*)"])assert.ok(permissions.deny.includes(name));
+  assert.ok(!it.args.some(a=>a.includes("skip-permissions")));
+  await Promise.all([talk.close(),talk.close()]);
+  // The first try fails, as it does while the conversation still counts as in use.
+  assert.deepEqual(it.cleaned,Array(2).fill(["conversations","clean","--yes","00000000-0000-4000-8000-000000000001"]));
+  assert.ok(!fs.existsSync(own));assert.ok(fs.existsSync(other));assert.deepEqual(fs.readdirSync(ledger),[]);
+});
+test("a result that was accepted survives a broken goodbye",async t=>{
+  const cwd=folder(t),it=agent(cwd,async(_n,use)=>{await use("desk",{request:"<done>끝</done>"});it.running.kill();return "";});
+  const talk=new AgentTalk({executable:"agy",env:{},cwd,system:"",spawnImpl:it.spawnImpl});
+  t.after(()=>talk.close());
+  assert.equal(await converse(talk,{text:"일"},{until:"done",answer:async()=>({text:"",images:[]}),accept:c=>c.at(-1).body}),"끝");
+});
+test("a conversation left by a closed app is removed the next time",async t=>{
+  const cwd=folder(t),home=folder(t),ledger=path.join(home,"chats"),left="00000000-0000-4000-8000-00000000000a",log=path.join(home,".gemini","antigravity-cli","brain",left);
+  fs.mkdirSync(ledger);fs.writeFileSync(path.join(ledger,left),"");fs.mkdirSync(log,{recursive:true});
+  const it=agent(cwd,async()=>"네"),talk=new AgentTalk({ledger,executable:"agy",env:{USERPROFILE:home},cwd,system:"",spawnImpl:it.spawnImpl});
+  await talk.send({text:"하나"});await talk.close();
+  for(let i=0;i<50&&fs.existsSync(path.join(ledger,left));i++)await new Promise(done=>setTimeout(done,20));
+  assert.ok(it.cleaned.some(a=>a.at(-1)===left));assert.ok(!fs.existsSync(log));assert.deepEqual(fs.readdirSync(ledger),[]);
+});
+test("an agent that never finishes is stopped",async t=>{
+  const cwd=folder(t),it=agent(cwd,async(_n,use)=>{for(let i=0;i<3;i++)await use("desk",{request:'<look at="1"/>'});return "";});
+  const talk=new AgentTalk({executable:"agy",env:{},cwd,system:"",spawnImpl:it.spawnImpl});
+  t.after(()=>talk.close());
+  await assert.rejects(converse(talk,{text:"일"},{until:"done",turns:2,answer:async()=>({text:"화면",images:[]})}),/정해진 횟수/);
+});
+test("the tools answer only whoever was given the secret",async t=>{
+  const desk=await new Desk([{name:"a",description:"",inputSchema:{type:"object"},call:async()=>({text:"안"})}]).open();
+  t.after(()=>desk.close());
+  const ask=headers=>fetch(desk.url,{method:"POST",headers,body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})}).then(async r=>{await r.text();return r.status;});
+  assert.equal(await ask({}),403);
+  assert.equal(await ask({authorization:"Bearer x"}),403);
+  assert.equal(await ask({authorization:desk.secret,origin:"https://evil.example"}),403);
+  assert.equal(await ask({authorization:desk.secret}),200);
+});
 test("only connections that can keep looking are offered",()=>{
   assert.ok(supports(claude,"cli"));
-  assert.ok(!supports(claude,"api"));assert.ok(!supports({provider:{id:"google",cliId:"agy"}},"cli"));assert.ok(!supports(undefined,"cli"));
+  assert.ok(!supports(claude,"api"));assert.ok(supports({provider:{id:"google",cliId:"agy"}},"cli"));assert.ok(!supports({provider:{id:"google",cliId:"agy"}},"api"));assert.ok(!supports({provider:{id:"xai",cliId:"grok"}},"cli"));assert.ok(!supports(undefined,"cli"));
 });
 
 test("the sound classifier starts only when needed and is never cut off while loading",async()=>{
@@ -268,6 +358,19 @@ test("a failed later revision keeps the already judged version instead of discar
   assert.equal(made.versions.length,1);
   assert.equal(made.best,0);
   assert.equal(made.versions[0].said,"첫 판");
+});
+test("a slow connection gets fewer rounds and no notes that nobody will use",async t=>{
+  for(const [slow,versions,notes] of [[true,limits.patience+1,limits.patience],[false,limits.rounds+1,limits.rounds+1]]){
+    const work=new Studio({file:"source.mp4",directory:folder(t),rest:0,parts:{materials:{fonts:()=>[]}},
+      talk:async()=>({slow,async send({text}){return /원본 방송입니다/.test(text)?"봤습니다":"<done>끝</done>";},async close(){}})});
+    work.seen={images:[],duration:30,width:2,height:2,sound:false,every:5,cells:6,step:5};
+    work.table=()=>({code:"c",film:{duration:3},async answer(){return {text:"",images:[]};},async build(){},async stage(){return {async render(file){fs.writeFileSync(file,"mp4");}};},close(){}});
+    let judged=0,compared=0;
+    work.judge=async()=>{judged++;return {about:"",stop:null,fun:1,slop:1,professional:1,against:"",problems:[],keep:[],unknown:[]};};
+    work.compare=async()=>{compared++;return {better:"same"};};
+    const made=await work.make({title:"t",text:"body",seconds:[10,20]},{code:"c"});
+    assert.deepEqual([made.versions.length,judged,compared],[versions,notes,versions-1]);
+  }
 });
 test("a version is handed over before anyone looks at it, and a crash afterwards costs nothing",async t=>{
   const work=new Studio({file:"source.mp4",directory:folder(t),rest:0,parts:{materials:{fonts:()=>[]}},
@@ -376,6 +479,28 @@ test("a revision replaces the film only when a viewer prefers it",async t=>{
   assert.notEqual(work.compared[0][0],"1","the newer film is not always shown second");
 });
 
+test("a film to edit like is watched once, shown after the recording, and can be looked at again",async t=>{
+  const {work,talks,stages,did}=proposing(t),asked=[];let kept,watched=0;
+  const judging=require("../electron/studio/judge.cjs"),{watch}=judging;t.after(()=>{judging.watch=watch;});
+  judging.watch=async()=>{watched++;return {text:"36초, 받아쓴 말",images:["ref"],survey:{}};};
+  work.model=reference=>({info:{duration:reference.long||36},async source(){},close(){},async answer(calls){asked.push(...calls);return {text:"[그림 1] source 0–2초",images:["r1"]};}});
+  const reference={id:"r",keep:{read:async()=>kept||Promise.reject(Error("없음")),write:async seen=>{kept=seen;}},same:async()=>true};
+  await work.propose({count:2,reference});
+  assert.match(talks.editor.heard[0],/원본 방송입니다/);assert.match(talks.editor.heard[1],/36초, 받아쓴 말[\s\S]*방식이지 내용이 아닙니다/);
+  assert.match(talks.editor.heard[2],/컨셉 2가지/);assert.deepEqual(stages.slice(0,1),["reference"]);assert.match(did.join(),/참고 영상을 처음부터/);
+  // Kept with the concepts: neither watched again nor needed on disk.
+  work.models.clear();reference.same=async()=>false;await work.propose({count:2,reference});assert.equal(watched,1);
+  const both=await work.watched({async answer(calls){assert.deepEqual(calls.map(c=>c.of),["source"]);return {text:"[그림 1] source 5초",images:["s1"]};}},work.model(reference))(
+    [{name:"look",of:"reference"},{name:"look",of:"source",at:"5"}]);
+  assert.deepEqual(both.images,["s1","r1"]);assert.match(both.text,/\[그림 1\] source 5초[\s\S]*참고 영상:\n\[그림 2\]/);
+  assert.equal(asked[0].of,"source");assert.match(did.at(-1),/방송 장면 확인: 00:00:05 \/ 참고 영상 확인/);
+  // A PC that could not write the words down tries again only while the file is there.
+  kept={...kept,partial:true};work.models.clear();await work.propose({count:2,reference});assert.equal(watched,1);
+  reference.same=async()=>true;work.models.clear();await work.propose({count:2,reference});assert.deepEqual([watched,kept.partial],[2,false]);reference.same=async()=>false;
+  await assert.rejects(work.propose({count:2,reference:{...reference,id:"gone",keep:{read:async()=>{throw Error("없음");}}}}),/찾을 수 없거나/);
+  await assert.rejects(work.propose({count:2,reference:{...reference,id:"long",long:9999,same:async()=>true,keep:{read:async()=>{}}}}),/10분 이내/);
+  assert.match(editor.again("말",true),/참고 영상의 방식은 지키세요/);assert.doesNotMatch(editor.again("말"),/참고 영상/);
+});
 test("a request is bounded",()=>{
   assert.deepEqual(options({}).seconds,[60,120]);
   assert.throws(()=>options({picks:Array.from({length:limits.films+1},(_,i)=>i)}));assert.deepEqual(options({picks:["a","a"]}).picks,["a"]);assert.throws(()=>options({seconds:[90,30]}));assert.throws(()=>options({seconds:[60,99999]}));
@@ -398,6 +523,23 @@ function shelf(t){
   const film={concept:{title:"제목",text:"**무엇인가.** 산타를 기다리는 네 사람의 **그림책**입니다.",seconds:[60,120]},version,versions:[version]};
   return {root,projects,films,id,source,film,clip:()=>projects.read(null).clips[0]};
 }
+test("what was tried on the way to a film is taken away, never the film or the recording",async t=>{
+  const {projects,films,id,source,film,clip}=shelf(t),row={},own=films.folder(id);
+  await films.keep({...film,clip:clip(),session:null,valid(){},job:{model:"m"},row,folder:own});
+  const first=row.id,remove=films.remove;
+  // Someone is watching the first version when the better one arrives.
+  films.remove=()=>{throw Error("EBUSY");};
+  await films.keep({...film,clip:clip(),session:null,valid(){},job:{model:"m"},row,folder:own});
+  films.remove=remove;
+  fs.mkdirSync(path.join(own,"work-old"));fs.writeFileSync(path.join(own,"work-old","film-1.mp4"),"try");
+  for(const name of ["overview-8-1.enc","concepts-8-1.enc","reference-"+"a".repeat(32)+".enc"])fs.writeFileSync(path.join(own,name),"kept");
+  const list=()=>films.handle("video-films",{projects,session:null,payload:{clipId:id}});
+  films.working="job";await list();assert.ok(fs.existsSync(path.join(own,first+".mp4")),"nothing goes while a film is being made");
+  films.working="";
+  assert.deepEqual((await list()).films.map(f=>f.id),[row.id]);
+  assert.deepEqual(fs.readdirSync(own).sort(),[row.id+".enc",row.id+".mp4","concepts-8-1.enc","overview-8-1.enc","reference-"+"a".repeat(32)+".enc"].sort());
+  assert.equal(fs.readFileSync(source,"utf8"),"original");
+});
 test("a finished film is kept beside the project, sealed, and never by path",async t=>{
   const {projects,films,id,source,film,clip}=shelf(t),row={};
   await films.keep({...film,clip:clip(),session:null,valid(){},job:{model:"m"},row,folder:films.folder(id)});
@@ -443,6 +585,28 @@ test("work that stops halfway leaves the last finished version, and finished wor
   end=()=>({versions,best:0});await run(new AbortController().signal);
   assert.deepEqual([row().length,files(),films.list(clip())[0].draft,await code()],[3,3,false,"첫 판 코드"]);
   assert.ok(!fs.readdirSync(films.folder(id)).some(f=>f.startsWith("work-")),"leftovers of a sudden shutdown are cleared");
+});
+test("cancelling while another film is being put away loses nothing",async t=>{
+  const {projects,films,id,clip,film}=shelf(t);
+  films.materials.fetch=async()=>{};films.materials.path=()=>"";films.speech.bench=async()=>{};
+  await films.offers(clip()).write({concepts:["a","b"].map(id=>({...idea(id),id}))});
+  const stop=new AbortController(),keep=films.keep;let copied,go;
+  const midway=new Promise(done=>copied=done),later=new Promise(done=>go=done);
+  // The file is there, but the project does not name it yet.
+  films.keep=async function(args){await fs.promises.copyFile(args.version.file,path.join(args.folder,"22222222-2222-4222-8222-222222222222.mp4"));copied();await later;
+    const present=fs.existsSync(path.join(args.folder,"22222222-2222-4222-8222-222222222222.mp4"));await keep.call(this,args);assert.ok(present,"the copy was taken away while it was being kept");kept=present;};
+  let kept=false;
+  t.mock.method(Studio.prototype,"make",async({id},{finished})=>{
+    if(id==="a"){await finished(film.version,[film.version]);stop.signal.throwIfAborted();}
+    await midway;stop.abort(Error("취소"));stop.signal.throwIfAborted();
+  });
+  const work=films.work({signal:stop.signal,talk:null,report(){},job:{id:"j",model:"m"},clip:clip(),session:null,valid(){},wanted:options({picks:["a","b"]}),signature:"s"});
+  const over=assert.rejects(work,/취소/);
+  await midway;await new Promise(done=>setTimeout(done,50));
+  await films.handle("video-films",{projects,session:null,payload:{clipId:id}});
+  go();await over;await new Promise(done=>setTimeout(done,50));
+  assert.ok(kept);assert.equal(clip().films.length,1);
+  assert.ok(fs.existsSync(path.join(films.folder(id),clip().films[0].id+".mp4")));
 });
 const idea=(title,extra={})=>({title,pitch:title+" 소개",style:"느낌",fit:"이유",at:[1,2,3],seconds:[60,120],strip:"eA==",trends:[{title:"흐름",url:"https://real.example/a",source:"s",date:""}],text:"비밀 계획",...extra});
 const found=[{title:"흐름",url:"https://real.example/a",source:"s",date:"",text:"설명"}];
@@ -504,6 +668,31 @@ test("offered concepts are kept sealed, newest first, with the trends the user a
   assert.ok(!fs.readFileSync(file,"utf8").includes("컨셉1"));
   for(let i=0;i<limits.offered;i++)await offerOnce();
   assert.equal((await films.choices(clip())).length,limits.offered);
+});
+test("what was seen of a reference stays with its concepts and films, sealed, and leaves with the last of them",async t=>{
+  const {root,projects,films,id,clip,film}=shelf(t),caller={webContents:{}},boxes=[],picked=path.join(root,"비밀 참고.mp4");fs.writeFileSync(picked,"reference");
+  films.materials.missing=async()=>[];
+  const service={currentJob:()=>null,connection:()=>({provider:{id:"anthropic",name:"Claude"},config:{mode:"cli",model:"m",effort:"default"}})};
+  const call=(action,payload={})=>films.handle(action,{projects,session:null,caller,check(){},valid(){},service,payload:{clipId:id,...payload},
+    dialog:{showOpenDialog:async()=>({filePaths:[picked]}),showMessageBox:async(_w,box)=>{boxes.push(box);return {response:1};}}});
+  const chosen=await call("video-films-reference");
+  assert.equal(chosen.name,"비밀 참고.mp4");assert.ok(!JSON.stringify(chosen).includes(path.basename(root)));
+  assert.equal(await (await projects.stream(new Request(chosen.url))).text(),"reference");
+  await assert.rejects(call("video-films-ask",{reference:"../x"}),/변경/);
+  await call("video-films-ask",{reference:chosen.id});assert.match(boxes[0].detail,/^참고 영상: 비밀 참고\.mp4[\s\S]*참고 영상도[\s\S]*받아쓴 말/);
+  const studio={propose:async({reference})=>{await reference?.keep.write({text:"본 것",images:[]});return {found:[],concepts:[idea("닮은 것")]};}};
+  const offer=reference=>films.offer({studio,clip:clip(),valid(){},wanted:options({trends:"none",reference}),signature:"s"});
+  await offer(chosen.id);
+  const files=()=>fs.readdirSync(films.folder(id)).filter(f=>f.startsWith("reference-")),[concept]=await films.choices(clip());
+  assert.deepEqual([concept.reference.name,concept.basis.reference,files().length],["비밀 참고.mp4","비밀 참고.mp4",1]);
+  assert.ok(!fs.readFileSync(path.join(films.folder(id),files()[0]),"utf8").includes("비밀"));
+  // Another day, and the file has been moved away.
+  films.references.clear();fs.rmSync(picked);
+  const again=await films.reference(clip(),concept.reference.id);assert.equal((await again.keep.read()).text,"본 것");assert.equal(await again.same(),false);
+  await films.keep({...film,concept:{...idea("닮은 것"),id:concept.id,reference:concept.reference},clip:clip(),session:null,valid(){},job:{model:"m"},row:{},folder:films.folder(id)});
+  for(let i=0;i<limits.offered;i++)await offer();
+  assert.equal(files().length,1,"a finished film may still be changed");
+  await call("video-films-remove",{filmId:clip().films[0].id});await offer();assert.equal(files().length,0);
 });
 test("a source opens only from what was found, and choosing asks again only for another connection",async t=>{
   const {projects,films,id,clip,film}=shelf(t),caller={webContents:{}},boxes=[],opened=[];

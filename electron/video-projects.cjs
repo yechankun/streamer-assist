@@ -247,4 +247,4 @@ class VideoProjects {
   }
 }
 
-module.exports = { VideoProjects, notesText, recordingDate, position, byteRange };
+module.exports = { VideoProjects, notesText, recordingDate, position, byteRange, fileInfo, formats };
