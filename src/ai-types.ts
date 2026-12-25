@@ -38,7 +38,7 @@ export type AiAnalysisDraft = AiScopeFilters & { functionId: string; prompt: str
 export type AiResultAnchor = { id: string; offset: number; inset?: number };
 export type AiPreview = { totalEvents: number; sampledEvents: number; totalMarkers?: number; sampledMarkers?: number; bytes: number; estimatedTokens: number; truncated: boolean; scope: AiScope };
 export type WorkStep = { at: string; text: string };
-export type WorkBasis = { from?: "chosen" | "library" | "search" | "none"; titles?: string[]; count?: number; seconds?: [number, number]; brief?: string; study?: string };
+export type WorkBasis = { from?: "chosen" | "library" | "search" | "none"; titles?: string[]; count?: number; seconds?: [number, number]; brief?: string; study?: string; reference?: string };
 export type AiFilmWork = { film?: number; stage?: string; progress?: number; title?: string; about?: string; round?: number; turn?: number; url?: string; id?: string; error?: string; steps?: WorkStep[] };
 export type AiJob = {
   videoId?: string;

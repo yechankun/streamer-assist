@@ -9,6 +9,8 @@
 .vs-line select {margin-left:5px;}
 .vs-ask,.vs-films form {gap:10px;}
 .vs-ask .vs-line>:last-child {flex:1 0 auto;}
+.vs-refer {justify-self:start;}
+.vs-reference>div {flex:1;}
 .vs-connect {display:grid;justify-items:start;gap:14px;}
 .vs-studio textarea {width:100%;min-height:0;height:auto;line-height:1.5;resize:vertical;}
 .vs-studio .v-model {min-width:0;max-width:45%;overflow:hidden;text-overflow:ellipsis;}

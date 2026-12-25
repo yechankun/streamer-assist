@@ -38,35 +38,69 @@ class Studio{
       return this.seen;
     }finally{table.close();}
   }
-  async begin(name){
-    const survey=await this.survey(),talk=await this.talk("editor",editor.system(this.parts.materials.fonts()));
+  // A film to edit like, watched the way a viewer would and only once. It may
+  // speak another language than the recording.
+  model(reference){return new Table({...this.parts,signal:this.signal,file:reference.file});}
+  like(reference,report){
+    const seen=this.models??=new Map();
+    if(!seen.has(reference.id))seen.set(reference.id,this.regard(reference,report).catch(error=>{seen.delete(reference.id);throw error;}));
+    return seen.get(reference.id);
+  }
+  async regard(reference,report){
+    const kept=await reference.keep.read().catch(()=>{});
+    // Watched again if something could not be made out and the file is still there.
+    if(kept&&(!kept.partial||!await reference.same()))return kept;
+    if(!await reference.same())throw Error("참고 영상을 찾을 수 없거나 바뀌었습니다. 다시 골라 주세요.");
+    report({stage:"reference",progress:0});
+    const table=this.model(reference);
+    try{
+      await table.source();
+      if(table.info.duration>limits.reference)throw Error("참고 영상은 "+limits.reference/60+"분 이내로 골라 주세요.");
+      const {text,images,survey}=await judge.watch(table,progress=>report({stage:"reference",progress})),seen={text,images,partial:!!(survey.unnamed||survey.deaf)};
+      await reference.keep.write(seen);
+      report({did:"참고 영상을 처음부터 끝까지 봄"});
+      return seen;
+    }finally{table.close();}
+  }
+  async begin(name,reference,report=value=>this.report(value)){
+    const survey=await this.survey(),like=reference&&await this.like(reference,report),talk=await this.talk("editor",editor.system(this.parts.materials.fonts()));
     const message={text:editor.overview(survey),images:survey.images};
-    await converse(talk,message,{signal:this.signal,onTurn:this.record?.(name)});
+    try{
+      await converse(talk,message,{signal:this.signal,onTurn:this.record?.(name)});
+      if(like)await converse(talk,{text:editor.reference(like.text),images:like.images},{signal:this.signal,onTurn:this.record?.(name)});
+    }catch(error){talk.close();throw error;}
     return talk;
   }
   // Offers to choose from. `trends` may be used, or must be when the user
   // `chose` them; `search` looks for newer ones first and `learn` keeps those.
-  async propose({count=limits.choices,seconds=limits.seconds,brief="",earlier=[],trends:kept=[],chose=false,search=false,learn}={}){
+  async propose({count=limits.choices,seconds=limits.seconds,brief="",earlier=[],trends:kept=[],chose=false,search=false,learn,reference}={}){
     await this.survey();
-    const {signal}=this,table=this.table(this.file),talk=await this.begin("concepts"),onTurn=this.record?.("concepts");
+    const {signal}=this,table=this.table(this.file),talk=await this.begin("concepts",reference),model=reference&&this.model(reference),onTurn=this.record?.("concepts");
     table.quota=limits.listen;
     try{
       const found=search?await this.research(talk,kept):[],given=found.length?await learn(found):kept;
       this.report({stage:"concepts"});
       const stage=await table.source(),{duration}=table.info;
-      const concepts=await converse(talk,{text:editor.wish({count,seconds,brief,trends:given,chose,search,earlier})},{until:"concept",answer:this.watched(table),signal,onTurn,
+      const concepts=await converse(talk,{text:editor.wish({count,seconds,brief,trends:given,chose,search,earlier})},{until:"concept",answer:this.watched(table,model),signal,onTurn,
         accept:rows=>editor.offers(rows,{count,seconds,duration,trends:given,chose})});
       for(const concept of concepts){
         const [strip]=[await stage.ask("look",{of:"source",times:concept.at,columns:3,width:400,clock:true})].flat();
         concept.strip=Buffer.from(strip).toString("base64");
       }
       return {found,concepts};
-    }finally{talk.close();table.close();}
+    }finally{talk.close();table.close();model?.close();}
   }
   // The tools, telling whoever waits what was just looked at.
-  watched(table,report=value=>this.report(value)){
+  watched(table,model,report=value=>this.report(value)){
     return async calls=>{
-      const got=await table.answer(calls),did=told(calls);
+      const other=model?calls.filter(c=>c.of==="reference"):[],did=told(calls);
+      const got=await table.answer(calls.filter(c=>!other.includes(c)));
+      if(other.length){
+        // Its own numbering would clash with the pictures already in this reply.
+        const before=got.images.length,more=await model.answer(other.map(c=>({...c,of:"source"})));
+        got.images=[...got.images,...more.images];got.failed||=more.failed;
+        got.text=[got.text,"참고 영상:\n"+more.text.replace(/\[그림 (\d+)\]/g,(_,n)=>"[그림 "+(+n+before)+"]")].filter(Boolean).join("\n\n");
+      }
       if(did)report({did});
       return got;
     };
@@ -111,18 +145,19 @@ class Studio{
   }
   // With `code` and `wish` an earlier film is changed the way its owner asked.
   // Every version is handed to `finished` before anything else can go wrong.
-  async make(concept,{name="film",rounds=limits.rounds,code="",wish="",finished}={}){
+  async make(concept,{name="film",rounds,code="",wish="",finished,reference}={}){
     const report=value=>this.report({film:name,...value});
     report({stage:"make",round:1});
-    const table=this.table(this.file),talk=await this.begin(name);
+    const table=this.table(this.file),talk=await this.begin(name,reference,report),model=reference&&this.model(reference);
     const versions=[];
+    rounds??=talk.slow?limits.patience:limits.rounds;
     table.code=code;
     try{
       let message={text:code?editor.change(concept,wish):editor.make(concept)};
       for(let round=0;;round++){
         const file=path.join(this.directory,name+"-"+(round+1)+".mp4");
         try{
-          const said=await converse(talk,message,{until:"done",answer:this.watched(table,report),signal:this.signal,onTurn:turn=>{
+          const said=await converse(talk,message,{until:"done",answer:this.watched(table,model,report),signal:this.signal,onTurn:turn=>{
             report({stage:round?"revise":"make",round:round+1,turn:turn.turn});
             this.record?.(name)(turn);
           },accept:async calls=>{
@@ -136,18 +171,20 @@ class Studio{
           const version={file,code:table.code,said,...table.film};
           versions.push(version);
           await finished?.(version,versions);
+          // The comparison below settles which version stays; nobody waits for notes no one will use.
+          if(talk.slow&&round&&round>=rounds)break;
           report({stage:"watch",round:round+1,progress:0,version});
           version.verdict=await this.twice(()=>this.judge(file,name+"-judge-"+(round+1),progress=>report({stage:"watch",round:round+1,progress})));
           report({stage:"version",round:round+1});
           if(round>=rounds)break;
-          message={text:editor.again(judge.notes(version.verdict))};
+          message={text:editor.again(judge.notes(version.verdict),!!reference)};
         }catch(error){
           // Whatever fails later must not discard an already finished film.
           if(this.signal?.aborted||!versions.length)throw error;
           break;
         }
       }
-    }finally{talk.close();table.close();}
+    }finally{talk.close();table.close();model?.close();}
     return {concept,versions,best:await this.best(versions,name)};
   }
   // A later version is not automatically a better one.

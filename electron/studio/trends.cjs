@@ -53,12 +53,28 @@ async function exists(address,signal){
     return reply.ok||reply.status===401; // 401: a real video that may not be embedded
   }catch{return false;}
 }
+// Google's search hands out passing addresses that lead to the page it found.
+// Where one leads is only read from its answer; the page itself is not opened.
+async function lead(address,signal){
+  const {protocol,hostname,pathname}=new URL(address);
+  if(protocol!=="https:"||hostname!=="vertexaisearch.cloud.google.com"||!pathname.startsWith("/grounding-api-redirect/"))return "";
+  const limit=AbortSignal.timeout(10000);
+  try{
+    const reply=await fetch(address,{redirect:"manual",signal:signal?AbortSignal.any([signal,limit]):limit,credentials:"omit"});
+    void reply.body?.cancel();
+    return new URL(reply.headers.get("location")).href;
+  }catch{return "";}
+}
 // Only an address that is really there can stand as evidence.
 async function read(rows,seen,signal,known=[]){
   const found=await Promise.all(rows.map(async row=>{
-    let url;
-    try{url=new URL(row.url);}catch{return [];}
-    if(url.protocol!=="https:"||url.username||url.password||!row.title||!row.body||!(seen.has(row.url)||await exists(row.url,signal)))return [];
+    let url,found=false;
+    try{
+      const real=await lead(row.url,signal);
+      if(real){found=!video(real);row={...row,url:real};}
+      url=new URL(row.url);
+    }catch{return [];}
+    if(url.protocol!=="https:"||url.username||url.password||!row.title||!row.body||!(found||seen.has(row.url)||await exists(row.url,signal)))return [];
     return [{title:plain(row.title,80),url:row.url,source:plain(row.source,60)||url.hostname,date:plain(row.date,30),when:plain(row.when,60),state:plain(row.state,40),
       text:row.body.replaceAll("**","").slice(0,1500),again:known[row.again-1]?.id}];
   }));

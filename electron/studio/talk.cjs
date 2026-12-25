@@ -6,6 +6,7 @@ const {spawn}=require("node:child_process");
 const {StringDecoder}=require("node:string_decoder");
 const fs=require("node:fs");
 const path=require("node:path");
+const {AgentTalk}=require("./agent-talk.cjs");
 
 const minutes=25; // one answer may contain a whole film's worth of code
 const failed=message=>Object.assign(Error(message),{talk:true});
@@ -113,9 +114,9 @@ class RepeatedTalk{
 }
 
 // Editing needs a model that sees many pictures and remembers the exchange.
-const kinds={anthropic:"claude",openai:"codex"};
+const kinds={anthropic:"claude",openai:"codex",google:"agy"};
 const supports=(adapter,mode)=>mode==="cli"&&!!kinds[adapter?.provider?.id]&&adapter.provider.cliId===kinds[adapter.provider.id];
-const unsupported="영상 만들기에는 Claude Code 또는 OpenAI Codex CLI 연결이 필요합니다. AI 설정에서 선택해 주세요.";
+const unsupported="영상 만들기에는 Claude Code, OpenAI Codex, Antigravity 가운데 하나의 CLI 연결이 필요합니다. AI 설정에서 선택해 주세요.";
 const closed='web_search="disabled"'; // how the Codex adapter keeps the web shut
 let folders=0;
 function open({service,adapter,provider,key,model,effort,executable,directory,signal,system,web,onUsage}){
@@ -124,6 +125,8 @@ function open({service,adapter,provider,key,model,effort,executable,directory,si
     return new ClaudeTalk({executable,env,cwd:directory,model,effort,system,web,signal,spawnImpl:service.spawnImpl,onUsage});
   const cwd=path.join(directory,"talk-"+(++folders));
   fs.mkdirSync(cwd);
+  if(adapter.provider.id==="google")
+    return new AgentTalk({ledger:path.join(service.directory,"agent-chats"),executable,env,cwd,model,effort,system,web,signal,spawnImpl:service.spawnImpl,onUsage});
   const ask=async({system,user,images})=>{
     const prompt=system+"\n\n"+user;
     const plan=adapter.cli.analysisPlan({model,effort,prompt,jobDirectory:cwd,verifiedModels:service.modelRows(provider,"cli")});

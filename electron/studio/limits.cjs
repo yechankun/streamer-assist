@@ -8,7 +8,9 @@ module.exports={limits:{
   films:3,            // chosen concepts made in one go
   seconds:[60,120],   // length asked for when the user does not say
   longest:600,        // seconds a single film may be asked to last
+  reference:600,      // seconds a film to edit like may last
   rounds:2,           // times a finished film goes back with a viewer's notes
+  patience:1,         // the same for a connection that takes much longer to answer
   turns:80,           // exchanges in one conversation before it is stopped
   together:3,         // films made at the same time
   searches:16,        // web searches for how such videos are edited now

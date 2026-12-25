@@ -4,11 +4,11 @@ import type { AiFilmWork, AiJob, WorkBasis } from "./ai-types";
 
 // What is being made, from what, and what came of it.
 const stages:Record<string,string> = {
-  materials:"필요한 도구 준비 중",survey:"방송 전체를 살펴보는 중",trends:"유튜브에서 편집 트렌드 조사 중",concepts:"이 방송에 맞는 컨셉 구상 중",films:"영상 만드는 중",
+  materials:"필요한 도구 준비 중",reference:"참고 영상 보는 중",survey:"방송 전체를 살펴보는 중",trends:"유튜브에서 편집 트렌드 조사 중",concepts:"이 방송에 맞는 컨셉 구상 중",films:"영상 만드는 중",
   make:"편집 중",render:"영상 파일 만드는 중",watch:"처음 보는 눈으로 검토 중",revise:"고치는 중",compare:"더 나은 판 고르는 중",
   version:"검토 결과 읽는 중",parts:"편집 재료 정리 중",done:"완성",failed:"만들지 못했습니다",
 };
-const measured = ["materials","survey","render","watch","parts"];
+const measured = ["materials","survey","reference","render","watch","parts"];
 const progressText = ({stage="",progress,round}:AiFilmWork) => {
   const parts=[stages[stage]||"준비 중"];
   if (round && round>1 && ["make","revise","render","watch","version"].includes(stage)) parts.push(round+"판");
@@ -17,7 +17,8 @@ const progressText = ({stage="",progress,round}:AiFilmWork) => {
 };
 export const lengths:[string,number,number][] = [["30초–1분",30,60],["1–2분",60,120],["3–5분",180,300]];
 export const lengthText = ([from,to]:[number,number]) => lengths.find(row=>row[1]===from&&row[2]===to)?.[0] || from+"–"+to+"초";
-export const basisText = ({from,titles=[],count,seconds,brief,study}:WorkBasis) => study!==undefined ? study ? "조사할 내용: "+study : "인터넷 방송 편집 전반을 조사합니다" : [
+export const basisText = ({from,titles=[],count,seconds,brief,study,reference}:WorkBasis) => study!==undefined ? study ? "조사할 내용: "+study : "인터넷 방송 편집 전반을 조사합니다" : [
+  reference && "참고 영상: "+reference,
   from==="chosen" ? "참고 트렌드: "+titles.join(", ") : from==="search" ? "트렌드를 새로 조사해 참고" : from==="library" && count ? "모아 둔 트렌드 "+count+"개 참고" : "트렌드 참고 안 함",
   seconds && "길이 "+lengthText(seconds), brief && "바라는 점: "+brief,
 ].filter(Boolean).join(" · ");

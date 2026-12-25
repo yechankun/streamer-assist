@@ -65,7 +65,7 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},6000
         await tab("영상 편집");await until(".video-empty button");await click(".video-empty button");
         // An API key cannot make films, so the screen says what is needed instead of offering it.
         await until(".vs-connect");
-        assert.match(await js(()=>document.querySelector(".vs-connect").innerText),/Claude 또는 Codex 로그인/);
+        assert.match(await js(()=>document.querySelector(".vs-connect").innerText),/Claude, Codex, Antigravity 가운데 하나의 로그인/);
         assert.equal(await js(()=>document.querySelector(".vs-offer")),null);
         phase="length";await waitFor(async()=>(await load()).current.duration===24000,"the player reads the length");
         const initial=await load();

@@ -106,7 +106,7 @@ Celebrate with fireworks and drifting confetti, then follow the winner's chat in
 
 ## Before you use it
 
-- Concept proposals and film making need a Claude or Codex sign-in. After one confirmation, the app sends stills and sound measurements from the whole recording, words transcribed on this PC from the parts the AI picks, and frames of the finished film over many requests. The app does not record or upload video or audio files.
+- Concept proposals and film making need a Claude, Codex or Antigravity sign-in. After one confirmation, the app sends stills and sound measurements from the whole recording, words transcribed on this PC from the parts the AI picks, and frames of the finished film over many requests. The app does not record or upload video or audio files.
 - Donation voting uses supported CHZZK and YouTube messages. Twitch native polls and Bits donation voting are unsupported.
 - Archives are encrypted on your PC. Exports are ordinary files. Running optional AI analysis sends the selected records to the assigned external CLI/API.
 

@@ -12,6 +12,7 @@ type Concept = {
   id:string;title:string;pitch:string;style:string;fit:string;strip:string;at:number[];seconds:[number,number];
   trends:{title:string;source:string;date:string}[];missed:boolean;made:boolean;createdAt:string;basis?:WorkBasis;
 };
+type Reference = {id:string;name:string;url:string;longest:number;duration?:number};
 export type View = {title:string;url:string};
 type Shelf = {films:Film[];concepts:Concept[];trends:Trend[];trouble:string;most:number};
 export type Tab = "films"|"trends"|"notes";
@@ -23,6 +24,7 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
   const {state,refresh} = useAiState();
   const [shelf,setShelf] = useState<Shelf>();
   const [brief,setBrief] = useState(""), [length,setLength] = useState(1);
+  const [reference,setReference] = useState<Reference>();
   const [picks,setPicks] = useState<string[]>([]);
   const [marked,setMarked] = useState<string[]>([]), [source,setSource] = useState("");
   const [pending,setPending] = useState(false);
@@ -79,7 +81,23 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
   };
   const propose = (from:string|string[]) => {
     const [,low,high]=lengths[length];
-    void start({seconds:[low,high],brief,trends:from},()=>{setPicks([]);if (Array.isArray(from)) setSource("chosen");open("films");});
+    void start({seconds:[low,high],brief,trends:from,...(reference ? {reference:reference.id} : {})},()=>{setPicks([]);if (Array.isArray(from)) setSource("chosen");open("films");});
+  };
+  const refer = async() => {
+    setError("");setPending(true);
+    try {
+      const chosen=await aiCall<Partial<Reference>>("video-films-reference",args);
+      if (chosen.id) setReference(chosen as Reference);
+    } catch(e) {setError(label(e));}
+    finally {setPending(false);}
+  };
+  const drop = () => {if (view?.url===reference?.url) show();setReference(undefined);};
+  // Edited like that film most likely means about as long as it, too.
+  const measure = (seconds:number) => {
+    if (!reference || reference.duration || !Number.isFinite(seconds)) return;
+    if (seconds>reference.longest) {setError("참고 영상은 "+reference.longest/60+"분 이내로 골라 주세요.");drop();return;}
+    setReference({...reference,duration:seconds});
+    setLength(seconds<=60 ? 0 : seconds<=150 ? 1 : 2);
   };
   const act = async(name:string,film:{id:string;url?:string}) => {
     setError("");
@@ -111,7 +129,7 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
   // Looking things up again is a choice once something is kept.
   const origins = [["search","새로 조사하기"],...(trends.length ? [["library","모아 둔 "+trends.length+"개 참고"]] : []),
     ...(chosen.length ? [["chosen","내가 고른 "+chosen.length+"개 참고"]] : []),["none","참고 안 함"]];
-  const origin = origins.some(([id])=>id===source) ? source : chosen.length ? "chosen" : trends.length ? "library" : "search";
+  const origin = origins.some(([id])=>id===source) ? source : chosen.length ? "chosen" : reference ? "none" : trends.length ? "library" : "search";
   // Whatever arrived last is what the user came back to see.
   const filmsFirst = !!shelf?.films.length && (!concepts.length || shelf.films[0].createdAt>concepts[0].createdAt);
   const batches = [...new Set(concepts.map(row=>row.createdAt))].map(at=>concepts.filter(row=>row.createdAt===at)), [latest,...earlier] = batches;
@@ -138,8 +156,8 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
     </dl>
   </li>;
 
-  const watch = (title:string,url:string) => <button type="button" className="vs-watch" title="왼쪽 화면에서 보기" aria-label={title+" 보기"} aria-pressed={view?.url===url} onClick={()=>show({title,url})}>
-    <video preload="metadata" muted tabIndex={-1} src={url}/><Icon name="play" size={18}/>
+  const watch = (title:string,url:string,measured?:(seconds:number)=>void) => <button type="button" className="vs-watch" title="왼쪽 화면에서 보기" aria-label={title+" 보기"} aria-pressed={view?.url===url} onClick={()=>show({title,url})}>
+    <video preload="metadata" muted tabIndex={-1} src={url} onLoadedMetadata={measured && (e=>measured(e.currentTarget.duration))}/><Icon name="play" size={18}/>
   </button>;
 
   return <section ref={box} className="vs-studio" aria-label={tab==="trends" ? "트렌드" : "영상 만들기"} hidden={tab==="notes"}>
@@ -153,6 +171,11 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
       {!concepts.length && <p>AI가 방송 전체를 보고 이 방송에 맞는 컨셉을 제안합니다. 고르면 그대로 영상을 만듭니다. 요즘 통하는 편집은 유튜브에서 새로 조사하거나, 트렌드 탭에 모아 둔 것을 참고합니다.</p>}
       <textarea aria-label="원하는 영상" rows={2} maxLength={2000} disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}
         placeholder="바라는 점이 있으면 적어 주세요 (선택)"/>
+      {reference ? <div className="vs-film vs-reference">
+        {watch(reference.name,reference.url,measure)}
+        <div><strong>{reference.name}</strong><small>{reference.duration ? clock(reference.duration*1000)+" · " : ""}이 영상의 편집 방식을 따라 만듭니다. 화면과 음악은 가져오지 않습니다.</small></div>
+        <button type="button" className="v-quiet" disabled={busy} aria-label="참고 영상 빼기" title="참고 영상 빼기" onClick={drop}><Icon name="close" size={13}/></button>
+      </div> : <button type="button" className="vs-refer" disabled={busy} title="따라 하고 싶은 완성 영상을 고르면 그 편집 방식으로 만듭니다. 10분 이내." onClick={()=>void refer()}><Icon name="plus" size={14}/>참고 영상 넣기</button>}
       <div className="vs-line">
         <label>길이 <select value={length} disabled={busy} onChange={e=>setLength(Number(e.target.value))}>{lengths.map(([name],i)=><option key={name} value={i}>{name}</option>)}</select></label>
         <label>트렌드 <select value={origin} disabled={busy} onChange={e=>setSource(e.target.value)}>{origins.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
@@ -161,7 +184,7 @@ export function FilmStudio({sessionId,clip,model,ready,active,tab,open,settings,
         <button className={concepts.length ? "vs-offer" : "vs-offer v-primary"} disabled={busy||!shelf||!clip.duration}><Icon name="sparkles" size={15}/>{wait || (concepts.length ? "다른 컨셉 제안받기" : "컨셉 제안받기")}</button>
       </div>
     </form> : <div className="vs-connect">
-      <p>영상을 만들려면 Claude 또는 Codex 로그인이 필요합니다. API 키 연결로는 만들 수 없습니다.</p>
+      <p>영상을 만들려면 Claude, Codex, Antigravity 가운데 하나의 로그인이 필요합니다. API 키 연결로는 만들 수 없습니다.</p>
       <button className="v-primary" onClick={settings}>AI 연결</button>
     </div>}
     {tab==="trends" ? <TrendShelf {...{trends,chosen,fresh,busy,ready,wait,forget}} choose={setMarked} idle={!(current && running)}
