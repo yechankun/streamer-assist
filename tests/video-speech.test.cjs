@@ -40,3 +40,12 @@ test("the user learns what has to be downloaded, and nothing can be heard before
   speech.has=list=>/cuda/.test(list[0].name);
   assert.equal(speech.missing(),undefined);
 });
+test("what a sudden shutdown left unpacked is cleared, and nothing else",{skip:process.platform!=="win32"},async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"speech-")),speech=new VideoSpeech(root),place=path.join(root,"video-speech");
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(place,"run-old"),{recursive:true});fs.mkdirSync(path.join(place,"compiled"));
+  fs.writeFileSync(path.join(place,"run-old","whisper.dll"),"old");fs.writeFileSync(path.join(place,"model.bin"),"kept");
+  speech.ready={turbo:false,list:[{name:"missing.zip"},{name:"model.bin"}]};
+  await assert.rejects(speech.bench(new AbortController().signal),/인식할 수 없습니다/);
+  assert.deepEqual(fs.readdirSync(place).sort(),["compiled","model.bin"]);
+});

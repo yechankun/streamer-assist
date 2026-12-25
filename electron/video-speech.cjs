@@ -127,7 +127,10 @@ class VideoSpeech{
   // Word times for any stretch of sound, once fetched.
   async bench(signal){
     if(!this.ready)return;
-    const {turbo,list}=this.ready,cwd=await fs.promises.mkdtemp(path.join(this.root,"run-"));
+    const {turbo,list}=this.ready;
+    // What a sudden shutdown left unpacked; only one job listens at a time.
+    for(const name of await fs.promises.readdir(this.root))if(name.startsWith("run-"))await fs.promises.rm(path.join(this.root,name),{force:true,recursive:true}).catch(()=>{});
+    const cwd=await fs.promises.mkdtemp(path.join(this.root,"run-"));
     const job={turbo,model:list[1].name,cwd,signal};
     const close=()=>fs.promises.rm(cwd,{force:true,recursive:true,maxRetries:8,retryDelay:200}).catch(()=>{});
     try{

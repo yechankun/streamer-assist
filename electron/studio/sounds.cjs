@@ -15,6 +15,7 @@ if(!isMainThread&&workerData?.studioSounds){
   const {filterbank}=require("./filterbank.cjs");
   const ort=require("onnxruntime-node");
   const {model,csv}=workerData.studioSounds,names=labels(fs.readFileSync(csv,"utf8"));
+  // The installer leaves out the libraries only a graphics card would need.
   const net=ort.InferenceSession.create(model,{executionProviders:["cpu"],intraOpNumThreads:4,interOpNumThreads:1});
   net.catch(()=>{});
   let closing=false,last;
