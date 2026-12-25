@@ -35,7 +35,7 @@ const PREFLIGHT_MODULES = Object.freeze([
   "electron/platform-info.json",
 ]);
 const PREFLIGHT_SYNTAX_FILES = Object.freeze(["electron/main.cjs", "electron/preload.cjs", "electron/capture-store-worker.cjs", "electron/capture-analysis-worker.cjs", "electron/ingress-spool-worker.cjs"]);
-let server, watcher, controlWatcher, child, debounce;
+let server, watcher, controlWatcher, child, debounce, launchedFrom;
 let shuttingDown = false;
 let ownsStatus = false;
 const expectedExits = new WeakSet();
@@ -128,6 +128,7 @@ async function preflightAndStart() {
     return false;
   }
   lastPreflightErrorAt = 0;
+  launchedFrom = sourceSignature;
   startElectron();
   return true;
 }
@@ -150,8 +151,13 @@ function status(phase, electronPid = child?.pid) {
   );
 }
 
-function electronTreeSignature() {
-  const directory = path.join(root, "electron");
+// Windows also reports a file as changed when it was only read. Restarting for
+// that would end whatever the app is in the middle of.
+function onlyRead(signature, launched, running) {
+  return !!signature && signature === launched && !!running && running.exitCode === null && running.signalCode === null;
+}
+
+function electronTreeSignature(directory = path.join(root, "electron")) {
   const hash = crypto.createHash("sha256");
   const visit = current => {
     const entries = fs.readdirSync(current, { withFileTypes: true });
@@ -294,8 +300,9 @@ async function main() {
         restartQueue = restartQueue
           .then(async () => {
             if (shuttingDown) return;
-            console.log(`[dev] electron/${filename} changed. Checking backend imports...`);
             const sourceSignature = electronTreeSignature();
+            if (onlyRead(sourceSignature, launchedFrom, child)) return;
+            console.log(`[dev] electron/${filename} changed. Checking backend imports...`);
             if (!sourceSignature) {
               reportPreflightFailure("source files are changing or unavailable; keeping the current app process");
               if (!child || child.exitCode !== null || child.signalCode !== null) status("preflight-error", null);
@@ -317,6 +324,7 @@ async function main() {
             console.log("[dev] Backend preflight passed. Restarting Electron...");
             status("restarting");
             await stopElectron();
+            launchedFrom = sourceSignature;
             startElectron();
           })
           .catch((error) => {
@@ -372,4 +380,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { preflightBackend, PREFLIGHT_MODULES, PREFLIGHT_SYNTAX_FILES };
+module.exports = { preflightBackend, electronTreeSignature, onlyRead, PREFLIGHT_MODULES, PREFLIGHT_SYNTAX_FILES };
