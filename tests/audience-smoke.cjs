@@ -42,9 +42,13 @@ app.on("browser-window-created", (_event, window) => {
     };
     const state = () =>
       js(async () => {
-        let value;
-        const off = window.assist.subscribe((s) => (value = s));
-        await window.assist.call("state");
+        let value, seen, late;
+        const arrived = new Promise((resolve) => (seen = resolve));
+        const off = window.assist.subscribe((s) => { value = s; seen(); });
+        const reply = await window.assist.call("state");
+        // On a busy PC the reply can overtake the state it asked for by a moment.
+        await Promise.race([arrived, new Promise((_, fail) => { late = setTimeout(() => fail(Error("State never arrived: " + JSON.stringify(reply))), 5000); })]);
+        clearTimeout(late);
         off();
         return value;
       });
