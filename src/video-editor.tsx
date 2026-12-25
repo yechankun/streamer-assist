@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Icon } from "./icons";
 import { aiCall, useAiState } from "./ai-common";
 import { usePageActive } from "./activity";
-import { clamp, clock, extractShots, readClock, type Shot } from "./video-frames";
+import { clamp, clock, extractShots, readClock, reload, type Shot } from "./video-frames";
 import type { TimelineSession } from "./timeline-types";
 import "./video-editor.css";
 import { FilmStudio, type Tab, type View } from "./video-studio";
@@ -42,6 +42,7 @@ export default function VideoEditor({session,onSettings,onProjects}:Props & {onP
     finally {if (modal) setBusy(false);}
   };
   useEffect(()=>{if(active) void change("load");},[active,session?.startedAt]);
+  useEffect(()=>window.assist?.subscribeGraphics(()=>document.querySelectorAll("video").forEach(reload)),[]);
   const clip=project?.current;
   useEffect(()=>{
     if(!active || !project)return;
@@ -118,7 +119,7 @@ function Workspace({clip,session,change,active,...studio}:{clip:Clip;session?:Ti
       setMediaError("영상 길이를 읽을 수 없습니다. 녹화를 마친 파일을 선택해 주세요.");return;
     }
     setMediaError("");
-    if(clip.cursor)video.currentTime=clip.cursor/1000;
+    if(lastTime.current)video.currentTime=lastTime.current/1000;
     if(!duration || Math.abs(duration-video.duration*1000)>1000)void change("metadata",{duration:Math.round(video.duration*1000)});
   }
   const addNote = async()=>{

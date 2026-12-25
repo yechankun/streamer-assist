@@ -18,6 +18,7 @@ const PREFLIGHT_MODULES = Object.freeze([
   "electron/platforms.cjs",
   "electron/platform-worker.cjs",
   "electron/runtime-activity.cjs",
+  "electron/graphics-rest.cjs",
   "electron/oauth.cjs",
   "electron/preferences.cjs",
   "electron/workspace-layout.cjs",

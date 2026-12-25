@@ -36,6 +36,11 @@ contextBridge.exposeInMainWorld("assist", {
       ipcRenderer.removeListener("assist:workspace-dismiss-menu", dismissMenu);
     };
   },
+  subscribeGraphics: callback => {
+    const listener = () => callback();
+    ipcRenderer.on("assist:graphics-renewed", listener);
+    return () => ipcRenderer.removeListener("assist:graphics-renewed", listener);
+  },
   subscribe: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on("assist:state", listener);

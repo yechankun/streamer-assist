@@ -466,6 +466,8 @@ The AI looks through scenes from the whole broadcast, works out what happened an
 
 Each film takes dozens of AI turns and uses a large share of a subscription allowance. Several films can take hours. Leave the app open and the work continues in the background. Each version is saved as soon as it is finished, so after cancelling or a sudden shutdown the last finished one remains, marked **중간 저장**. The AI cannot listen to audio. It works from transcripts, levels and waveforms, so check names, captions and speech edits before publishing.
 
+After you have used the video tools, minimising every window or sending the app to the tray gives the graphics memory back about 10 seconds later. It waits until a film in progress is finished and happens at most once every 10 minutes. Open the window again and the video is where you left it.
+
 ### Parts for an editor
 
 To go on working in an editing program, press **편집 재료 저장** on a finished film and choose a folder. Everything happens on this PC, so no AI connection or allowance is needed. A one-minute film takes one to two minutes and about 1 GB. The button then becomes **재료 폴더 열기**. The recording has to be where it was.

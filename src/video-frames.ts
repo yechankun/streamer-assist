@@ -12,6 +12,14 @@ export function readClock(value:string) {
 }
 export const clamp = (n:number, min:number, max:number) => Math.max(min, Math.min(n,max));
 
+// A player that lost its decoder loads again and stays where it was.
+export function reload(video:HTMLVideoElement) {
+  const {currentTime,paused}=video;
+  video.autoplay=!paused;
+  video.load();
+  video.currentTime=currentTime;
+}
+
 function ready(video:HTMLVideoElement, event:string, signal:AbortSignal) {
   return new Promise<void>((resolve,reject) => {
     const done = () => { clear(); resolve(); };

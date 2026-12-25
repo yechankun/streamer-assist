@@ -82,6 +82,7 @@ const { loadAppIcon } = require("./app-icon.cjs");
 const platformInfo = require("./platform-info.json");
 const { RuntimeActivity, StatePublisher } = require("./runtime-activity.cjs");
 const { CaptureStore } = require("./capture-store.cjs");
+const { GraphicsRest } = require("./graphics-rest.cjs");
 const { ReplayManager } = require("./replay-manager.cjs");
 const { admitReplayTask } = require('./replay-task.cjs');
 const { IngressQueue } = require("./ingress-queue.cjs");
@@ -108,10 +109,12 @@ app.on("browser-window-created", (_event, win) => {
     broadcast(true, win);
   });
   win.on("restore", () => broadcast(true, win));
+  for (const name of ["show", "restore", "maximize", "focus"]) win.on(name, () => graphicsRest?.back(win));
   win.webContents.on("did-start-loading", () => aiObservers.delete(win));
 });
 let window,
   workspace,
+  graphicsRest,
   tray,
   engine,
   platforms,
@@ -363,6 +366,7 @@ else {
     });
     markerShortcuts.attach?.(window);
     Menu.setApplicationMenu(null);
+    graphicsRest = new GraphicsRest({app, windows: () => workspace?.all() || [], busy: () => quitting || !!aiService?.currentJob()});
     workspace = new WorkspaceWindows({
       main: window, BrowserWindow, screen, icon: appIcon, dev,
       onPrepare: win => {
@@ -383,7 +387,7 @@ else {
       onSettings: (target, payload) => target.webContents.send("assist:workspace-settings", payload),
       isShortcutCapturing: () => preferences.capturing,
       onBlur: target => cancelShortcutCapture(target),
-      onHidden: target => speech.stopWindow(target.id),
+      onHidden: target => { speech.stopWindow(target.id); graphicsRest.away(); },
       onMainChanged: target => {
         window=target;markerShortcuts.attach?.(target);
         if(!preferences.capturing)preferences.register();else preferences.notifyShortcut();
@@ -1450,6 +1454,7 @@ ipcMain.handle("assist:call", async (event, action, payload = {}) => {
     if (readOnly && !["state", "broadcast-profiles", "raffle-reel", "raffle-participants", "ai-state", "ai-model-options", "ai-results-get", "ai-job-status"].includes(action) && historyBusy) throw new Error("선택한 기록을 정리 중입니다.");
     if((historyBusy||dateDeletePrompt)&&action==='start')throw Error('기록 정리가 끝난 뒤 방송 기록을 시작하세요.');
     if (action.startsWith("video-")) {
+      if (action !== "video-index") graphicsRest.used();
       const owner = engine;
       const session = payload.sessionId === "" ? null : findSession(payload.sessionId);
       const origin = session?.startedAt;

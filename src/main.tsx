@@ -152,6 +152,7 @@ declare global {
       ) => Promise<{ maximized: boolean; fullscreen: boolean }>;
       speech: (action: import("./speech-voices").SpeechAction, payload: import("./speech-voices").SpeechRequest) => Promise<import("./speech-voices").SpeechReply>;
       subscribeSpeech: (callback: (status: import("./speech-voices").SpeechStatus) => void) => () => void;
+      subscribeGraphics: (callback: () => void) => () => void;
       workspace: (action: string, payload?: unknown) => Promise<{ ok: boolean; error?: string; data?: unknown }>;
       subscribeWorkspace: (cb: (kind: "state" | "settings" | "error" | "reset-roulette" | "dismiss-menu", value: unknown) => void) => () => void;
       subscribe: (cb: (state: State) => void) => () => void;

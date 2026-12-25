@@ -73,6 +73,16 @@ const watchdog=setTimeout(()=>{console.error("timeout",phase);app.exit(1);},6000
         assert.deepEqual(await call("video-index",{sessionId:""}),[sessionId]);
 
         await until(".v-film img");
+        // What the app says after renewing the graphics process: the player loads again, in place.
+        const player=()=>js(()=>{const v=document.querySelector(".video-monitor video");return {at:Math.round(v.currentTime*10)/10,ready:v.readyState>=2&&!v.seeking,paused:v.paused};});
+        await js(()=>{const v=document.querySelector(".video-monitor video");v.currentTime=7;v.addEventListener("emptied",()=>{window.loadedAgain=true;});});
+        phase="seek";await waitFor(async()=>{const now=await player();return now.ready&&now.at===7;},"the player moves",12000);
+        win.webContents.send("assist:graphics-renewed");
+        phase="reload";await waitFor(async()=>await js(()=>window.loadedAgain)&&(await player()).ready,"the player loads again",12000);
+        assert.deepEqual(await player(),{at:7,ready:true,paused:true});
+        assert.equal(await js(()=>document.querySelector(".v-media-error,.video-warning")?.textContent),undefined);
+        await js(()=>{document.querySelector(".video-monitor video").currentTime=0;});
+        await waitFor(async()=>{const now=await player();return now.ready&&now.at===0;},"the player goes back",12000);
         const boxes=await js(()=>[".video-monitor video",".vs-studio"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,width:r.width};}));
         assert.ok(boxes[0].width>500&&boxes[1].width>300&&boxes[0].right<=boxes[1].left,"films are made in the panel beside the recording");
         const panel=async name=>{await js(name=>[...document.querySelectorAll(".video-tabs button")].find(b=>b.textContent.startsWith(name)).click(),name);await settleUI(win);},notes=()=>panel("메모"),studio=()=>panel("영상 만들기");
