@@ -98,7 +98,7 @@ ${survey.sound?`소리 크기(LUFS)를 ${survey.step}초마다, 한 줄에 60개
 ${Array.from({length:Math.ceil(survey.curve.length/60)},(_,i)=>time(i*60*survey.step)+": "+survey.curve.slice(i*60,i*60+60).join(" ")).join("\n")}
 
 말 말고 들리는 것 (기계 분류, 틀릴 수 있음):
-${survey.sounds.map(s=>time(s.from)+"–"+time(s.to)+" "+s.name+(s.p>.7?"":"?")).join("\n")||"뚜렷한 것 없음"}`:"소리가 없습니다."}
+${survey.sounds.map(s=>time(s.from)+"–"+time(s.to)+" "+s.name+(s.p>.7?"":"?")).join("\n")||(survey.unnamed?"이 PC에서 알아내지 못했습니다. 소리 크기와 장면으로 판단하세요.":"뚜렷한 것 없음")}`:"소리가 없습니다."}
 
 말은 아직 받아쓰지 않았습니다. 장면과 화면의 글자, 소리의 크기와 종류로 이 방송에서 무슨 일이 어떤 순서로 벌어졌는지 먼저 파악하세요. 말은 꼭 필요한 곳만 hear로 들으면 됩니다.
 

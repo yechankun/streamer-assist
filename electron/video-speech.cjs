@@ -138,6 +138,10 @@ class VideoSpeech{
         ["-xf","../"+list[0].name,"--strip-components","1","Release/whisper-cli.exe","Release/whisper.dll","Release/ggml*.dll",
           ...(turbo?["Release/cublas64_12.dll","Release/cublasLt64_12.dll","Release/cudart64_12.dll"]:[])],job);
     }catch(error){await close();throw error;}
+    // A PC may lack the Microsoft runtime it is built on. That is no reason to
+    // give up on the film: whoever edits is told that nothing can be written down.
+    try{await invoke(path.join(cwd,"whisper-cli.exe"),["--help"],job);}
+    catch{await close();signal.throwIfAborted();return;}
     // Several films may ask at once; one recogniser at a time uses the PC best.
     let last=Promise.resolve();
     const queued=work=>last=last.catch(()=>{}).then(work);

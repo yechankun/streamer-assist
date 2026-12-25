@@ -32,8 +32,9 @@ class Studio{
       const {duration}=table.info,every=Math.min(limits.still,Math.max(1,duration/300));
       this.seen=await table.survey({every,columns:6,cells:42,step:5,hop:10,
         progress:p=>this.report({stage:"survey",progress:p})});
-      await this.keep?.write(this.seen);
-      this.report({did:"방송 전체를 훑어봄"});
+      // Read again next time if something could not be made out.
+      if(!this.seen.unnamed)await this.keep?.write(this.seen);
+      this.report({did:"방송 전체를 훑어봄"+(this.seen.unnamed?" (이 PC에서는 소리 종류를 구분할 수 없음)":"")});
       return this.seen;
     }finally{table.close();}
   }

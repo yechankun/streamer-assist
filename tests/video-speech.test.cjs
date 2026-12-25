@@ -2,6 +2,7 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+const {execFileSync}=require("node:child_process");
 const {wave,spokenWords,VideoSpeech}=require("../electron/video-speech.cjs");
 const {packetClock}=require("../electron/video-seams.mjs");
 
@@ -39,6 +40,21 @@ test("the user learns what has to be downloaded, and nothing can be heard before
   assert.equal(await speech.bench(new AbortController().signal),undefined);
   speech.has=list=>/cuda/.test(list[0].name);
   assert.equal(speech.missing(),undefined);
+});
+test("a recogniser that cannot start here means nothing is written down, not a failed film",{skip:process.platform!=="win32"},async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"speech-")),speech=new VideoSpeech(root),place=path.join(root,"video-speech"),tar=path.join(process.env.SystemRoot,"System32","tar.exe");
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const bin=path.join(root,"Release");fs.mkdirSync(bin);fs.mkdirSync(place);fs.writeFileSync(path.join(place,"model.bin"),"kept");
+  for(const name of ["whisper.dll","ggml.dll"])fs.writeFileSync(path.join(bin,name),"");
+  const pack=exe=>{fs.copyFileSync(exe,path.join(bin,"whisper-cli.exe"));execFileSync(tar,["-a","-cf",path.join(place,"tool.zip"),"-C",root,"Release"]);};
+  speech.ready={turbo:false,list:[{name:"tool.zip"},{name:"model.bin"}]};
+  pack(path.join(process.env.SystemRoot,"System32","find.exe")); // starts, but not as asked
+  assert.equal(await speech.bench(new AbortController().signal),undefined);
+  assert.deepEqual(fs.readdirSync(place).sort(),["model.bin","tool.zip"]);
+  pack(process.execPath);
+  const able=await speech.bench(new AbortController().signal);
+  assert.equal(typeof able.words,"function");await able.close();
+  assert.deepEqual(fs.readdirSync(place).sort(),["model.bin","tool.zip"]);
 });
 test("what a sudden shutdown left unpacked is cleared, and nothing else",{skip:process.platform!=="win32"},async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"speech-")),speech=new VideoSpeech(root),place=path.join(root,"video-speech");

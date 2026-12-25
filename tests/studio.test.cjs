@@ -74,6 +74,23 @@ test("without a recogniser the sound can still be examined",async()=>{
   assert.match(out.text,/받아쓸 수 없음/);
   assert.match(out.text,/1–5 Laughter/);
 });
+test("a PC that cannot name sounds still gets its film, and the editor is told",async()=>{
+  let tries=0;
+  const table=new Table({sounds:{read:async()=>{tries++;throw Error("소리를 분류하지 못했습니다.");}}});
+  table.source=table.stage=async()=>{table.info={duration:120,width:2,height:2,sound:true};return {ask:async name=>
+    name==="levels"?{lufs:-20,peakDb:-3,step:5,curve:[-20]}:new Uint8Array(4)};};
+  const seen=await table.survey({every:10,columns:6,cells:42,step:5,hop:10}),first=tries;
+  assert.equal(seen.unnamed,true);assert.deepEqual(seen.sounds,[]);assert.equal(seen.images.length,1);
+  assert.match(editor.overview(seen),/알아내지 못했습니다/);
+  assert.match((await table.hear({from:"1",to:"5"})).text,/크기 -20 LUFS[\s\S]*소리 종류: 이 PC에서 알아낼 수 없음/);
+  assert.equal(tries,first,"it is not asked again");
+  const stopped=new Table({signal:AbortSignal.abort(Error("취소")),sounds:{read:async()=>{throw Error("x");}}});
+  await assert.rejects(stopped.named(),/취소/);assert.equal(stopped.unnamed,undefined);
+  // Nothing half known is kept for the next film.
+  const kept=[],make=unnamed=>{const studio=new Studio({file:"a",directory:os.tmpdir(),parts:{},report(){},keep:{read:async()=>{},write:async seen=>kept.push(seen)}});
+    studio.table=()=>({info:{duration:60},source(){},close(){},survey:async()=>({unnamed})});return studio.survey();};
+  await make(true);assert.equal(kept.length,0);await make(false);assert.equal(kept.length,1);
+});
 // A table on a long recording where these words are spoken.
 function listening(words,parts={}){
   const heard=[],table=new Table({...parts,bench:Promise.resolve({words:async(pcm,options)=>{

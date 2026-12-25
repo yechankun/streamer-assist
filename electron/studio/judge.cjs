@@ -90,7 +90,7 @@ function facts(survey,motion){
 화면 전환으로 보이는 순간 ${cuts}번${cuts?" (평균 "+time(duration/(cuts+1))+"초마다): "+part(motion.cuts,200):""}
 ${motion.still.length?"거의 멈춰 있는 구간: "+part(motion.still)+"\n":""}${motion.black.length?"검은 화면: "+part(motion.black)+"\n":""}${motion.flashes.length?"1초에 3번 넘게 번쩍이는 곳: "+part(motion.flashes)+"\n":""}
 ${survey.sound?`소리 전체 크기 ${survey.lufs??"?"} LUFS, 최고 ${survey.peakDb??"?"} dB. ${survey.step}초마다 크기(LUFS): ${survey.curve.join(" ")}
-${silences.length?"소리가 거의 없는 구간(2초 이상): "+part(silences)+"\n":""}${jumps.length?"소리 크기가 급격히 변하는 지점: "+jumps.slice(0,20).join(", ")+"\n":""}들리는 소리 종류(기계 분류, 틀릴 수 있음): ${survey.sounds.map(s=>s.name+" "+time(s.from)+"–"+time(s.to)).join(", ")||"뚜렷한 것 없음"}
+${silences.length?"소리가 거의 없는 구간(2초 이상): "+part(silences)+"\n":""}${jumps.length?"소리 크기가 급격히 변하는 지점: "+jumps.slice(0,20).join(", ")+"\n":""}들리는 소리 종류(기계 분류, 틀릴 수 있음): ${survey.sounds.map(s=>s.name+" "+time(s.from)+"–"+time(s.to)).join(", ")||(survey.unnamed?"(이 PC에서 알아내지 못했습니다)":"뚜렷한 것 없음")}
 
 받아쓴 말:
 ${survey.lines.map(l=>time(l.from)+(l.to>l.from?"–"+time(l.to):"")+" "+l.text).join("\n")||(survey.deaf?"(이 PC에서 받아쓰지 못했습니다)":"(없음)")}`:"소리가 없습니다."}`;

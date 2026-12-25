@@ -254,7 +254,8 @@ class Films{
       await this.speech.fetch(signal,wanted.faster);
       sounds=new SoundNames(this.materials.path("tagger"),this.materials.path("labels"));
       // Unpacked while the pictures are read; nobody listens before that.
-      bench=this.speech.bench(signal);bench.catch(()=>{});
+      bench=this.speech.bench(signal);
+      bench.then(able=>able||tell({did:"이 PC에서는 말을 받아쓸 수 없어 장면과 소리 크기로 만듦"}),()=>{});
       const studio=new Studio({file:clip.file,directory:desk,talk,signal,keep:this.overview(clip),
         parts:{projects:this.projects,materials:this.materials,sounds,bench},
         report:({film,version,...value})=>{

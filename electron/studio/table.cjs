@@ -85,6 +85,13 @@ class Table{
     const words=await bench.words(pcm,{...(this.spoken.language?{language:this.spoken.language}:{}),...options});
     return words.map(w=>({...w,at:w.at+from,last:w.last+from}));
   }
+  // A PC may lack what the classifier needs to start. The film is then made from
+  // what can be seen and measured, and whoever edits is told what is missing.
+  async named(pcm,from,options){
+    if(this.unnamed)return [];
+    try{return await this.sounds.read(pcm,from,options);}
+    catch{this.signal?.throwIfAborted();this.unnamed=true;return [];}
+  }
   // Writes down one stretch of the source. Blocks begin and end a second outside
   // it, so no word is cut in half, and the language is settled once it is clear.
   async listen(from,to,options){
@@ -135,13 +142,13 @@ class Table{
     const options=ask.hint?{hint:ask.hint}:{};
     const span={of,from,to},pcm=pcmBuffer(await stage.ask("pcm",span)),level=await stage.ask("levels",{...span,step:to-from>20?1:.5});
     const words=of==="source"?await this.listen(from,to,options):await this.words(pcm.slice(0),from,options);
-    const rawSounds=await this.sounds.read(pcm,from,{length:4,hop:2});
+    const rawSounds=await this.named(pcm,from,{length:4,hop:2});
     const found=spans(rawSounds,.2).map(s=>time(s.from)+"–"+time(s.to)+" "+s.name+(s.p>.6?"":"?"));
     const picture=await stage.ask("graph",{...span,marks:words.map(w=>({at:w.at,text:w.text,...(w.last>w.at?{to:w.last}:{})}))});
     return {images:[base64(picture)],text:of+" "+time(from)+"–"+time(to)+"초 소리. 받아쓴 단어(시작 시각, ?는 불확실): "+
       (words.map(w=>time(w.at)+" "+w.text+(w.sure<.45?"?":"")).join(" / ")||(await this.bench?"없음":"이 PC에서 받아쓸 수 없음"))+
       "\n크기 "+level.lufs+" LUFS, 최고 "+level.peakDb+" dB, "+level.step+"초마다 "+level.curve.join(" ")+
-      "\n소리 종류: "+(found.join(", ")||"뚜렷한 것 없음")};
+      "\n소리 종류: "+(found.join(", ")||(this.unnamed?"이 PC에서 알아낼 수 없음":"뚜렷한 것 없음"))};
   }
   build(){return this.building=(this.building||Promise.resolve()).catch(()=>{}).then(()=>this.load());}
   async load(){
@@ -254,7 +261,7 @@ class Table{
         // Overlap keeps the sliding windows complete across blocks.
         const from=i*block,to=Math.min(duration,from+block),span={of:"source",from,to:Math.min(duration,to+length-hop)};
         const {curve}=await stage.ask("levels",{...span,step}),pcm=pcmBuffer(await stage.ask("pcm",span));
-        parts[i]={curve:curve.slice(0,Math.ceil((to-from)/step)),windows:await this.sounds.read(pcm,from,{length,hop})};
+        parts[i]={curve:curve.slice(0,Math.ceil((to-from)/step)),windows:await this.named(pcm,from,{length,hop})};
         tick();
       }
     };
@@ -262,7 +269,7 @@ class Table{
     await Promise.all([look(),listen(),listen()]);
     const lines=transcribe&&sound?sentences(await this.listen(0,duration)):[];
     return {images,duration,width,height,sound,every:duration/count,cells,step,lines,deaf:transcribe&&!await this.bench,lufs:whole?.lufs,peakDb:whole?.peakDb,
-      curve:whole?.curve||parts.flatMap(p=>p.curve),sounds:spans(parts.flatMap(p=>p.windows))};
+      curve:whole?.curve||parts.flatMap(p=>p.curve),sounds:spans(parts.flatMap(p=>p.windows)),unnamed:!!this.unnamed};
   }
   close(){for(const stage of Object.values(this.stages))void stage.then(s=>s.close(),()=>{});}
 }
