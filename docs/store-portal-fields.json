@@ -3,7 +3,7 @@
   "reservedName": "Streamer-Assist",
   "screenshots": [
     { "name": "live-poll", "ko-kr": "채팅 명령어와 실시간 숫자 투표 집계", "en-us": "Chat commands and live vote counts" },
-    { "name": "video-workspace", "ko-kr": "샘플 녹화본에서 편집 구간과 AI에 보낼 장면 선택", "en-us": "Selecting a range and stills for AI review in a sample recording" },
+    { "name": "video-concepts", "ko-kr": "샘플 녹화본을 보고 제안한 영상 컨셉 예시", "en-us": "Example film concepts proposed for a sample recording" },
     { "name": "viewer-raffle", "ko-kr": "시청자 추첨 모집과 참여자 명단", "en-us": "Raffle recruitment and participant roster" },
     { "name": "winner-character", "ko-kr": "픽셀 캐릭터와 당첨자의 채팅", "en-us": "Pixel character and the winner’s chat" },
     { "name": "roulette", "ko-kr": "항목별 비율을 표시하는 룰렛", "en-us": "Weighted roulette and entry shares" },

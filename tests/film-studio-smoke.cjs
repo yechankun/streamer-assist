@@ -150,11 +150,13 @@ app.once("browser-window-created",(_e,win)=>{
       await js(()=>[...document.querySelectorAll(".telemetry-tabs button")].find(el=>el.textContent==="영상 편집").click());
       await until(".video-empty button");await click(".video-empty button");
       await until(".vs-offer");
-      const shot=async name=>{
+      const shot=async(name,size)=>{
         if(process.env.STREAMER_ASSIST_TEST_SCREENSHOTS!=="1")return;
         fs.mkdirSync("release",{recursive:true});
+        if(size){win.setContentSize(...size);await settleUI(win);}
         await new Promise(resolve=>setTimeout(resolve,350));
         fs.writeFileSync(path.join("release",name+".png"),(await win.webContents.capturePage()).toPNG());
+        if(size){win.setContentSize(1280,800);await settleUI(win);}
       };
       // Reading a narrow column must never need sideways scrolling, however long the words are.
       const sizes=[[1280,800,1],[900,650,1],[900,650,1.5]];
@@ -189,7 +191,7 @@ app.once("browser-window-created",(_e,win)=>{
       const player=()=>js(()=>[...document.querySelectorAll(".video-monitor video")].filter(v=>v.offsetParent).map(v=>({at:v.currentTime,film:v.controls,url:v.src})));
       await js(()=>document.querySelectorAll(".vs-strip button")[1].click());
       phase="scene";await waitFor(async()=>(await player())[0].at>0,"a proposed scene opens in the player");
-      await fits("concepts");await shot("video-concepts");
+      await fits("concepts");await shot("video-concepts");await shot("store-video-concepts",[1600,900]);
 
       const pick=i=>js(i=>document.querySelectorAll(".vs-concepts input")[i].click(),i);
       await pick(0);await pick(1);await pick(2);
