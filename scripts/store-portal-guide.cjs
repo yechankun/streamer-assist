@@ -11,7 +11,8 @@ function generateStorePortalGuide(root) {
   const reason = fields.restrictedCapabilities.runFullTrust;
   const screenshots = fields.screenshots.map(screen => screen.name);
   if (!reason || reason.length > 500) throw new Error("runFullTrust reason must contain 1–500 characters.");
-  if (!notes || notes.length > 4000) throw new Error("Certification notes must contain 1–4000 characters.");
+  // The Store allows 4000. The publisher note already kept there takes 891 of them, and Windows counts each line end twice.
+  if (!notes || notes.replace(/\r?\n/g, "\r\n").length > 3100) throw new Error("Certification notes must contain 1–3100 characters.");
   for (const asset of ["icon-300.png", ...screenshots.map(name => "screenshots/" + name + ".png")]) {
     if (!fs.existsSync(path.join(root, "docs/store-assets", asset))) throw new Error("Missing Store image: " + asset);
   }
