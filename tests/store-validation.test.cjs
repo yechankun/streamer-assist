@@ -45,6 +45,13 @@ test('MSIX static validation reads actual ASAR version, OAuth resource, identity
     ['wrong shortcut dependency version',{nativeVersion:'3.3.0'},'Packaged shortcut dependency does not match its stable Node-API prebuild'],
     ['packed shortcut binary',{nativePacked:true},'The Windows shortcut prebuild must be unpacked'],
     ['missing external shortcut binary',{missingNativePayload:true},'Missing Windows shortcut prebuild outside ASAR'],
+    ['missing sound recogniser module',{missingFile:'electron/studio/sounds.cjs'},'Missing packaged app file: /electron/studio/sounds.cjs'],
+    ['missing external sound library',{missingSoundPayload:true},'Missing sound recogniser outside ASAR: onnxruntime.dll'],
+    ['x86 sound library',{soundMachine:0x14c},'The sound recogniser must be a Windows x64 binary'],
+    ['wrong sound recogniser version',{soundVersion:'1.0.0'},'Packaged sound recogniser does not match its declared version'],
+    ['another library beside the sound recogniser',{extraLibrary:'node_modules/onnxruntime-node/bin/napi-v6/win32/x64/DirectML.dll'},'Downloaded AI runtimes were embedded in ASAR'],
+    ['the same library somewhere else',{extraLibrary:'electron/onnxruntime.dll'},'Downloaded AI runtimes were embedded in ASAR'],
+    ['an AI program',{extraLibrary:'electron/claude.exe'},'Downloaded AI runtimes were embedded in ASAR'],
   ]) await t.test(name,()=>fixture(options,async(root,metadata)=>{
     const result=run('verify-msix.ps1',root,['-PackagePath',path.join(root,'release',metadata.file)]);
     if (!error) { assert.equal(result.status,0,text(result));assert.match(text(result),/PASS: packaged code/); }

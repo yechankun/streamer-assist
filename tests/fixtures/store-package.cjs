@@ -4,7 +4,7 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const asar = require('@electron/asar');
 const {manifest, packageVersion} = require('../../scripts/store-config.cjs');
-const {requiredFiles,nativeShortcutFiles,nativeShortcutBinary} = require('../../scripts/verify-asar.cjs');
+const {requiredFiles,nativeShortcutFiles,nativeShortcutBinary,soundFiles,soundBinaries} = require('../../scripts/verify-asar.cjs');
 async function createStorePackage(root, options = {}) {
   const version = options.version || '0.4.13';
   const metadata = {
@@ -21,18 +21,23 @@ async function createStorePackage(root, options = {}) {
   const source = path.join(stage, 'source'), payload = path.join(stage, 'payload');
   const put = (base, file, bytes) => { const target=path.join(base,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,bytes); };
   try {
-    for (const file of [...requiredFiles,...(options.nativeShortcuts===false?[]:nativeShortcutFiles)]) put(source, file.slice(1), '{}');
-    put(source, 'package.json', JSON.stringify({version:options.appVersion || version,...(options.nativeShortcuts===false?{}:{dependencies:{koffi:'3.4.0'}})}));
+    for (const file of [...requiredFiles,...(options.nativeShortcuts===false?[]:[...nativeShortcutFiles,...soundFiles])]) put(source, file.slice(1), '{}');
+    put(source, 'package.json', JSON.stringify({version:options.appVersion || version,...(options.nativeShortcuts===false?{}:{dependencies:{koffi:'3.4.0','onnxruntime-node':'1.23.2'}})}));
     if(options.nativeShortcuts!==false){
       put(source,'node_modules/koffi/package.json',JSON.stringify({version:options.nativeVersion||'3.4.0',cnoke:{napi:8}}));
-      const pe=Buffer.alloc(256);pe.write('MZ');pe.writeUInt32LE(128,0x3c);pe.write('PE',128);pe.writeUInt16LE(options.nativeMachine||0x8664,132);put(source,nativeShortcutBinary,pe);
+      const pe=machine=>{const bytes=Buffer.alloc(256);bytes.write('MZ');bytes.writeUInt32LE(128,0x3c);bytes.write('PE',128);bytes.writeUInt16LE(machine||0x8664,132);return bytes;};
+      put(source,nativeShortcutBinary,pe(options.nativeMachine));
+      put(source,'node_modules/onnxruntime-node/package.json',JSON.stringify({version:options.soundVersion||'1.23.2'}));
+      for(const file of soundBinaries)put(source,file,pe(options.soundMachine));
+      if(options.extraLibrary)put(source,options.extraLibrary,pe());
     }
     if (options.missingFile) fs.unlinkSync(path.join(source, options.missingFile));
     // matchBase avoids platform-specific directory separators in ASAR globs.
-    await asar.createPackageWithOptions(source, path.join(stage, 'app.asar'),{unpack:options.nativePacked?undefined:'*.node'});
+    await asar.createPackageWithOptions(source, path.join(stage, 'app.asar'),{unpack:options.nativePacked?undefined:'*.{node,dll}'});
     put(payload, 'app/resources/app.asar', fs.readFileSync(path.join(stage, 'app.asar')));
     if(fs.existsSync(path.join(stage,'app.asar.unpacked')))fs.cpSync(path.join(stage,'app.asar.unpacked'),path.join(payload,'app/resources/app.asar.unpacked'),{recursive:true});
     if(options.missingNativePayload)fs.unlinkSync(path.join(payload,'app/resources/app.asar.unpacked',nativeShortcutBinary));
+    if(options.missingSoundPayload)fs.unlinkSync(path.join(payload,'app/resources/app.asar.unpacked',soundBinaries[0]));
     put(payload, 'AppxManifest.xml', manifest({...metadata, identityName:options.identityName || metadata.identityName}, version).replace(`Version="${metadata.packageVersion}"`, `Version="${options.manifestVersion || metadata.packageVersion}"`).replace('ProcessorArchitecture="x64"', `ProcessorArchitecture="${options.architecture || 'x64'}"`));
     put(payload, 'app/resources/oauth-client.json', JSON.stringify(options.oauth || {youtubeClientId:'fixture-id',youtubeClientSecret:'fixture-secret',twitchClientId:''}));
     for (const file of ['AppxBlockMap.xml','[Content_Types].xml','app/Streamer Assist.exe','app/resources/app-icon.png','assets/StoreLogo.png','assets/Square44x44Logo.png','assets/Square150x150Logo.png','assets/Wide310x150Logo.png','app/locales/ko.pak','app/locales/en-US.pak']) put(payload, file, 'synthetic fixture');

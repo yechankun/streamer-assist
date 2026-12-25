@@ -23,6 +23,15 @@ const nativeShortcutFiles = [
   '/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node',
 ];
 const nativeShortcutBinary = 'node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node';
+// Names sounds in a recording. It is the one library that belongs in the app;
+// AI providers' programs are only ever downloaded when a user connects them.
+const soundRuntime = 'node_modules/onnxruntime-node/bin/napi-v6/win32/x64/';
+const soundBinaries = [soundRuntime+'onnxruntime.dll', soundRuntime+'onnxruntime_binding.node'];
+const soundFiles = ['/electron/studio/sounds.cjs', '/node_modules/onnxruntime-node/package.json', '/node_modules/onnxruntime-common/package.json', ...soundBinaries.map(p => '/'+p)];
+function x64(file) {
+  const bytes=fs.readFileSync(file),pe=bytes.length>=64?bytes.readUInt32LE(0x3c):-1;
+  return bytes.length>=64 && bytes.readUInt16LE(0)===0x5a4d && pe>=0 && pe<=bytes.length-6 && bytes.readUInt32LE(pe)===0x4550 && bytes.readUInt16LE(pe+4)===0x8664;
+}
 async function verify(file, expected = {}) {
   // The packager's unpacked payload is also checked by CI. Extract the ASAR with native ZIP APIs.
   const temporary = fs.mkdtempSync(
@@ -32,7 +41,7 @@ async function verify(file, expected = {}) {
   try {
     const script =
       '$a=[IO.Compression.ZipFile]::OpenRead($env:MSIX_VERIFY_PACKAGE);try{$e=$a.Entries|Where-Object{[Uri]::UnescapeDataString($_.FullName.Replace("\\","/")) -eq "app/resources/app.asar"};[IO.Compression.ZipFileExtensions]::ExtractToFile($e,$env:MSIX_VERIFY_ASAR);' +
-      'foreach($relative in @("node_modules/koffi/package.json","node_modules/@koromix/koffi-win32-x64/package.json","'+nativeShortcutBinary+'")){$e=$a.Entries|Where-Object{[Uri]::UnescapeDataString($_.FullName.Replace("\\","/")) -eq ("app/resources/app.asar.unpacked/"+$relative)};if($e){$out=Join-Path ($env:MSIX_VERIFY_ASAR+".unpacked") $relative;[void][IO.Directory]::CreateDirectory((Split-Path $out));[IO.Compression.ZipFileExtensions]::ExtractToFile($e,$out)}}}finally{$a.Dispose()}';
+      'foreach($relative in @("node_modules/koffi/package.json","node_modules/@koromix/koffi-win32-x64/package.json","node_modules/onnxruntime-node/package.json","'+[nativeShortcutBinary,...soundBinaries].join('","')+'")){$e=$a.Entries|Where-Object{[Uri]::UnescapeDataString($_.FullName.Replace("\\","/")) -eq ("app/resources/app.asar.unpacked/"+$relative)};if($e){$out=Join-Path ($env:MSIX_VERIFY_ASAR+".unpacked") $relative;[void][IO.Directory]::CreateDirectory((Split-Path $out));[IO.Compression.ZipFileExtensions]::ExtractToFile($e,$out)}}}finally{$a.Dispose()}';
     const result = spawnSync(
       "powershell.exe",
       [
@@ -72,8 +81,16 @@ async function verify(file, expected = {}) {
       if(!asar.statFile(target,path.normalize(nativeShortcutBinary)).unpacked)throw new Error('The Windows shortcut prebuild must be unpacked.');
       const nativeFile=path.join(target+'.unpacked',nativeShortcutBinary);
       if(!fs.existsSync(nativeFile))throw new Error('Missing Windows shortcut prebuild outside ASAR.');
-      const bytes=fs.readFileSync(nativeFile),pe=bytes.length>=64?bytes.readUInt32LE(0x3c):-1;
-      if(bytes.length<64 || bytes.readUInt16LE(0)!==0x5a4d || pe<0 || pe>bytes.length-6 || bytes.readUInt32LE(pe)!==0x4550 || bytes.readUInt16LE(pe+4)!==0x8664)throw new Error('Windows shortcut prebuild must be a Windows x64 binary.');
+      if(!x64(nativeFile))throw new Error('Windows shortcut prebuild must be a Windows x64 binary.');
+    }
+    if (app.dependencies?.['onnxruntime-node'] || files.includes('/electron/studio/sounds.cjs')) {
+      for(const file of soundFiles)if(!files.includes(file))throw new Error('Missing packaged app file: '+file);
+      const metadata=JSON.parse(asar.extractFile(target,path.normalize('node_modules/onnxruntime-node/package.json')).toString('utf8'));
+      if(!app.dependencies?.['onnxruntime-node'] || metadata.version!==app.dependencies['onnxruntime-node'])throw new Error('Packaged sound recogniser does not match its declared version.');
+      for(const file of soundBinaries){
+        if(!asar.statFile(target,path.normalize(file)).unpacked || !fs.existsSync(path.join(target+'.unpacked',file)))throw new Error('Missing sound recogniser outside ASAR: '+path.basename(file));
+        if(!x64(path.join(target+'.unpacked',file)))throw new Error('The sound recogniser must be a Windows x64 binary.');
+      }
     }
     if (files.some(p => /^\/node_modules\/(react|react-dom|scheduler)(\/|$)/.test(p)))
       throw new Error("Renderer dependencies were bundled twice.");
@@ -85,7 +102,7 @@ async function verify(file, expected = {}) {
       )
     )
       throw new Error("Private data was embedded in ASAR.");
-    if (files.some(p => /^\/ai\/(adapters|components|jobs)(\/|$)/.test(p) || /(^|\/)ai-connectors(\/|$)/.test(p) || /\.(exe|dll|tgz|tar\.gz|saip\.json)$/i.test(p)))
+    if (files.some(p => /^\/ai\/(adapters|components|jobs)(\/|$)/.test(p) || /(^|\/)ai-connectors(\/|$)/.test(p) || /\.(exe|dll|tgz|tar\.gz|saip\.json)$/i.test(p) && p !== '/'+soundBinaries[0]))
       throw new Error("Downloaded AI runtimes were embedded in ASAR.");
     console.log("PASS: packaged code, privacy document and profile exclusion.");
   } finally {
@@ -98,4 +115,4 @@ if (require.main === module)
     console.error(e.message);
     process.exitCode = 1;
   });
-module.exports = { verify, requiredFiles, nativeShortcutFiles, nativeShortcutBinary };
+module.exports = { verify, requiredFiles, nativeShortcutFiles, nativeShortcutBinary, soundFiles, soundBinaries };
